@@ -360,7 +360,7 @@ export function OrbScene(): React.JSX.Element {
   return (
     <Canvas
       frameloop="never"
-      camera={{ position: [0, 2.2, 5.6], fov: 42 }}
+      camera={{ position: [0, 0, 6], fov: 42 }}
       dpr={[1, 1.75]}
       gl={CANVAS_GL}
       style={{ background: 'transparent' }}
