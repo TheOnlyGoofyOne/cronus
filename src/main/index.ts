@@ -39,6 +39,7 @@ import { GitService } from './services/GitService'
 import { NotesExportService } from './services/NotesExportService'
 import { CleanerService } from './services/CleanerService'
 import { SkillsService } from './services/skills/SkillsService'
+import { McpClientService } from './services/mcp/McpClientService'
 
 // Pin a stable identity BEFORE any service reads app.getPath('userData').
 // This guarantees `npm run dev` and the installed .exe share one profile
@@ -93,6 +94,7 @@ const preview = new PreviewServer(workspace)
 const git = new GitService(settings, workspace)
 const cleaner = new CleanerService()
 const skills = new SkillsService(settings) // SKILLS settings page twin of skillsIndex()
+const mcp = new McpClientService() // MCP peers (Taskboard stdio, UE5 http…)
 const tools = new ToolRegistry({
   stats,
   commands,
@@ -109,7 +111,7 @@ const tools = new ToolRegistry({
   cleaner,
   scheduler
 })
-const ai = new AIService(settings, tools, memory, workspace)
+const ai = new AIService(settings, tools, memory, workspace, mcp)
 const stt = new SttService(settings)
 const tts = new TtsService(settings)
 const plugins = new PluginService()
@@ -427,6 +429,7 @@ if (!gotLock) {
       notesExport,
       cleaner,
       skills,
+      mcp,
       window: {
         setMode: setWindowMode,
         show: showMainWindow,
@@ -443,6 +446,15 @@ if (!gotLock) {
     void memory.init()
     void secrets.init()
     void plugins.load()
+    // MCP peers connect after the window exists so status pushes have a home.
+    // stdio peers (Taskboard) connect at boot; http peers (UE5) lazy-connect
+    // on first tool use — a closed editor never jams the tool list.
+    const mcpWin = mainWindow
+    if (mcpWin) {
+      mcp.attachWindow(mcpWin)
+      mcpWin.webContents.on('did-finish-load', () => mcp.attachWindow(mcpWin))
+    }
+    void mcp.init()
     // Scheduler fires now travel to the RENDERER, not straight into ai.chat():
     // a main-process chat synthesizes a requestId the store never marked active,
     // so every token was dropped (the silent-fire bug). Pushed events ride the

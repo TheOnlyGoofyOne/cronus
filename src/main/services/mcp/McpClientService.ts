@@ -1,8 +1,8 @@
 import { spawn, exec } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, type BrowserWindow } from 'electron'
-import type { McpPeerInfo, McpToolInfo } from '@shared/types'
+import type { McpPeerInfo } from '@shared/types'
 import type { ToolDef } from '@shared/tools'
 
 /**
@@ -46,6 +46,11 @@ interface McpToolDef {
   inputSchema?: Record<string, unknown>
 }
 
+/** peerId → every tool that peer exposed on its last successful tools/list */
+interface PeerTools {
+  tools: McpToolDef[]
+}
+
 /** pending JSON-RPC responses keyed by request id (stdio + http share this) */
 interface PendingCall {
   resolve: (result: unknown) => void
@@ -57,7 +62,7 @@ interface PendingCall {
 export class McpClientService {
   private peers = new Map<string, McpPeer>()
   private states = new Map<string, McpPeerState>()
-  private tools = new Map<string, McpToolDef>() // peerId -> its tools/list result
+  private tools = new Map<string, PeerTools>()
   private pending = new Map<number, PendingCall>()
   private nextId = 1
   private sessions = new Map<string, string>() // peerId -> Mcp-Session-Id (http)
@@ -73,8 +78,29 @@ export class McpClientService {
 
   // ── persistence ────────────────────────────────────────────────────────────
 
+  /** first-run tenants — the two peers Alan approved (Taskboard stdio, UE5 http) */
+  private static DEFAULT_PEERS: McpPeer[] = [
+    {
+      id: 'taskboard',
+      name: 'Taskboard',
+      transport: 'stdio',
+      command: 'D:\\Running_Tools\\taskboard\\taskboard.exe mcp'
+    },
+    {
+      id: 'unreal-mcp',
+      name: 'Unreal Engine (UE5)',
+      transport: 'http',
+      url: 'http://127.0.0.1:8000/mcp'
+    }
+  ]
+
   private load(): void {
-    if (!existsSync(this.file)) return
+    if (!existsSync(this.file)) {
+      // first run — seed the approved tenants so boot works out of the box
+      for (const p of McpClientService.DEFAULT_PEERS) this.peers.set(p.id, p)
+      this.persist()
+      return
+    }
     try {
       const raw = JSON.parse(readFileSync(this.file, 'utf8')) as { peers?: McpPeer[] }
       for (const p of raw.peers ?? []) this.peers.set(p.id, p)
@@ -104,7 +130,7 @@ export class McpClientService {
       ...p,
       status: this.states.get(p.id)?.status ?? 'connecting',
       error: this.states.get(p.id)?.error,
-      toolCount: this.tools.get(p.id)?.length ?? 0
+      toolCount: this.tools.get(p.id)?.tools.length ?? 0
     }))
   }
 
@@ -183,12 +209,13 @@ export class McpClientService {
       const msg = JSON.stringify({ jsonrpc: '2.0', id, method, params })
       if (transport.transport === 'stdio') {
         const proc = this.procs.get(transport.id)
-        if (!proc?.stdin.writable) {
+        const stdin = proc?.stdin
+        if (!stdin?.writable) {
           this.pending.delete(id)
           reject(new Error(`${transport.id}: stdio process not running`))
           return
         }
-        proc.stdin.write(msg + '\n')
+        stdin.write(msg + '\n')
       } else {
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
@@ -243,8 +270,8 @@ export class McpClientService {
             else resolve({ text: stdout, sessionId })
           } finally {
             try {
-              require('node:fs').unlinkSync(tmp)
-              require('node:fs').unlinkSync(`${tmp}.headers`)
+              unlinkSync(tmp)
+              unlinkSync(`${tmp}.headers`)
             } catch { /* best-effort cleanup */ }
           }
         }
@@ -294,13 +321,14 @@ export class McpClientService {
         })
       }
       const list = await this.request(peer, 'tools/list', {})
-      const tools =
-        ((list.result as { tools?: McpToolDef[] })?.tools ?? []).map((t) => ({
-          name: t.name,
-          description: t.description ?? '',
-          inputSchema: t.inputSchema ?? { type: 'object' }
-        }))
-      this.tools.set(id, tools)
+      const tools: McpToolDef[] = (
+        (list.result as { tools?: McpToolDef[] })?.tools ?? []
+      ).map((t) => ({
+        name: t.name,
+        description: t.description ?? '',
+        inputSchema: t.inputSchema ?? { type: 'object' }
+      }))
+      this.tools.set(id, { tools })
       const state: McpPeerState = { ...peer, status: 'connected', toolCount: tools.length }
       this.states.set(id, state)
       this.refreshTools()
@@ -310,7 +338,7 @@ export class McpClientService {
         ...peer,
         status: 'offline',
         error: (e as Error).message,
-        toolCount: this.tools.get(id)?.length ?? 0
+        toolCount: this.tools.get(id)?.tools.length ?? 0
       }
       this.states.set(id, state)
       this.refreshTools()
@@ -382,17 +410,27 @@ export class McpClientService {
     this.onToolsChanged?.()
   }
 
+  /** does any enabled+connected peer own this tool? (AIService exec routing) */
+  hasTool(name: string): boolean {
+    for (const [peerId, tools] of this.tools) {
+      const peer = this.peers.get(peerId)
+      if (peer?.enabled === false) continue
+      if (tools.tools.some((t) => t.name === name)) return true
+    }
+    return false
+  }
+
   /** every tool from every ENABLED+connected peer, as ToolDefs for the model */
   mcpToolDefs(): ToolDef[] {
     const defs: ToolDef[] = []
     for (const [peerId, tools] of this.tools) {
       const peer = this.peers.get(peerId)
       if (!peer || peer.enabled === false) continue
-      for (const t of tools) {
+      for (const t of tools.tools) {
         defs.push({
           name: t.name,
           description: `${t.description} [mcp:${peerId}]`,
-          inputSchema: t.inputSchema,
+          inputSchema: t.inputSchema ?? { type: 'object' },
           sensitive: false
         })
       }
@@ -404,7 +442,7 @@ export class McpClientService {
   async callTool(name: string, args: Record<string, unknown>): Promise<string> {
     // find the peer that owns this tool
     for (const [peerId, tools] of this.tools) {
-      if (!tools.some((t) => t.name === name)) {
+      if (!tools.tools.some((t) => t.name === name)) {
         const peer = this.peers.get(peerId)
         if (!peer) continue
         // lazy-connect http peers on first use

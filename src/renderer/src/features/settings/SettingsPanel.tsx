@@ -10,6 +10,7 @@ import {
   type ElevenVoice,
   type GithubIdentity,
   type ProviderId,
+  type McpPeerInfo,
   type Settings,
   type SkillInfo,
   type SttProviderId,
@@ -29,7 +30,14 @@ import { sound } from '@/core/sound/SoundEngine'
 import { Glass } from '@/shared/ui/Glass'
 
 /** the settings categories shown in the sidebar, in display order */
-type GroupId = 'intelligence' | 'voice' | 'workspace' | 'tools' | 'skills' | 'personal'
+type GroupId =
+  | 'intelligence'
+  | 'voice'
+  | 'workspace'
+  | 'tools'
+  | 'skills'
+  | 'mcp'
+  | 'personal'
 
 const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
   {
@@ -61,6 +69,12 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     label: 'Skills',
     icon: '❖',
     desc: 'What she knows how to do — SKILL.md per folder'
+  },
+  {
+    id: 'mcp',
+    label: 'MCP',
+    icon: '🔌',
+    desc: 'Connected peers — Taskboard, UE5, anything that speaks MCP'
   },
   {
     id: 'personal',
@@ -95,6 +109,16 @@ export function SettingsPanel(): React.JSX.Element {
   const [workspaceRoot, setWorkspaceRoot] = useState('')
   const [notesFolder, setNotesFolder] = useState('')
   const [skills, setSkills] = useState<SkillInfo[]>([])
+  const [mcpPeers, setMcpPeers] = useState<McpPeerInfo[]>([])
+  // add-peer form state
+  const [mcpForm, setMcpForm] = useState<{
+    id: string
+    name: string
+    transport: 'stdio' | 'http'
+    command: string
+    url: string
+  } | null>(null)
+  const [mcpAddError, setMcpAddError] = useState('')
   const [ghIdentity, setGhIdentity] = useState<GithubIdentity | null>(null)
   const [ghToken, setGhToken] = useState('')
   const [ghBusy, setGhBusy] = useState(false)
@@ -109,7 +133,14 @@ export function SettingsPanel(): React.JSX.Element {
   useEffect(() => {
     if (activePanel === 'settings') {
       void window.cronus.skills.list().then(setSkills)
+      void window.cronus.mcp.list().then(setMcpPeers)
     }
+  }, [activePanel])
+
+  // live MCP status pushes (a peer dies or comes up mid-session → row updates)
+  useEffect(() => {
+    if (activePanel !== 'settings') return
+    return window.cronus.mcp.onPeerStatus(setMcpPeers)
   }, [activePanel])
 
   // fetch the ElevenLabs account voices when the panel is open on that engine
@@ -830,6 +861,176 @@ export function SettingsPanel(): React.JSX.Element {
             Open Skills Folder
           </button>
         )
+      },
+      // ── MCP: one row per peer (status dot + test + toggle + remove), then the add form ──
+      ...mcpPeers.map((p) => ({
+        id: `mcp-${p.id}`,
+        label: p.name,
+        group: 'mcp' as const,
+        hint:
+          p.status === 'offline'
+            ? p.error || 'offline — press Test to retry'
+            : p.status === 'connected'
+              ? `connected · ${p.toolCount ?? 0} tools · ${p.transport}`
+              : 'connecting…',
+        keywords: `mcp ${p.id} ${p.name} ${p.transport}`,
+        render: () => (
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="font-mono text-[10px]"
+              style={{
+                color:
+                  p.status === 'connected'
+                    ? 'var(--accent-bright)'
+                    : p.status === 'offline'
+                      ? '#f87171'
+                      : '#facc15'
+              }}
+              title={p.status}
+            >
+              ● {p.id}
+            </span>
+            <span className="font-mono text-[10px] text-dim">{p.transport}</span>
+            {p.status === 'connected' && (
+              <span className="font-mono text-[10px] text-dim">{p.toolCount ?? 0} tools</span>
+            )}
+            <button
+              onClick={() =>
+                void window.cronus.mcp.test(p.id).then((state) => {
+                  setMcpPeers((prev) => prev.map((x) => (x.id === state.id ? state : x)))
+                })
+              }
+              title="Reconnect and count its tools"
+              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+            >
+              Test
+            </button>
+            <button
+              onClick={() =>
+                void window.cronus.mcp.setEnabled(p.id, p.enabled === false).then(() => {
+                  void window.cronus.mcp.list().then(setMcpPeers)
+                })
+              }
+              title={p.enabled === false ? 'Expose this peer\'s tools to the model' : 'Hide this peer\'s tools from the model'}
+              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+            >
+              {p.enabled === false ? 'Enable' : 'Disable'}
+            </button>
+            <button
+              onClick={() => void window.cronus.mcp.remove(p.id).then(() => setMcpPeers((prev) => prev.filter((x) => x.id !== p.id)))}
+              title="Remove this peer"
+              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
+            >
+              Remove
+            </button>
+          </div>
+        )
+      })),
+      {
+        id: 'mcp-add',
+        label: 'Add MCP Peer',
+        group: 'mcp',
+        hint: 'stdio peers are spawned as processes (Taskboard style); http peers are lazy-connected (UE5 style). Adding connects + counts tools immediately.',
+        keywords: 'mcp add peer connect test tools stdio http taskboard ue5 unreal',
+        render: () => {
+          if (!mcpForm) {
+            return (
+              <button
+                onClick={() =>
+                  setMcpForm({ id: '', name: '', transport: 'stdio', command: '', url: '' })
+                }
+                className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+              >
+                + Add MCP Peer
+              </button>
+            )
+          }
+          const submit = (): void => {
+            const id = mcpForm.id.trim() || mcpForm.name.trim().toLowerCase().replace(/\s+/g, '-')
+            if (!id) return setMcpAddError('Give the peer an id or a name.')
+            if (mcpForm.transport === 'stdio' && !mcpForm.command.trim())
+              return setMcpAddError('stdio peers need a command line.')
+            if (mcpForm.transport === 'http' && !mcpForm.url.trim())
+              return setMcpAddError('http peers need a URL.')
+            setMcpAddError('')
+            void window.cronus.mcp
+              .add({
+                id,
+                name: mcpForm.name.trim() || id,
+                transport: mcpForm.transport,
+                command: mcpForm.transport === 'stdio' ? mcpForm.command.trim() : undefined,
+                url: mcpForm.transport === 'http' ? mcpForm.url.trim() : undefined
+              })
+              .then((state) => {
+                setMcpPeers((prev) => [...prev.filter((x) => x.id !== state.id), state])
+                setMcpForm(null)
+              })
+              .catch((e) => setMcpAddError(String(e)))
+          }
+          const inputCls =
+            'w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 font-mono text-xs text-body outline-none focus:border-[var(--accent-dim)]'
+          return (
+            <div className="flex w-full flex-col gap-2">
+              <div className="flex gap-2">
+                <input
+                  className={inputCls}
+                  placeholder="id (e.g. my-tool)"
+                  value={mcpForm.id}
+                  onChange={(e) => setMcpForm({ ...mcpForm, id: e.target.value })}
+                />
+                <input
+                  className={inputCls}
+                  placeholder="display name"
+                  value={mcpForm.name}
+                  onChange={(e) => setMcpForm({ ...mcpForm, name: e.target.value })}
+                />
+                <select
+                  className={inputCls}
+                  value={mcpForm.transport}
+                  onChange={(e) =>
+                    setMcpForm({ ...mcpForm, transport: e.target.value as 'stdio' | 'http' })
+                  }
+                >
+                  <option value="stdio">stdio (spawn)</option>
+                  <option value="http">http (lazy)</option>
+                </select>
+              </div>
+              {mcpForm.transport === 'stdio' ? (
+                <input
+                  className={inputCls}
+                  placeholder="command line, e.g. C:\\tools\\my-mcp.exe --stdio"
+                  value={mcpForm.command}
+                  onChange={(e) => setMcpForm({ ...mcpForm, command: e.target.value })}
+                />
+              ) : (
+                <input
+                  className={inputCls}
+                  placeholder="endpoint URL, e.g. http://127.0.0.1:8000/mcp"
+                  value={mcpForm.url}
+                  onChange={(e) => setMcpForm({ ...mcpForm, url: e.target.value })}
+                />
+              )}
+              {mcpAddError && <span className="font-ui text-[10px] text-red-300">{mcpAddError}</span>}
+              <div className="flex gap-2">
+                <button
+                  onClick={submit}
+                  className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+                >
+                  Add & Test Connection
+                </button>
+                <button
+                  onClick={() => {
+                    setMcpForm(null)
+                    setMcpAddError('')
+                  }}
+                  className="rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] text-dim transition-colors hover:text-body"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )
+        }
       },
       {
         id: 'name',

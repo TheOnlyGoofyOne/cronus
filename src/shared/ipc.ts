@@ -97,6 +97,13 @@ export const IPC = {
   SKILLS_LIST: 'skills:list',
   SKILLS_FOLDER_REVEAL: 'skills:folder-reveal',
   SKILLS_REVEAL: 'skills:reveal',
+  // ── mcp ──
+  MCP_LIST: 'mcp:list',
+  MCP_ADD: 'mcp:add',
+  MCP_REMOVE: 'mcp:remove',
+  MCP_TEST: 'mcp:test',
+  MCP_SET_ENABLED: 'mcp:set-enabled',
+  MCP_PEER_STATUS: 'mcp:peer-status', // main→renderer push
   // ── scheduler ──
   SCHEDULES_LIST: 'schedules:list',
   SCHEDULES_ADD: 'schedules:add',

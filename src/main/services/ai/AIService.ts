@@ -38,6 +38,7 @@ import type { SettingsService } from '../SettingsService'
 import type { ToolRegistry, ToolExecContext } from '../tools/ToolRegistry'
 import type { MemoryService } from '../MemoryService'
 import type { WorkspaceService } from '../WorkspaceService'
+import type { McpClientService } from '../mcp/McpClientService'
 
 const MAX_TOOL_ROUNDS = 8
 /** agent/ultra can chain many more tool rounds — building a project needs them */
@@ -116,7 +117,8 @@ export class AIService {
     private readonly settings: SettingsService,
     private readonly tools: ToolRegistry,
     private readonly memory: MemoryService,
-    private readonly workspace: WorkspaceService
+    private readonly workspace: WorkspaceService,
+    private readonly mcp?: McpClientService
   ) {
     // registered here because the tool closes over the agent runner
     this.tools.register({
@@ -220,6 +222,16 @@ export class AIService {
     // Settings → Tools group toggles prune further — a group toggled off
     // disappears entirely (missing flag = on, so only explicit `false` hides).
     let toolDefs = provider.supportsTools ? this.tools.defsFor(req.provider, mode) : undefined
+    // MCP peers' tools merge in under their real names — same "merged, not
+    // wrapped" pattern as skillsIndex(): pulled fresh every request so a peer
+    // added/removed mid-session is live on the next turn.
+    if (toolDefs && this.mcp) {
+      const known = new Set(toolDefs.map((d) => d.name))
+      toolDefs = [
+        ...toolDefs,
+        ...this.mcp.mcpToolDefs().filter((d: { name: string }) => !known.has(d.name))
+      ]
+    }
     const groupFlags = s.toolGroups
     if (toolDefs && groupFlags) {
       const off = new Set(
@@ -472,7 +484,12 @@ export class AIService {
       const onAbort = (): void => done(() => reject(new Error('Interrupted')))
       ctx.signal.addEventListener('abort', onAbort)
 
-      this.tools.execute(call, ctx).then(
+      // MCP peer tools route through the peer's own transport; native tools
+      // through the ToolRegistry. A peer failure rejects like any tool error.
+      const exec: Promise<string> = this.mcp?.hasTool(call.name)
+        ? this.mcp.callTool(call.name, call.args)
+        : this.tools.execute(call, ctx)
+      exec.then(
         (r) => done(() => resolve(r)),
         (e) => done(() => reject(e instanceof Error ? e : new Error(String(e))))
       )

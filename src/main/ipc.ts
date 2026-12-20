@@ -31,6 +31,7 @@ import type { GitService } from './services/GitService'
 import type { NotesExportService } from './services/NotesExportService'
 import type { CleanerService } from './services/CleanerService'
 import type { SkillsService } from './services/skills/SkillsService'
+import type { McpClientService, McpPeer } from './services/mcp/McpClientService'
 
 interface WindowController {
   setMode: (mode: WindowMode) => void
@@ -58,6 +59,7 @@ interface Services {
   notesExport: NotesExportService
   cleaner: CleanerService
   skills: SkillsService
+  mcp: McpClientService
   window: WindowController
 }
 
@@ -234,6 +236,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.SKILLS_LIST, () => services.skills.list())
   ipcMain.handle(IPC.SKILLS_FOLDER_REVEAL, () => services.skills.revealFolder())
   ipcMain.handle(IPC.SKILLS_REVEAL, (_e, path: string) => services.skills.reveal(path))
+
+  // ── mcp ──
+  ipcMain.handle(IPC.MCP_LIST, () => services.mcp.list())
+  ipcMain.handle(IPC.MCP_ADD, (_e, peer: McpPeer) => services.mcp.add(peer))
+  ipcMain.handle(IPC.MCP_REMOVE, (_e, id: string) => services.mcp.remove(id))
+  ipcMain.handle(IPC.MCP_TEST, (_e, id: string) => services.mcp.test(id))
+  ipcMain.handle(IPC.MCP_SET_ENABLED, (_e, id: string, enabled: boolean) =>
+    services.mcp.setEnabled(id, enabled)
+  )
 
   // ── scheduler ──
   ipcMain.handle(IPC.SCHEDULES_LIST, () => services.scheduler.list())

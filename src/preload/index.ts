@@ -25,6 +25,7 @@ import type {
   InstalledApp,
   InstalledProgram,
   LargeFile,
+  McpPeerInfo,
   MemoryCategory,
   MemoryItem,
   Note,
@@ -156,6 +157,26 @@ export const cronusApi = {
     list: (): Promise<SkillInfo[]> => ipcRenderer.invoke(IPC.SKILLS_LIST),
     revealFolder: (): Promise<void> => ipcRenderer.invoke(IPC.SKILLS_FOLDER_REVEAL),
     reveal: (path: string): Promise<void> => ipcRenderer.invoke(IPC.SKILLS_REVEAL, path)
+  },
+  mcp: {
+    list: (): Promise<McpPeerInfo[]> => ipcRenderer.invoke(IPC.MCP_LIST),
+    add: (peer: {
+      id: string
+      name: string
+      transport: 'stdio' | 'http'
+      command?: string
+      url?: string
+    }): Promise<McpPeerInfo> => ipcRenderer.invoke(IPC.MCP_ADD, peer),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.MCP_REMOVE, id),
+    test: (id: string): Promise<McpPeerInfo> => ipcRenderer.invoke(IPC.MCP_TEST, id),
+    setEnabled: (id: string, enabled: boolean): Promise<void> =>
+      ipcRenderer.invoke(IPC.MCP_SET_ENABLED, id, enabled),
+    /** main pushes fresh peer status whenever a connection state changes */
+    onPeerStatus: (cb: (peers: McpPeerInfo[]) => void): (() => void) => {
+      const listener = (_e: IpcRendererEvent, peers: McpPeerInfo[]) => cb(peers)
+      ipcRenderer.on(IPC.MCP_PEER_STATUS, listener)
+      return () => ipcRenderer.removeListener(IPC.MCP_PEER_STATUS, listener)
+    }
   },
   apps: {
     list: (refresh?: boolean): Promise<InstalledApp[]> =>

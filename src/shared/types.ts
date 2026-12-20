@@ -532,6 +532,25 @@ export interface SkillInfo {
   path: string
 }
 
+/** One MCP peer as the Settings UI sees it — config + live connection state. */
+export interface McpPeerInfo {
+  id: string
+  name: string
+  transport: 'stdio' | 'http'
+  /** stdio: the spawned command line */
+  command?: string
+  /** http: the endpoint URL */
+  url?: string
+  /** false = registered but hidden from the model */
+  enabled?: boolean
+  /** live status — 'connecting' until the first tools/list succeeds */
+  status: 'connected' | 'offline' | 'connecting'
+  /** last error, shown in the UI when status is 'offline' */
+  error?: string
+  /** how many tools the peer exposed on its last successful connect */
+  toolCount?: number
+}
+
 export const DEFAULT_MODELS: Record<ProviderId, string> = {
   anthropic: 'claude-sonnet-5',
   openai: 'gpt-4o',
