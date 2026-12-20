@@ -28,6 +28,8 @@ export interface McpPeer {
   transport: 'stdio' | 'http'
   /** stdio: the command line to spawn (e.g. "D:\\Running_Tools\\taskboard\\taskboard.exe mcp") */
   command?: string
+  /** stdio: working directory for the child — Taskboard needs ./migrations relative to its exe */
+  cwd?: string
   /** http: the endpoint URL (e.g. "http://127.0.0.1:8000/mcp") */
   url?: string
   /** false = registered but hidden from the model (Settings toggle) */
@@ -84,7 +86,8 @@ export class McpClientService {
       id: 'taskboard',
       name: 'Taskboard',
       transport: 'stdio',
-      command: 'D:\\Running_Tools\\taskboard\\taskboard.exe mcp'
+      command: 'D:\\Running_Tools\\taskboard\\taskboard.exe mcp',
+      cwd: 'D:\\Running_Tools\\taskboard'
     },
     {
       id: 'unreal-mcp',
@@ -211,6 +214,9 @@ export class McpClientService {
         const proc = this.procs.get(transport.id)
         const stdin = proc?.stdin
         if (!stdin?.writable) {
+          // child died (electron //F takes the whole process tree) — drop the
+          // stale entry so the next test()/callTool() respawns a fresh child
+          this.procs.delete(transport.id)
           this.pending.delete(id)
           reject(new Error(`${transport.id}: stdio process not running`))
           return
@@ -350,9 +356,13 @@ export class McpClientService {
   /** stdio peers: spawn the process, wire stdout, handshake, list tools */
   private async spawnAndHandshake(peer: McpPeer): Promise<void> {
     this.killProc(peer.id)
-    const [cmd, ...args] = (peer.command ?? '').split(/\s+/).filter(Boolean)
+    const [cmd, ...args] = (peer.command ?? '').trim().split(/\s+/).filter(Boolean)
     if (!cmd) throw new Error('stdio peer has no command')
-    const proc = spawn(cmd, args, { windowsHide: true })
+    const proc = spawn(cmd, args, {
+      windowsHide: true,
+      shell: true,
+      cwd: peer.cwd || undefined
+    })
     this.procs.set(peer.id, proc)
     proc.stdout.setEncoding('utf8')
     proc.stdout.on('data', (chunk: string) => {
@@ -383,6 +393,18 @@ export class McpClientService {
         this.win?.webContents.send('mcp:peer-status', this.list())
       }
     })
+    // safety net: if the child never answers, kill it so we never leak zombies
+    setTimeout(() => {
+      if (this.procs.has(peer.id)) {
+        this.killProc(peer.id)
+        const s = this.states.get(peer.id)
+        if (s && s.status === 'connecting') {
+          s.status = 'offline'
+          s.error = 'no answer from child (check the command path)'
+          this.refreshTools()
+        }
+      }
+    }, 9000)
     await this.request(peer, 'initialize', {
       protocolVersion: '2025-03-26',
       capabilities: {},

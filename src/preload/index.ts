@@ -166,6 +166,7 @@ export const cronusApi = {
       transport: 'stdio' | 'http'
       command?: string
       url?: string
+      cwd?: string
     }): Promise<McpPeerInfo> => ipcRenderer.invoke(IPC.MCP_ADD, peer),
     remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.MCP_REMOVE, id),
     test: (id: string): Promise<McpPeerInfo> => ipcRenderer.invoke(IPC.MCP_TEST, id),

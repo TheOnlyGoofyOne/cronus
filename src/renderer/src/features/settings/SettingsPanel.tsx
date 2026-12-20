@@ -117,6 +117,7 @@ export function SettingsPanel(): React.JSX.Element {
     transport: 'stdio' | 'http'
     command: string
     url: string
+    cwd: string
   } | null>(null)
   const [mcpAddError, setMcpAddError] = useState('')
   const [ghIdentity, setGhIdentity] = useState<GithubIdentity | null>(null)
@@ -937,7 +938,7 @@ export function SettingsPanel(): React.JSX.Element {
             return (
               <button
                 onClick={() =>
-                  setMcpForm({ id: '', name: '', transport: 'stdio', command: '', url: '' })
+                  setMcpForm({ id: '', name: '', transport: 'stdio', command: '', url: '', cwd: '' })
                 }
                 className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
               >
@@ -959,7 +960,8 @@ export function SettingsPanel(): React.JSX.Element {
                 name: mcpForm.name.trim() || id,
                 transport: mcpForm.transport,
                 command: mcpForm.transport === 'stdio' ? mcpForm.command.trim() : undefined,
-                url: mcpForm.transport === 'http' ? mcpForm.url.trim() : undefined
+                url: mcpForm.transport === 'http' ? mcpForm.url.trim() : undefined,
+                cwd: mcpForm.transport === 'stdio' && mcpForm.cwd.trim() ? mcpForm.cwd.trim() : undefined
               })
               .then((state) => {
                 setMcpPeers((prev) => [...prev.filter((x) => x.id !== state.id), state])
@@ -996,12 +998,20 @@ export function SettingsPanel(): React.JSX.Element {
                 </select>
               </div>
               {mcpForm.transport === 'stdio' ? (
-                <input
-                  className={inputCls}
-                  placeholder="command line, e.g. C:\\tools\\my-mcp.exe --stdio"
-                  value={mcpForm.command}
-                  onChange={(e) => setMcpForm({ ...mcpForm, command: e.target.value })}
-                />
+                <>
+                  <input
+                    className={inputCls}
+                    placeholder="command line, e.g. C:\\tools\\my-mcp.exe --stdio"
+                    value={mcpForm.command}
+                    onChange={(e) => setMcpForm({ ...mcpForm, command: e.target.value })}
+                  />
+                  <input
+                    className={inputCls}
+                    placeholder="working directory (optional) — needed when the exe resolves relative paths, e.g. C:\\tools\\my-mcp"
+                    value={mcpForm.cwd}
+                    onChange={(e) => setMcpForm({ ...mcpForm, cwd: e.target.value })}
+                  />
+                </>
               ) : (
                 <input
                   className={inputCls}
