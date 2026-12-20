@@ -116,29 +116,29 @@ function OrbRig(): React.JSX.Element {
   // sphere segments with phiStart=0/phiLength=PI open toward +Z, so this
   // faces the viewer.
   const faceGeometry = useMemo(() => {
-    const geo = new THREE.SphereGeometry(0.86, 28, 28, 0, Math.PI, 0, Math.PI * 0.92)
+    const geo = new THREE.SphereGeometry(0.43, 28, 28, 0, Math.PI, 0, Math.PI * 0.92)
     const pos = geo.attributes.position as THREE.BufferAttribute
     const v = new THREE.Vector3()
-    const leftEye = new THREE.Vector3(-0.33, 0.11, 0.68)
-    const rightEye = new THREE.Vector3(0.33, 0.11, 0.68)
-    const nose = new THREE.Vector3(0, -0.19, 0.75)
+    const leftEye = new THREE.Vector3(-0.165, 0.055, 0.34)
+    const rightEye = new THREE.Vector3(0.165, 0.055, 0.34)
+    const nose = new THREE.Vector3(0, -0.095, 0.375)
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i)
       // eye sockets: pull surface vertices toward centre inside each socket
       for (const socket of [leftEye, rightEye]) {
         const d = v.distanceTo(socket)
-        if (d < 0.26) {
-          v.addScaledVector(v.clone().normalize(), -(1 - d / 0.26) * 0.24)
+        if (d < 0.13) {
+          v.addScaledVector(v.clone().normalize(), -(1 - d / 0.13) * 0.12)
         }
       }
       // nasal cavity dip
       const dn = v.distanceTo(nose)
-      if (dn < 0.18) {
-        v.addScaledVector(v.clone().normalize(), -(1 - dn / 0.13) * 0.12)
+      if (dn < 0.09) {
+        v.addScaledVector(v.clone().normalize(), -(1 - dn / 0.09) * 0.06)
       }
       // jaw taper: below the cheek line, narrow toward a chin
-      if (v.y < -0.25) {
-        const t = Math.min(1, (-0.25 - v.y) / 0.61)
+      if (v.y < -0.125) {
+        const t = Math.min(1, (-0.125 - v.y) / 0.305)
         v.x *= 1 - t * 0.45
         v.z *= 1 - t * 0.2
       }
@@ -307,7 +307,7 @@ function OrbRig(): React.JSX.Element {
       facePulse.current += dt * 0.35 // full cycle ≈ 18 s
       const s = Math.max(0, Math.sin(facePulse.current))
       const surf = s * s
-      face.current.position.z = -0.35 + 1.25 * surf
+      face.current.position.z = -0.6 + 1.25 * surf
     }
   })
 
@@ -368,7 +368,7 @@ function OrbRig(): React.JSX.Element {
       {/* THE FACE — a holographic half-skull that pulses forward through the
           membrane and recedes behind it (Alan's vision: Sasha trying to get
           out of the clouds). Wireframe + additive = vapor-lines. */}
-      <group ref={face} position={[0, 0.05, -0.35]}>
+      <group ref={face} position={[0, 0.05, -0.6]}>
         <mesh geometry={faceGeometry}>
           <meshBasicMaterial
             color={accentBright}
