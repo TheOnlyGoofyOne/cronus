@@ -98,18 +98,28 @@ export class McpClientService {
   ]
 
   private load(): void {
-    if (!existsSync(this.file)) {
-      // first run — seed the approved tenants so boot works out of the box
-      for (const p of McpClientService.DEFAULT_PEERS) this.peers.set(p.id, p)
-      this.persist()
-      return
+    let loaded: McpPeer[] = []
+    if (existsSync(this.file)) {
+      try {
+        const raw = JSON.parse(readFileSync(this.file, 'utf8')) as { peers?: McpPeer[] }
+        loaded = raw.peers ?? []
+      } catch {
+        /* corrupt file — start empty rather than crash the app */
+      }
     }
-    try {
-      const raw = JSON.parse(readFileSync(this.file, 'utf8')) as { peers?: McpPeer[] }
-      for (const p of raw.peers ?? []) this.peers.set(p.id, p)
-    } catch {
-      /* corrupt file — start empty rather than crash the app */
+    // seed missing tenants EVERY boot, not just first run: an empty file used to
+    // stick forever (e.g. after a kill-the-tree restart persisted a cleared map)
+    for (const def of McpClientService.DEFAULT_PEERS) {
+      const existing = loaded.find((p) => p.id === def.id)
+      // an explicit remove persists `enabled: false` — respect it; a missing
+      // or partial entry gets refreshed from the defaults
+      if (existing && existing.enabled !== false) {
+        this.peers.set(def.id, { ...def, ...existing })
+      } else if (!existing) {
+        this.peers.set(def.id, def)
+      }
     }
+    this.persist()
   }
 
   private persist(): void {
