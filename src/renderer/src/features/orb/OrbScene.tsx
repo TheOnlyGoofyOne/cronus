@@ -19,7 +19,7 @@ import {
   PARTICLE_VERTEX
 } from './shaders'
 
-const PARTICLE_COUNT = 2400
+const PARTICLE_COUNT = 300
 
 /** true while the cursor is over the orb canvas (gates the hover reaction) */
 const pointerSignal = { inside: false }
@@ -31,6 +31,7 @@ function OrbRig(): React.JSX.Element {
   const lattice = useRef<THREE.LineSegments>(null)
   const particleMat = useRef<THREE.ShaderMaterial>(null)
   const coreMesh = useRef<THREE.Mesh>(null)
+
   const ringA = useRef<THREE.Mesh>(null)
   const ringB = useRef<THREE.Mesh>(null)
 
@@ -99,7 +100,7 @@ function OrbRig(): React.JSX.Element {
       uTime: { value: 0 },
       uRadiusScale: { value: 1 },
       uSpin: { value: 0 },
-      uSize: { value: 9 },
+      uSize: { value: 2.5 },
       uColor: { value: new THREE.Color() }
     }),
     []
@@ -247,14 +248,16 @@ function OrbRig(): React.JSX.Element {
       coreMesh.current.scale.setScalar(1 + hv * 0.02)
     }
     if (ringA.current) {
-      // spin from the integrated ring phase so a state change in ringSpeed
-      // eases in instead of jumping (same reason as the particle spin)
-      ringA.current.rotation.z = ringPhase.current * 0.4
-      ringA.current.rotation.x = Math.PI / 2.6 + Math.sin(t * 0.3) * 0.15
+      // INNER ring — vertical plane (edge-on from the front = the gyro cross
+      // line), tumbling about its own pivot. The pins make the spin visible.
+      ringA.current.rotation.y = Math.PI / 2
+      ringA.current.rotation.x = ringPhase.current * 0.4
     }
     if (ringB.current) {
+      // OUTER ring — horizontal plane, opens into an ellipse from the raised
+      // camera. Counter-tumbles the other way.
+      ringB.current.rotation.x = Math.PI / 2
       ringB.current.rotation.z = -ringPhase.current * 0.28
-      ringB.current.rotation.x = -Math.PI / 3.2 + Math.cos(t * 0.25) * 0.12
     }
   })
 
@@ -312,15 +315,37 @@ function OrbRig(): React.JSX.Element {
         />
       </points>
 
-      {/* gyroscope rings */}
-      <mesh ref={ringA}>
-        <torusGeometry args={[1.75, 0.012, 8, 128]} />
-        <meshBasicMaterial color={accent} transparent opacity={0.55} />
-      </mesh>
-      <mesh ref={ringB}>
-        <torusGeometry args={[2.05, 0.008, 8, 128]} />
-        <meshBasicMaterial color={accentBright} transparent opacity={0.3} />
-      </mesh>
+      {/* gyroscope gimbal — two concentric rings joined at two pivot points */}
+      <group ref={ringA}>
+        <mesh>
+          <torusGeometry args={[1.7, 0.014, 8, 128]} />
+          <meshBasicMaterial color={accent} transparent opacity={0.55} />
+        </mesh>
+        {/* joint pins — top/bottom, the visible spin markers */}
+        <mesh position={[0, 1.7, 0]}>
+          <sphereGeometry args={[0.045, 12, 12]} />
+          <meshBasicMaterial color={accentBright} />
+        </mesh>
+        <mesh position={[0, -1.7, 0]}>
+          <sphereGeometry args={[0.045, 12, 12]} />
+          <meshBasicMaterial color={accentBright} />
+        </mesh>
+      </group>
+      <group ref={ringB}>
+        <mesh>
+          <torusGeometry args={[2.05, 0.012, 8, 128]} />
+          <meshBasicMaterial color={accentBright} transparent opacity={0.3} />
+        </mesh>
+        {/* joint pins on the other axis */}
+        <mesh position={[2.05, 0, 0]}>
+          <sphereGeometry args={[0.045, 12, 12]} />
+          <meshBasicMaterial color={accent} />
+        </mesh>
+        <mesh position={[-2.05, 0, 0]}>
+          <sphereGeometry args={[0.045, 12, 12]} />
+          <meshBasicMaterial color={accent} />
+        </mesh>
+      </group>
     </>
   )
 }
