@@ -248,16 +248,16 @@ function OrbRig(): React.JSX.Element {
       coreMesh.current.scale.setScalar(1 + hv * 0.02)
     }
     if (ringA.current) {
-      // INNER ring — vertical plane (edge-on from the front = the gyro cross
-      // line), tumbling about its own pivot. The pins make the spin visible.
-      ringA.current.rotation.y = Math.PI / 2
-      ringA.current.rotation.x = ringPhase.current * 0.4
+      // INNER ring — tilted across the outer one, spinning one way
+      ringA.current.rotation.z = ringPhase.current * 0.4
+      ringA.current.rotation.x = Math.PI / 3
+      ringA.current.rotation.y = Math.PI / 6
     }
     if (ringB.current) {
-      // OUTER ring — horizontal plane, opens into an ellipse from the raised
-      // camera. Counter-tumbles the other way.
-      ringB.current.rotation.x = Math.PI / 2
+      // OUTER ring — faces the camera dead-on like the reference gimbal
       ringB.current.rotation.z = -ringPhase.current * 0.28
+      ringB.current.rotation.x = 0
+      ringB.current.rotation.y = 0
     }
   })
 
@@ -315,37 +315,15 @@ function OrbRig(): React.JSX.Element {
         />
       </points>
 
-      {/* gyroscope gimbal — two concentric rings joined at two pivot points */}
-      <group ref={ringA}>
-        <mesh>
-          <torusGeometry args={[1.7, 0.014, 8, 128]} />
-          <meshBasicMaterial color={accent} transparent opacity={0.55} />
-        </mesh>
-        {/* joint pins — top/bottom, the visible spin markers */}
-        <mesh position={[0, 1.7, 0]}>
-          <sphereGeometry args={[0.045, 12, 12]} />
-          <meshBasicMaterial color={accentBright} />
-        </mesh>
-        <mesh position={[0, -1.7, 0]}>
-          <sphereGeometry args={[0.045, 12, 12]} />
-          <meshBasicMaterial color={accentBright} />
-        </mesh>
-      </group>
-      <group ref={ringB}>
-        <mesh>
-          <torusGeometry args={[2.05, 0.012, 8, 128]} />
-          <meshBasicMaterial color={accentBright} transparent opacity={0.3} />
-        </mesh>
-        {/* joint pins on the other axis */}
-        <mesh position={[2.05, 0, 0]}>
-          <sphereGeometry args={[0.045, 12, 12]} />
-          <meshBasicMaterial color={accent} />
-        </mesh>
-        <mesh position={[-2.05, 0, 0]}>
-          <sphereGeometry args={[0.045, 12, 12]} />
-          <meshBasicMaterial color={accent} />
-        </mesh>
-      </group>
+      {/* gyroscope gimbal — two concentric rings, one tilted inside the other */}
+      <mesh ref={ringA}>
+        <torusGeometry args={[1.7, 0.014, 8, 128]} />
+        <meshBasicMaterial color={accent} transparent opacity={0.55} />
+      </mesh>
+      <mesh ref={ringB}>
+        <torusGeometry args={[2.05, 0.012, 8, 128]} />
+        <meshBasicMaterial color={accentBright} transparent opacity={0.3} />
+      </mesh>
     </>
   )
 }
