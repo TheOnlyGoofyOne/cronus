@@ -237,7 +237,7 @@ function OrbRig(): React.JSX.Element {
       // orbital motion comes from the integrated spin phase (see above); size
       // brightens a little with volume for a responsive shimmer
       u.uSpin.value = spinPhase.current
-      u.uSize.value = 6 * (1 + level * 0.18)
+      u.uSize.value = 3 * (1 + level * 0.18)
       ;(u.uColor.value as THREE.Color).copy(voiceColor)
     }
     if (coreMesh.current) {
