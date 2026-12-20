@@ -276,9 +276,10 @@ function OrbRig(): React.JSX.Element {
   )
 
   // THE FACE IN THE CLOUDS — anatomical face mesh (Gemini sculpt, Dec 20).
-  // Sized at ~68% of orb height so the full face sits just behind the
+  // Sized at ~85% of orb height so the full face sits just behind the
   // membrane; the pulse carries it forward until only nose/brow break through.
-  const faceGeometry = useMemo(() => buildFaceGeometry(0.68, 96, 128), [])
+  // (Alan, Dec 20: size +25% — the ghost face needed to actually read.)
+  const faceGeometry = useMemo(() => buildFaceGeometry(0.85, 96, 128), [])
 
   // the face's skin — time drives the holographic shimmer/scanlines
   const faceMat = useRef<THREE.ShaderMaterial>(null)
@@ -456,6 +457,11 @@ function OrbRig(): React.JSX.Element {
     }
     if (faceMat.current) {
       faceMat.current.uniforms.uTime.value = t
+      // slow breathing light pulse — the face fades in and out every few
+      // seconds so it surfaces and sinks in LIGHT, not just in position
+      // (Alan, Dec 20). ~4.5 s cycle, gentle range so it never fully vanishes.
+      const breathe = 0.72 + 0.28 * Math.sin(t * 1.4)
+      faceMat.current.uniforms.uOpacity.value = breathe
     }
   })
 
@@ -516,7 +522,8 @@ function OrbRig(): React.JSX.Element {
       {/* THE FACE — an anatomical holographic face with real SKIN (not a lattice)
           that pulses forward through the membrane and recedes behind it (Alan's
           vision: Sasha trying to get out of the clouds). Gemini sculpt, Dec 20. */}
-      <group ref={face} position={[0, 0.05, -0.6]}>
+      {/* 10px down on screen ≈ 0.045 world units at this camera (z=6, fov 42) */}
+      <group ref={face} position={[0, 0.005, -0.6]}>
         <mesh geometry={faceGeometry} renderOrder={2}>
           <shaderMaterial
             ref={faceMat}
