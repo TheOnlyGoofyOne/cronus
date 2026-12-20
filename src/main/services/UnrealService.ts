@@ -2,7 +2,7 @@ const BASE = 'http://127.0.0.1:30010'
 
 /**
  * Unreal Engine via its built-in Remote Control API plugin (HTTP,
- * port 30010). The user enables the plugin in their project; Cosmos
+ * port 30010). The user enables the plugin in their project; Cronus
  * gets engine status and console command execution. Blueprint/C++
  * work happens through the coder agent on the project files.
  */

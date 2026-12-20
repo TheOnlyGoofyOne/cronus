@@ -40,7 +40,7 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     id: 'voice',
     label: 'Voice & Speech',
     icon: '◉',
-    desc: 'How COSMOS listens to and speaks with you'
+    desc: 'How CRONUS listens to and speaks with you'
   },
   {
     id: 'workspace',
@@ -86,7 +86,7 @@ export function SettingsPanel(): React.JSX.Element {
   const [ghError, setGhError] = useState('')
 
   useEffect(() => {
-    void window.cosmos.voice.listAvailableVoices().then(setAvailableVoiceIds)
+    void window.cronus.voice.listAvailableVoices().then(setAvailableVoiceIds)
   }, [])
 
   // fetch the ElevenLabs account voices when the panel is open on that engine
@@ -96,7 +96,7 @@ export function SettingsPanel(): React.JSX.Element {
     activePanel === 'settings' && settings.voice.ttsProvider === 'elevenlabs'
   useEffect(() => {
     if (settingsOpenForEleven && elevenKey) {
-      void window.cosmos.voice
+      void window.cronus.voice
         .listElevenLabsVoices()
         .then((v) => setElevenVoices((prev) => (v.length ? v : prev)))
     }
@@ -109,7 +109,7 @@ export function SettingsPanel(): React.JSX.Element {
   const settingsOpen = activePanel === 'settings'
   useEffect(() => {
     if (settingsOpen && settings.provider === 'ollama') {
-      void window.cosmos.ai
+      void window.cronus.ai
         .listOllamaModels()
         .then((m) => setOllamaModels((prev) => (m.length ? m : prev)))
     }
@@ -122,18 +122,18 @@ export function SettingsPanel(): React.JSX.Element {
 
   // resolve the effective workspace folder (default is filled in by main)
   useEffect(() => {
-    if (settingsOpen) void window.cosmos.workspace.getRoot().then(setWorkspaceRoot)
+    if (settingsOpen) void window.cronus.workspace.getRoot().then(setWorkspaceRoot)
   }, [settingsOpen, settings.workspaceRoot])
 
   // reflect the connected GitHub account
   useEffect(() => {
-    if (settingsOpen) void window.cosmos.github.identity().then(setGhIdentity)
+    if (settingsOpen) void window.cronus.github.identity().then(setGhIdentity)
   }, [settingsOpen])
 
   const connectGithub = (): void => {
     setGhBusy(true)
     setGhError('')
-    void window.cosmos.github
+    void window.cronus.github
       .connect(ghToken)
       .then((id) => {
         setGhIdentity(id)
@@ -144,11 +144,11 @@ export function SettingsPanel(): React.JSX.Element {
   }
 
   const disconnectGithub = (): void => {
-    void window.cosmos.github.disconnect().then(() => setGhIdentity(null))
+    void window.cronus.github.disconnect().then(() => setGhIdentity(null))
   }
 
   const changeWorkspace = (): void => {
-    void window.cosmos.workspace.pick().then((root) => {
+    void window.cronus.workspace.pick().then((root) => {
       setWorkspaceRoot(root)
       void update({ workspaceRoot: root })
     })
@@ -156,11 +156,11 @@ export function SettingsPanel(): React.JSX.Element {
 
   // resolve the notes/research .md export folder
   useEffect(() => {
-    if (settingsOpen) void window.cosmos.notes.getFolder().then(setNotesFolder)
+    if (settingsOpen) void window.cronus.notes.getFolder().then(setNotesFolder)
   }, [settingsOpen, settings.notesFolder])
 
   const changeNotesFolder = (): void => {
-    void window.cosmos.notes.pickFolder().then((dir) => {
+    void window.cronus.notes.pickFolder().then((dir) => {
       setNotesFolder(dir)
       void update({ notesFolder: dir })
     })
@@ -246,7 +246,7 @@ export function SettingsPanel(): React.JSX.Element {
         id: 'provider',
         label: 'AI Provider',
         group: 'intelligence',
-        hint: 'The brain COSMOS thinks with',
+        hint: 'The brain CRONUS thinks with',
         keywords: 'ai provider model claude gpt gemini ollama llm',
         render: () => (
           <select
@@ -398,10 +398,10 @@ export function SettingsPanel(): React.JSX.Element {
       },
       {
         id: 'hands-free',
-        label: 'Hands-Free ("Cosmos…")',
+        label: 'Hands-Free ("Sasha…")',
         group: 'voice',
         hint: 'Always-on wake word listening',
-        keywords: 'voice wake word cosmos hands free always listening mic',
+        keywords: 'voice wake word cronus hands free always listening mic',
         render: () =>
           toggle(settings.voice.handsFree, (v) => void useVoiceStore.getState().setHandsFree(v))
       },
@@ -465,7 +465,7 @@ export function SettingsPanel(): React.JSX.Element {
             )}
             <button
               onClick={() =>
-                void window.cosmos.commands.run('open-url', 'https://console.groq.com/keys')
+                void window.cronus.commands.run('open-url', 'https://console.groq.com/keys')
               }
               className="self-start font-ui text-[10px] text-dim underline-offset-2 hover:text-body hover:underline"
             >
@@ -601,7 +601,7 @@ export function SettingsPanel(): React.JSX.Element {
               className="w-64 truncate rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-body"
               title={workspaceRoot}
             >
-              {workspaceRoot || 'Documents\\COSMOS Projects'}
+              {workspaceRoot || 'Documents\\CRONUS Projects'}
             </span>
             <button
               onClick={changeWorkspace}
@@ -630,7 +630,7 @@ export function SettingsPanel(): React.JSX.Element {
               className="w-64 truncate rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-body"
               title={notesFolder}
             >
-              {notesFolder || 'Documents\\COSMOS Notes'}
+              {notesFolder || 'Documents\\CRONUS Notes'}
             </span>
             <button
               onClick={changeNotesFolder}
@@ -639,7 +639,7 @@ export function SettingsPanel(): React.JSX.Element {
               Change
             </button>
             <button
-              onClick={() => void window.cosmos.notes.revealFolder()}
+              onClick={() => void window.cronus.notes.revealFolder()}
               className="shrink-0 rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
             >
               Open
@@ -656,7 +656,7 @@ export function SettingsPanel(): React.JSX.Element {
           <div className="flex items-center gap-3">
             {toggle(settings.agentAutoApprove, (v) => void update({ agentAutoApprove: v }))}
             <span className="max-w-[260px] font-ui text-[10px] leading-tight text-dim">
-              In Agent/Ultra mode, let COSMOS run its own terminal & file commands (install, build, test) without approving each step. Stop always interrupts.
+              In Agent/Ultra mode, let CRONUS run its own terminal & file commands (install, build, test) without approving each step. Stop always interrupts.
             </span>
           </div>
         )
@@ -716,9 +716,9 @@ export function SettingsPanel(): React.JSX.Element {
               {ghError && <p className="font-ui text-[10px] text-red-300">{ghError}</p>}
               <button
                 onClick={() =>
-                  void window.cosmos.commands.run(
+                  void window.cronus.commands.run(
                     'open-url',
-                    'https://github.com/settings/tokens/new?scopes=repo&description=COSMOS'
+                    'https://github.com/settings/tokens/new?scopes=repo&description=CRONUS'
                   )
                 }
                 className="self-start font-ui text-[10px] text-dim underline-offset-2 hover:text-body hover:underline"
@@ -732,10 +732,10 @@ export function SettingsPanel(): React.JSX.Element {
         id: 'name',
         label: 'Your Name',
         group: 'personal',
-        hint: 'How COSMOS addresses you',
+        hint: 'How CRONUS addresses you',
         keywords: 'name user identity call me',
         render: () =>
-          textInput(settings.userName, (v) => void update({ userName: v }), 'How COSMOS addresses you')
+          textInput(settings.userName, (v) => void update({ userName: v }), 'How CRONUS addresses you')
       },
       {
         id: 'personality',
@@ -871,7 +871,7 @@ export function SettingsPanel(): React.JSX.Element {
             onChange={(e) => void update({ mediaPlayer: e.target.value as 'dedicated' | 'default' })}
             className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
           >
-            <option value="dedicated">COSMOS player — autoplays, controllable</option>
+            <option value="dedicated">CRONUS player — autoplays, controllable</option>
             <option value="default">Default browser — natural look</option>
           </select>
         )
@@ -942,7 +942,7 @@ export function SettingsPanel(): React.JSX.Element {
                     System Settings
                   </h2>
                   <p className="mt-1 font-ui text-[11px] text-dim">
-                    Configure COSMOS — every change saves instantly
+                    Configure CRONUS — every change saves instantly
                   </p>
                 </div>
                 <button

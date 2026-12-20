@@ -39,7 +39,7 @@ export class OcrService {
     if (this.scriptPath && existsSync(this.scriptPath)) return this.scriptPath
     const dir = join(app.getPath('userData'), 'shims')
     mkdirSync(dir, { recursive: true })
-    this.scriptPath = join(dir, 'cosmos-ocr.ps1')
+    this.scriptPath = join(dir, 'cronus-ocr.ps1')
     writeFileSync(this.scriptPath, OCR_SCRIPT, 'utf-8')
     return this.scriptPath
   }

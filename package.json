@@ -1,10 +1,10 @@
 {
-  "name": "cosmos",
-  "productName": "COSMOS",
+  "name": "cronus",
+  "productName": "CRONUS",
   "version": "0.1.17",
   "description": "A cinematic, voice-first desktop AI assistant.",
   "main": "./out/main/index.js",
-  "author": "Cosmos AI",
+  "author": "Cronus AI",
   "license": "MIT",
   "private": true,
   "scripts": {

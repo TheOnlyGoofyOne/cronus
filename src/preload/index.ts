@@ -54,7 +54,7 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): Unsubscribe {
 }
 
 /** The complete, typed surface the renderer may touch. */
-export const cosmosApi = {
+export const cronusApi = {
   system: {
     onStats: (cb: (stats: SystemStats) => void): Unsubscribe =>
       subscribe(IPC.SYSTEM_STATS, cb)
@@ -233,6 +233,6 @@ export const cosmosApi = {
   }
 }
 
-export type CosmosApi = typeof cosmosApi
+export type CronusApi = typeof cronusApi
 
-contextBridge.exposeInMainWorld('cosmos', cosmosApi)
+contextBridge.exposeInMainWorld('cronus', cronusApi)

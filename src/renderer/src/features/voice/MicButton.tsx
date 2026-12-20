@@ -19,11 +19,11 @@ export function MicButton(): React.JSX.Element {
 
   const title = handsFreeEnabled
     ? micMode === 'handsfree'
-      ? 'Hands-free active — say "Cosmos…" (click to pause the mic)'
+      ? 'Hands-free active — say "Sasha…" (click to pause the mic)'
       : 'Hands-free paused — click to resume listening'
     : listening
       ? 'Listening — click when done (Ctrl+J)'
-      : 'Speak to COSMOS (Ctrl+J)'
+      : 'Speak to CRONUS (Ctrl+J)'
 
   return (
     <button

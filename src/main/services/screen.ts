@@ -17,7 +17,7 @@ export async function captureScreenPng(): Promise<Buffer> {
 /** Capture the primary display to a timestamped PNG under Pictures. */
 export async function captureScreenToFile(prefix = 'screenshot'): Promise<string> {
   const png = await captureScreenPng()
-  const dir = join(app.getPath('pictures'), 'COSMOS Screenshots')
+  const dir = join(app.getPath('pictures'), 'CRONUS Screenshots')
   await fs.mkdir(dir, { recursive: true })
   const file = join(dir, `${prefix}-${new Date().toISOString().replace(/[:.]/g, '-')}.png`)
   await fs.writeFile(file, png)

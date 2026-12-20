@@ -24,7 +24,7 @@ export class BrowserService {
   /** Launch (or reuse) the shared visible browser with a persistent profile. */
   private async ensureContext(): Promise<BrowserContext> {
     if (this.context) return this.context
-    const userDataDir = join(app.getPath('userData'), 'cosmos-browser')
+    const userDataDir = join(app.getPath('userData'), 'cronus-browser')
     await fs.mkdir(userDataDir, { recursive: true }).catch(() => undefined)
     // loaded on first use: Playwright is ~45 MB of main-process memory that
     // most sessions never need
@@ -114,18 +114,18 @@ export class BrowserService {
   /** Control whatever media is in the media tab. */
   async mediaControl(action: string): Promise<string> {
     if (!this.mediaPage || this.mediaPage.isClosed()) {
-      throw new Error('Nothing is playing in the COSMOS player.')
+      throw new Error('Nothing is playing in the CRONUS player.')
     }
     this.touch()
     const result = await this.videoAction(this.mediaPage, action)
     return result
   }
 
-  // ── tab management (COSMOS-controlled browser) ─────────────────
+  // ── tab management (CRONUS-controlled browser) ─────────────────
 
-  /** List the open tabs in the COSMOS browser. */
+  /** List the open tabs in the CRONUS browser. */
   async listTabs(): Promise<string> {
-    if (!this.context) return 'The COSMOS browser is not open.'
+    if (!this.context) return 'The CRONUS browser is not open.'
     const pages = this.context.pages().filter((p) => !p.isClosed())
     if (pages.length === 0) return 'No open tabs.'
     const rows = await Promise.all(
@@ -143,11 +143,11 @@ export class BrowserService {
   }
 
   /**
-   * Close tab(s) in the COSMOS browser matching a query (title or URL
+   * Close tab(s) in the CRONUS browser matching a query (title or URL
    * substring, e.g. "youtube"). Returns what was closed.
    */
   async closeTab(query: string): Promise<string> {
-    if (!this.context) throw new Error('The COSMOS browser is not open.')
+    if (!this.context) throw new Error('The CRONUS browser is not open.')
     const q = query.trim().toLowerCase()
     if (!q) throw new Error('Say which tab to close (e.g. "youtube").')
     const pages = this.context.pages().filter((p) => !p.isClosed())
@@ -373,7 +373,7 @@ export class BrowserService {
   async screenshot(): Promise<string> {
     const page = this.requirePage()
     this.touch()
-    const dir = join(app.getPath('pictures'), 'COSMOS Screenshots')
+    const dir = join(app.getPath('pictures'), 'CRONUS Screenshots')
     await fs.mkdir(dir, { recursive: true })
     const file = join(dir, `browser-${new Date().toISOString().replace(/[:.]/g, '-')}.png`)
     await page.screenshot({ path: file })

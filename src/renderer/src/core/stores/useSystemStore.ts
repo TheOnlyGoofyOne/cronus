@@ -17,10 +17,10 @@ export const useSystemStore = create<SystemState>((set) => ({
     if (initialized) return
     initialized = true
 
-    window.cosmos.system.onStats((stats) => set({ stats }))
+    window.cronus.system.onStats((stats) => set({ stats }))
 
     const loadWeather = async (): Promise<void> => {
-      const weather = await window.cosmos.weather.get()
+      const weather = await window.cronus.weather.get()
       if (weather) set({ weather })
     }
     void loadWeather()

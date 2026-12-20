@@ -36,7 +36,7 @@ type Zoom = 'fit' | number
 const ZOOMS: Zoom[] = ['fit', 0.5, 0.75, 1, 1.25, 1.5]
 
 // ── Preview UI prefs (remembered across sessions) ────────────────────────────
-const PREFS_KEY = 'cosmos.studio.preview.prefs'
+const PREFS_KEY = 'cronus.studio.preview.prefs'
 interface Prefs {
   viewport: ViewportId
   zoom: Zoom
@@ -349,7 +349,7 @@ export function StudioPreview(): React.JSX.Element {
         <button
           onClick={() => {
             const url = normalizeUrl(address) || previewUrl
-            if (url) void window.cosmos.app.openExternal(url)
+            if (url) void window.cronus.app.openExternal(url)
           }}
           title="Open in your default browser"
           className="rounded px-1.5 font-mono text-xs text-dim hover:bg-white/5 hover:text-body"

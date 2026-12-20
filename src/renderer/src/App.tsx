@@ -54,12 +54,12 @@ export default function App(): React.JSX.Element {
     useNotificationStore.getState().init()
     useUIStore.getState().init()
 
-    const offPalette = window.cosmos.app.onPaletteToggle(() => togglePalette())
+    const offPalette = window.cronus.app.onPaletteToggle(() => togglePalette())
     // tray "Hands-free" menu item toggles it here, then we sync the tray back
-    const offHandsFree = window.cosmos.app.onHandsFreeToggle(() => {
+    const offHandsFree = window.cronus.app.onHandsFreeToggle(() => {
       const on = useVoiceStore.getState().micMode === 'handsfree'
       void useVoiceStore.getState().setHandsFree(!on)
-      window.cosmos.app.notifyHandsFreeChanged()
+      window.cronus.app.notifyHandsFreeChanged()
     })
     const onKey = (e: KeyboardEvent): void => {
       if (e.ctrlKey && e.code === 'Space') {
@@ -97,7 +97,7 @@ export default function App(): React.JSX.Element {
       // greeting is spoken during the boot wordmark reveal (BootSequence);
       // here we surface the matching on-screen welcome toast
       useNotificationStore.getState().push({
-        title: hi ? 'कॉसमॉस में आपका स्वागत है' : 'Welcome to COSMOS',
+        title: hi ? 'क्रोनस में आपका स्वागत है' : 'Welcome to CRONUS',
         body: `${greeting} ${hi ? 'कमांड के लिए Ctrl+Space दबाएँ।' : 'Press Ctrl+Space for commands.'}`,
         kind: 'success'
       })

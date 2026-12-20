@@ -128,7 +128,7 @@ export interface AvatarConfig {
     irisRadius: [number, number]
     /** max iris travel (m) for full gaze left/right, up/down */
     gaze: [number, number]
-    /** 'theme' follows the COSMOS accent; otherwise fixed colours */
+    /** 'theme' follows the CRONUS accent; otherwise fixed colours */
     iris: 'theme' | { base: string; deep: string; bright: string }
   }
   /** resting blush (0..1) */

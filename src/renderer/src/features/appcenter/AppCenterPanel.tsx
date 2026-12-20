@@ -25,7 +25,7 @@ function AppTile({ app }: { app: InstalledApp }): React.JSX.Element {
     if (busy) return
     setBusy(true)
     try {
-      const res = await window.cosmos.apps.launch(app)
+      const res = await window.cronus.apps.launch(app)
       if (!res.ok) {
         useNotificationStore.getState().push({
           title: 'Launch failed',
@@ -93,7 +93,7 @@ export function AppCenterPanel(): React.JSX.Element {
   const load = async (refresh = false): Promise<void> => {
     setLoading(true)
     try {
-      setApps(await window.cosmos.apps.list(refresh))
+      setApps(await window.cronus.apps.list(refresh))
       loadedOnce.current = true
     } catch (err) {
       useNotificationStore.getState().push({

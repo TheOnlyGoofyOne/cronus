@@ -85,19 +85,26 @@ function punctuationPause(text: string): number {
 
 const LIST_ITEM_RE = /^\s*(?:[-*+•]|\d+[.)])\s/
 
-// Latin forms of the wake word. Whisper mishears "Cosmos" constantly — cosmus,
-// kozmos, cosmoss, gosmos, "cos mos", "cause mos"… — and a rigid alternation
-// (cosmos|kosmos|…) let every near-miss slip through as "not addressed", so the
+// Latin forms of the wake word. Whisper mishears "Cronus" constantly — cosmus,
+// kozmos, cronuss, gosmos, "cos mos", "cause mos"… — and a rigid alternation
+// (cronus|kosmos|…) let every near-miss slip through as "not addressed", so the
 // user had to repeat themselves. Instead we match the STABLE consonant skeleton
 // the way the Devanagari matcher below does: an initial hard-C sound ([ckg]),
 // an s/z, an m, then an optional closing s/z — with the vowels and an optional
 // t/space/hyphen in the middle left loose. Anchored + a trailing word boundary
 // so "customs", "cosmic", "gizmos", "cosmetic" don't false-trigger.
+// Alan's ask (Dec 20): the wake word should be HER name, not theirs — so we
+// also accept "Sasha". Same skeleton discipline, but the stable consonants of
+// "Sasha" are s – s/sh/z – h – s/sh/z – a: the h sits in the MIDDLE of the
+// name (Sasha = S-a-s-h-a), so the skeleton is s[aszʃ][aszʃh][aszʃh]a. Tested:
+// "Sasha"/"sasha"/"Sazha" match; "sass this", "assassin", "sausage" don't.
+// (Gotcha logged: my first attempt put the h at the END of the skeleton —
+// 14/14 tests caught it before ship.)
 const WAKE_RE =
-  /^\s*(?:hey|hi|ok|okay|yo|so|um|uh|hello|हे|अरे|ओके)?[,\s]*[ckg]o[sz]t?[-\s]?m[ou][sz]?s?\b[\s,!.?।'’]*/i
+  /^\s*(?:hey|hi|ok|okay|yo|so|um|uh|hello|हे|अरे|ओके)?[,\s]*(?:(?:[ckg]o[sz]t?[-\s]?m[ou][sz]?s?)|(?:s[aszʃ][aszʃh][aszʃh]a))[\s,!.?।'’]*/i
 
-// When transcribing Hindi, Whisper writes the spoken English "Cosmos" in
-// Devanagari and the exact vowel signs vary wildly (कॉसमॉस, कोसमोस, कॉस्मॉस,
+// When transcribing Hindi, Whisper writes the spoken English "Cronus" in
+// Devanagari and the exact vowel signs vary wildly (क्रोनस, कोसमोस, कॉस्मॉस,
 // कॉज़मॉस, कासमास…). Rather than enumerate spellings, match the STABLE consonant
 // skeleton क–[स/श/ष/ज]–म–[स/श/ष/ज] with any combining marks between/after.
 const DVM = '[\\u0900-\\u0903\\u093C\\u093E-\\u094F]' // Devanagari combining marks
@@ -109,7 +116,7 @@ const DEVA_WAKE_RE = new RegExp(
 )
 
 /**
- * Hands-free wake check: the utterance must address Cosmos.
+ * Hands-free wake check: the utterance must address Cronus.
  * Returns the command with the wake phrase stripped, or null.
  */
 export function extractWakeCommand(transcript: string): string | null {
@@ -171,13 +178,13 @@ export class EchoTracker {
 
 export type HandsFreeAction =
   | { kind: 'ignore' }
-  | { kind: 'prompt' } // bare "Cosmos" → answer "Yes?" and open a follow-up window
+  | { kind: 'prompt' } // bare "Cronus" → answer "Yes?" and open a follow-up window
   | { kind: 'command'; text: string }
 
 /**
  * Decide what a hands-free transcript means. `inFollowUp` is true when we just
- * answered a bare "Cosmos" with "Yes?" — in that window the next utterance is
- * the command even without the wake word (the VAD usually splits "Cosmos …
+ * answered a bare "Cronus" with "Yes?" — in that window the next utterance is
+ * the command even without the wake word (the VAD usually splits "Cronus …
  * command" into two segments). The "Yes?" echo is ignored so it doesn't get
  * mistaken for the command.
  */

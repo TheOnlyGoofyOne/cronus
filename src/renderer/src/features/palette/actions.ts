@@ -21,7 +21,7 @@ export interface Action {
   run: () => void | Promise<void>
 }
 
-const cmd = window.cosmos.commands
+const cmd = window.cronus.commands
 
 /**
  * The single action registry. The palette renders it; later phases feed
@@ -124,14 +124,14 @@ export function buildActions(): Action[] {
     },
     {
       id: 'ai-interrupt',
-      title: 'Interrupt COSMOS',
+      title: 'Interrupt CRONUS',
       keywords: ['stop', 'interrupt', 'cancel', 'silence', 'shut up'],
       section: 'ai',
       run: () => useVoiceStore.getState().stopSpeech()
     },
     {
       id: 'voice-ptt',
-      title: 'Speak to COSMOS',
+      title: 'Speak to CRONUS',
       subtitle: 'Ctrl+J',
       keywords: ['voice', 'talk', 'speak', 'mic', 'microphone', 'listen', 'push to talk'],
       section: 'ai',
@@ -140,8 +140,8 @@ export function buildActions(): Action[] {
     {
       id: 'voice-handsfree',
       title: 'Toggle Hands-Free Mode',
-      subtitle: 'Always listening for "Cosmos…"',
-      keywords: ['voice', 'hands', 'free', 'wake', 'word', 'cosmos', 'always', 'listening'],
+      subtitle: 'Always listening for "Sasha…"',
+      keywords: ['voice', 'hands', 'free', 'wake', 'word', 'sasha', 'cronus', 'always', 'listening'],
       section: 'ai',
       run: () => {
         const on = useVoiceStore.getState().micMode === 'handsfree'
@@ -183,7 +183,7 @@ export function buildActions(): Action[] {
     {
       id: 'open-personality',
       title: 'Personality',
-      subtitle: 'Choose how COSMOS talks — persona, tone & traits',
+      subtitle: 'Choose how CRONUS talks — persona, tone & traits',
       keywords: [
         'personality', 'persona', 'character', 'girlfriend', 'boyfriend', 'assistant',
         'funny', 'comedian', 'sarcastic', 'sassy', 'flirty', 'bestie', 'mentor', 'zen',
@@ -247,7 +247,7 @@ export function buildActions(): Action[] {
     {
       id: 'compact-mode',
       title: 'Toggle Compact Mode',
-      subtitle: 'Floating always-on-top Cosmos',
+      subtitle: 'Floating always-on-top Cronus',
       keywords: ['compact', 'mini', 'float', 'small', 'widget', 'always', 'top', 'pin'],
       section: 'settings',
       run: () => useUIStore.getState().toggleCompact()
@@ -266,16 +266,16 @@ export function buildActions(): Action[] {
       subtitle: 'Keep running in the background',
       keywords: ['hide', 'tray', 'background', 'minimize', 'close'],
       section: 'settings',
-      run: () => void window.cosmos.app.windowControl('close')
+      run: () => void window.cronus.app.windowControl('close')
     },
     {
       id: 'quit-app',
-      title: 'Quit COSMOS',
+      title: 'Quit CRONUS',
       subtitle: 'Fully exit (stops the background process)',
-      keywords: ['quit', 'exit', 'close', 'kill', 'shut down cosmos'],
+      keywords: ['quit', 'exit', 'close', 'kill', 'shut down cronus'],
       section: 'settings',
       danger: true,
-      run: () => void window.cosmos.app.quit()
+      run: () => void window.cronus.app.quit()
     }
   ]
 }

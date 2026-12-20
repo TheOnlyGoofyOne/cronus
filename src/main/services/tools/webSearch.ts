@@ -5,7 +5,7 @@
  * Both verified live; the browser session is only a fallback.
  */
 
-// a normal Chrome UA — a custom "COSMOS research" UA gets bot-blocked fast
+// a normal Chrome UA — a custom "CRONUS research" UA gets bot-blocked fast
 export const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 

@@ -32,7 +32,7 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
   init: () => {
     if (initialized) return
     initialized = true
-    window.cosmos.app.onNotify((n) => get().push(n))
+    window.cronus.app.onNotify((n) => get().push(n))
   },
 
   push: (n) => {

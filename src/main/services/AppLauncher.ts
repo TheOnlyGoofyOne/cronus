@@ -175,7 +175,7 @@ export class AppLauncher {
   private async resolveLnkTargets(lnks: string[]): Promise<Map<string, string>> {
     const map = new Map<string, string>()
     if (lnks.length === 0) return map
-    const tmp = join(app.getPath('temp'), `cosmos-lnk-${Date.now()}.txt`)
+    const tmp = join(app.getPath('temp'), `cronus-lnk-${Date.now()}.txt`)
     try {
       await fs.writeFile(tmp, lnks.join('\n'), 'utf8')
       const script = `
@@ -212,7 +212,7 @@ $out | ConvertTo-Json -Compress`
   private async resolveExeIcons(paths: string[]): Promise<Map<string, string>> {
     const map = new Map<string, string>()
     if (paths.length === 0) return map
-    const tmp = join(app.getPath('temp'), `cosmos-exe-${Date.now()}.txt`)
+    const tmp = join(app.getPath('temp'), `cronus-exe-${Date.now()}.txt`)
     try {
       await fs.writeFile(tmp, paths.join('\n'), 'utf8')
       const script = `
@@ -224,7 +224,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
-public static class CosmosIco {
+public static class CronusIco {
   [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Auto)]
   struct SHFILEINFO { public IntPtr hIcon; public int iIcon; public uint dwAttributes;
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst=260)] public string szDisplayName;
@@ -262,7 +262,7 @@ public static class CosmosIco {
 $out = foreach ($p in Get-Content -LiteralPath '${tmp}') {
   $p = "$p".Trim()  # strip Get-Content note-properties so JSON emits a plain string
   if (-not $p) { continue }
-  [pscustomobject]@{ path = $p; b64 = [CosmosIco]::B64($p) }
+  [pscustomobject]@{ path = $p; b64 = [CronusIco]::B64($p) }
 }
 $out | ConvertTo-Json -Compress`
       const json = await this.runPs(script, 45_000)
@@ -289,7 +289,7 @@ $out | ConvertTo-Json -Compress`
   private async resolveUwpIcons(aumids: string[]): Promise<Map<string, string>> {
     const map = new Map<string, string>()
     if (aumids.length === 0) return map
-    const tmp = join(app.getPath('temp'), `cosmos-uwp-${Date.now()}.txt`)
+    const tmp = join(app.getPath('temp'), `cronus-uwp-${Date.now()}.txt`)
     try {
       await fs.writeFile(tmp, aumids.join('\n'), 'utf8')
       const script = `

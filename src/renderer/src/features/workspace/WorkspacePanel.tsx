@@ -7,7 +7,7 @@ import { Markdown } from '@/shared/ui/Markdown'
 
 /**
  * The AI Workspace: persistent notes (markdown-friendly), shared with
- * the agents — Cosmos writes research and docs here via note_write.
+ * the agents — Cronus writes research and docs here via note_write.
  */
 export function WorkspacePanel(): React.JSX.Element {
   const activePanel = useUIStore((s) => s.activePanel)
@@ -25,7 +25,7 @@ export function WorkspacePanel(): React.JSX.Element {
   const dirty = useRef(false)
 
   const refresh = useCallback(async (): Promise<NoteMeta[]> => {
-    const list = await window.cosmos.notes.list()
+    const list = await window.cronus.notes.list()
     setNotes(list)
     return list
   }, [])
@@ -40,7 +40,7 @@ export function WorkspacePanel(): React.JSX.Element {
 
   const openNote = async (id: number): Promise<void> => {
     await flush()
-    const note = await window.cosmos.notes.get(id)
+    const note = await window.cronus.notes.get(id)
     if (!note) return
     setActiveId(note.id)
     setTitle(note.title)
@@ -58,7 +58,7 @@ export function WorkspacePanel(): React.JSX.Element {
   const persist = async (t: string, c: string): Promise<void> => {
     if (!dirty.current) return
     dirty.current = false
-    const id = await window.cosmos.notes.save(activeId, t || 'Untitled', c)
+    const id = await window.cronus.notes.save(activeId, t || 'Untitled', c)
     setActiveId(id)
     void refresh()
   }
@@ -78,7 +78,7 @@ export function WorkspacePanel(): React.JSX.Element {
 
   const remove = async (): Promise<void> => {
     if (activeId === null) return
-    await window.cosmos.notes.delete(activeId)
+    await window.cronus.notes.delete(activeId)
     dirty.current = false
     setActiveId(null)
     setTitle('')
@@ -101,8 +101,8 @@ export function WorkspacePanel(): React.JSX.Element {
     const next = renameValue.trim()
     setRenamingId(null)
     if (id === null || !next) return
-    const note = await window.cosmos.notes.get(id)
-    await window.cosmos.notes.save(id, next, note?.content ?? '')
+    const note = await window.cronus.notes.get(id)
+    await window.cronus.notes.save(id, next, note?.content ?? '')
     if (id === activeId) setTitle(next)
     void refresh()
   }
@@ -188,7 +188,7 @@ export function WorkspacePanel(): React.JSX.Element {
                   ))}
                   {notes.length === 0 && (
                     <p className="px-4 py-6 font-ui text-xs text-dim">
-                      No notes yet. Write one, or ask Cosmos to research something into a note.
+                      No notes yet. Write one, or ask Cronus to research something into a note.
                     </p>
                   )}
                 </div>

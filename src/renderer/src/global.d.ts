@@ -1,8 +1,8 @@
-import type { CosmosApi } from '../../preload/index'
+import type { CronusApi } from '../../preload/index'
 
 declare global {
   interface Window {
-    cosmos: CosmosApi
+    cronus: CronusApi
   }
 }
 

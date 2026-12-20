@@ -295,7 +295,7 @@ export function browserTools(browser: BrowserService): ToolSpec[] {
     {
       def: {
         name: 'browser_tabs',
-        description: 'List the open tabs in the COSMOS browser (title + URL).',
+        description: 'List the open tabs in the CRONUS browser (title + URL).',
         inputSchema: { type: 'object', properties: {} },
         sensitive: false
       },
@@ -306,7 +306,7 @@ export function browserTools(browser: BrowserService): ToolSpec[] {
       def: {
         name: 'browser_close_tab',
         description:
-          'Close a specific tab in the COSMOS browser by name — a title or URL substring (e.g. "youtube", "gmail"). Use for "close the YouTube tab".',
+          'Close a specific tab in the CRONUS browser by name — a title or URL substring (e.g. "youtube", "gmail"). Use for "close the YouTube tab".',
         inputSchema: {
           type: 'object',
           properties: { query: { type: 'string', description: 'e.g. "youtube"' } },
@@ -320,7 +320,7 @@ export function browserTools(browser: BrowserService): ToolSpec[] {
     {
       def: {
         name: 'browser_close',
-        description: 'Close the entire COSMOS browser session (all tabs).',
+        description: 'Close the entire CRONUS browser session (all tabs).',
         inputSchema: { type: 'object', properties: {} },
         sensitive: false
       },

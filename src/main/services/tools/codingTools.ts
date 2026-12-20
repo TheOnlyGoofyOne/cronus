@@ -313,7 +313,7 @@ export function codingTools(workspace: WorkspaceService): ToolSpec[] {
       def: {
         name: 'run_command',
         description:
-          "Run a shell command in the project workspace and get its output back. This is the agent's terminal — it shares the working directory and live output with the COSMOS Studio terminal the user sees, so `cd` persists between calls. Use it to scaffold projects (npm/npx/git/python/pip), install dependencies, build, run tests, and verify your changes actually work. A failed command reports a non-zero exit ('[exit code 1 — the command FAILED]') — treat that as an error to diagnose and fix yourself, not a reason to stop. For long-lived processes (a dev server), set background:true so the loop isn't blocked.",
+          "Run a shell command in the project workspace and get its output back. This is the agent's terminal — it shares the working directory and live output with the CRONUS Studio terminal the user sees, so `cd` persists between calls. Use it to scaffold projects (npm/npx/git/python/pip), install dependencies, build, run tests, and verify your changes actually work. A failed command reports a non-zero exit ('[exit code 1 — the command FAILED]') — treat that as an error to diagnose and fix yourself, not a reason to stop. For long-lived processes (a dev server), set background:true so the loop isn't blocked.",
         inputSchema: {
           type: 'object',
           properties: {

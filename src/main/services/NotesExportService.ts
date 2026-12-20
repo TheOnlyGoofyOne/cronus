@@ -6,7 +6,7 @@ import type { SettingsService } from './SettingsService'
 
 /**
  * Mirrors notes and research reports to real .md files in a user-chosen folder,
- * so they're openable, searchable and syncable outside COSMOS. The in-app Notes
+ * so they're openable, searchable and syncable outside CRONUS. The in-app Notes
  * list stays backed by the encrypted DB; this is an on-disk export kept in sync
  * on every save/delete. One file per note, named "<slug>-<id>.md" so a retitle
  * renames cleanly without leaving orphans.
@@ -33,7 +33,7 @@ export class NotesExportService {
     } catch {
       docs = join(homedir(), 'Documents')
     }
-    return join(docs, 'COSMOS Notes')
+    return join(docs, 'CRONUS Notes')
   }
 
   setFolder(dir: string): string {
@@ -45,7 +45,7 @@ export class NotesExportService {
 
   async pick(win: BrowserWindow | null): Promise<string> {
     const res = await dialog.showOpenDialog(win ?? undefined!, {
-      title: 'Choose where COSMOS saves notes & research reports',
+      title: 'Choose where CRONUS saves notes & research reports',
       defaultPath: this.folder(),
       properties: ['openDirectory', 'createDirectory']
     })

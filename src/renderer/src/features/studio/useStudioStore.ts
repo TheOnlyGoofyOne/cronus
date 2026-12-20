@@ -98,7 +98,7 @@ let wired = false
 const MAX_TERM_SEGMENTS = 1200
 
 // ── layout persistence ──────────────────────────────────────────────────────
-const LAYOUT_KEY = 'cosmos.studio.layout'
+const LAYOUT_KEY = 'cronus.studio.layout'
 const DEFAULT_PANELS: PanelState = { explorer: true, chat: true, terminal: true, preview: false }
 const DEFAULT_SIZES: SizeState = {
   explorerWidth: 248,
@@ -192,31 +192,31 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   },
 
   openPreview: async (relPath) => {
-    const url = await window.cosmos.preview.serve(relPath)
+    const url = await window.cronus.preview.serve(relPath)
     set((s) => ({ previewUrl: url, panels: { ...s.panels, preview: true } }))
     saveLayout(get())
   },
 
   init: async () => {
     set({ loading: true })
-    const { root, nodes } = await window.cosmos.files.tree()
+    const { root, nodes } = await window.cronus.files.tree()
     set({ root, nodes, loading: false })
     void get().refreshGit()
 
     if (!wired) {
       wired = true
       // agent edits / external changes → refresh tree, reload open files, git
-      window.cosmos.workspace.onFilesChanged(() => {
+      window.cronus.workspace.onFilesChanged(() => {
         void get().refreshTree()
         void reloadOpenTabs(get, set)
         void get().refreshGit()
       })
-      window.cosmos.terminal.onData((chunk) => appendTerm(chunk, set))
+      window.cronus.terminal.onData((chunk) => appendTerm(chunk, set))
     }
 
     // populate terminals (ensures the shared primary exists), preserving any
     // scrollback we already have for still-live sessions
-    const infos = await window.cosmos.terminal.list()
+    const infos = await window.cronus.terminal.list()
     set((s) => {
       const existing = new Map(s.terminals.map((t) => [t.id, t]))
       const terminals: UITerminal[] = infos.map(
@@ -239,19 +239,19 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
 
   refreshGit: async () => {
     try {
-      set({ git: await window.cosmos.github.status() })
+      set({ git: await window.cronus.github.status() })
     } catch {
       set({ git: null })
     }
   },
 
   refreshTree: async () => {
-    const { root, nodes } = await window.cosmos.files.tree()
+    const { root, nodes } = await window.cronus.files.tree()
     // preserve already-expanded dirs by re-fetching their children
     set({ root, nodes })
     for (const path of get().expanded) {
       try {
-        const children = await window.cosmos.files.list(path)
+        const children = await window.cronus.files.list(path)
         set((s) => ({ nodes: patchNode(s.nodes, path, (n) => ({ ...n, children })) }))
       } catch {
         /* dir vanished — ignore */
@@ -268,7 +268,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     }
     expanded.add(node.path)
     if (!node.children) {
-      const children = await window.cosmos.files.list(node.path)
+      const children = await window.cronus.files.list(node.path)
       set((s) => ({
         expanded,
         nodes: patchNode(s.nodes, node.path, (n) => ({ ...n, children }))
@@ -284,7 +284,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       set({ activePath: path })
       return
     }
-    const { content, truncated } = await window.cosmos.files.read(path)
+    const { content, truncated } = await window.cronus.files.read(path)
     const name = path.split('/').pop() ?? path
     set((s) => ({
       tabs: [...s.tabs, { path, name, content, dirty: false, truncated }],
@@ -293,7 +293,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   },
 
   openFileDialog: async () => {
-    const res = await window.cosmos.workspace.pickFile()
+    const res = await window.cronus.workspace.pickFile()
     if (!res) return
     if (res.switchedRoot) {
       // opening a file outside the workspace re-rooted us — reload everything
@@ -321,7 +321,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   saveActive: async () => {
     const tab = get().tabs.find((t) => t.path === get().activePath)
     if (!tab || !tab.dirty || tab.truncated) return
-    await window.cosmos.files.write(tab.path, tab.content)
+    await window.cronus.files.write(tab.path, tab.content)
     set((s) => ({
       tabs: s.tabs.map((t) => (t.path === tab.path ? { ...t, dirty: false } : t))
     }))
@@ -329,13 +329,13 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
 
   createNode: async (parentDir, name, kind) => {
     const rel = parentDir ? `${parentDir}/${name}` : name
-    const created = await window.cosmos.files.create(rel, kind)
+    const created = await window.cronus.files.create(rel, kind)
     await get().refreshTree()
     if (kind === 'file') await get().openFile(created)
   },
 
   renameNode: async (path, name) => {
-    const next = await window.cosmos.files.rename(path, name)
+    const next = await window.cronus.files.rename(path, name)
     // update any open tab pointing at the old path
     set((s) => ({
       tabs: s.tabs.map((t) =>
@@ -347,7 +347,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   },
 
   deleteNode: async (path) => {
-    await window.cosmos.files.delete(path)
+    await window.cronus.files.delete(path)
     set((s) => ({
       tabs: s.tabs.filter((t) => t.path !== path && !t.path.startsWith(path + '/')),
       activePath:
@@ -360,7 +360,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
 
   pickRoot: async () => {
     const prev = get().root
-    const root = await window.cosmos.workspace.pick()
+    const root = await window.cronus.workspace.pick()
     // dialog cancelled (or same folder re-picked) → keep open tabs & terminals
     if (!root || root === prev) return
     set({
@@ -374,11 +374,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     await get().init()
   },
 
-  reveal: (path) => void window.cosmos.files.reveal(path),
+  reveal: (path) => void window.cronus.files.reveal(path),
 
   // ── terminals ──
   createTerminal: async () => {
-    const info = await window.cosmos.terminal.create()
+    const info = await window.cronus.terminal.create()
     set((s) => ({
       terminals: [
         ...s.terminals,
@@ -391,7 +391,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   },
 
   closeTerminal: async (id) => {
-    await window.cosmos.terminal.close(id)
+    await window.cronus.terminal.close(id)
     // the shared primary is never removed — closing it just clears its scrollback
     if (id === 'primary') {
       set((s) => ({
@@ -413,11 +413,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     set((s) => ({
       terminals: s.terminals.map((t) => (t.id === id ? { ...t, ready: false } : t))
     }))
-    void window.cosmos.terminal.input(id, command)
+    void window.cronus.terminal.input(id, command)
   },
 
   resetTerminal: async (id) => {
-    const cwd = await window.cosmos.terminal.reset(id)
+    const cwd = await window.cronus.terminal.reset(id)
     set((s) => ({
       terminals: s.terminals.map((t) => (t.id === id ? { ...t, segments: [], cwd, ready: true } : t))
     }))
@@ -459,7 +459,7 @@ async function reloadOpenTabs(
   for (const tab of get().tabs) {
     if (tab.dirty || tab.truncated) continue // never clobber unsaved edits
     try {
-      const { content } = await window.cosmos.files.read(tab.path)
+      const { content } = await window.cronus.files.read(tab.path)
       if (content !== tab.content) {
         set((s) => ({
           tabs: s.tabs.map((t) => (t.path === tab.path ? { ...t, content } : t))

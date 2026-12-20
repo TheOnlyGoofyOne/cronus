@@ -8,7 +8,7 @@ import { OrbScene } from '@/features/orb/OrbScene'
 import { Markdown } from '@/shared/ui/Markdown'
 
 /**
- * Compact mode: a small always-on-top COSMOS — orb, last exchange,
+ * Compact mode: a small always-on-top CRONUS — orb, last exchange,
  * mic and a one-line composer. Toggled from the palette or ⧉.
  */
 export function MiniView(): React.JSX.Element {
@@ -37,7 +37,7 @@ export function MiniView(): React.JSX.Element {
         className="flex h-9 shrink-0 items-center justify-between px-3"
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
       >
-        <span className="neon font-display text-[10px] font-bold tracking-[0.3em]">COSMOS</span>
+        <span className="neon font-display text-[10px] font-bold tracking-[0.3em]">CRONUS</span>
         <div className="flex gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
           <button
             onClick={toggleCompact}
@@ -47,7 +47,7 @@ export function MiniView(): React.JSX.Element {
             ⛶
           </button>
           <button
-            onClick={() => void window.cosmos.app.windowControl('close')}
+            onClick={() => void window.cronus.app.windowControl('close')}
             className="rounded px-2 py-0.5 font-mono text-xs text-dim hover:bg-red-500/20 hover:text-red-300"
           >
             ✕
@@ -73,7 +73,7 @@ export function MiniView(): React.JSX.Element {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && submit()}
-          placeholder="Ask Cosmos…"
+          placeholder="Ask Cronus…"
           className="h-[42px] min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 font-body text-sm text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
         />
         {busy && (

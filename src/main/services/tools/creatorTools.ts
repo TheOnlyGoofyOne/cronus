@@ -89,7 +89,7 @@ export function creatorTools({ vision, ocr, unity, unreal }: CreatorServices): T
       def: {
         name: 'unity_install_bridge',
         description:
-          'Install the COSMOS editor bridge (CosmosBridge.cs) into a Unity project so unity_* tools work. Writes to Assets/Editor.',
+          'Install the CRONUS editor bridge (CronusBridge.cs) into a Unity project so unity_* tools work. Writes to Assets/Editor.',
         inputSchema: {
           type: 'object',
           properties: { projectPath: { type: 'string', description: 'Unity project root' } },

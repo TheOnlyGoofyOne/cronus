@@ -1,12 +1,12 @@
 /**
- * The C# editor bridge Cosmos installs into a Unity project
- * (Assets/Editor/CosmosBridge.cs). Runs an HTTP listener on
+ * The C# editor bridge Cronus installs into a Unity project
+ * (Assets/Editor/CronusBridge.cs). Runs an HTTP listener on
  * localhost:17890 inside the editor; main-thread work is marshaled
  * through EditorApplication.update.
  */
 export const UNITY_BRIDGE_PORT = 17890
 
-export const UNITY_BRIDGE_CSHARP = `// COSMOS editor bridge — installed by COSMOS. Safe to delete.
+export const UNITY_BRIDGE_CSHARP = `// CRONUS editor bridge — installed by CRONUS. Safe to delete.
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -18,7 +18,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 [InitializeOnLoad]
-public static class CosmosBridge
+public static class CronusBridge
 {
     const int Port = ${UNITY_BRIDGE_PORT};
     static readonly HttpListener listener = new HttpListener();
@@ -26,7 +26,7 @@ public static class CosmosBridge
     static readonly List<string> logBuffer = new List<string>();
     static readonly object logLock = new object();
 
-    static CosmosBridge()
+    static CronusBridge()
     {
         Application.logMessageReceived += OnLog;
         EditorApplication.update += Pump;
@@ -36,11 +36,11 @@ public static class CosmosBridge
             listener.Start();
             var thread = new Thread(Listen) { IsBackground = true };
             thread.Start();
-            Debug.Log("[CosmosBridge] listening on port " + Port);
+            Debug.Log("[CronusBridge] listening on port " + Port);
         }
         catch (Exception e)
         {
-            Debug.LogWarning("[CosmosBridge] failed to start: " + e.Message);
+            Debug.LogWarning("[CronusBridge] failed to start: " + e.Message);
         }
     }
 
@@ -57,7 +57,7 @@ public static class CosmosBridge
     {
         while (mainThreadQueue.TryDequeue(out var action))
         {
-            try { action(); } catch (Exception e) { Debug.LogError("[CosmosBridge] " + e); }
+            try { action(); } catch (Exception e) { Debug.LogError("[CronusBridge] " + e); }
         }
     }
 

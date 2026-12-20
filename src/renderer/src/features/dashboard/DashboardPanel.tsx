@@ -17,7 +17,7 @@ function Stat({ label, value }: { label: string; value: string }): React.JSX.Ele
   )
 }
 
-/** Command deck overview: everything COSMOS knows right now, live. */
+/** Command deck overview: everything CRONUS knows right now, live. */
 export function DashboardPanel(): React.JSX.Element {
   const activePanel = useUIStore((s) => s.activePanel)
   const setPanel = useUIStore((s) => s.setPanel)
@@ -31,9 +31,9 @@ export function DashboardPanel(): React.JSX.Element {
 
   useEffect(() => {
     if (!open) return
-    void window.cosmos.vault.listAudit(100).then(setAudit)
-    void window.cosmos.vault.listMemories().then((m) => setMemoryCount(m.length))
-    void window.cosmos.notes.list().then((n) => setNoteCount(n.length))
+    void window.cronus.vault.listAudit(100).then(setAudit)
+    void window.cronus.vault.listMemories().then((m) => setMemoryCount(m.length))
+    void window.cronus.notes.list().then((n) => setNoteCount(n.length))
   }, [open])
 
   const hour = new Date().getHours()

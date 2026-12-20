@@ -8,7 +8,7 @@ import { useVoiceStore } from '@/features/voice/useVoiceStore'
 import { personaGreeting } from '@shared/personality'
 import { BootParticles } from './BootParticles'
 
-/** Speak the welcome greeting the moment the COSMOS wordmark reveals. */
+/** Speak the welcome greeting the moment the CRONUS wordmark reveals. */
 function speakWelcome(): void {
   const settings = useSettingsStore.getState().settings
   if (!settings.voice.voiceReplies) return
@@ -82,7 +82,7 @@ export function BootSequence(): React.JSX.Element {
       setTimeout(() => {
         setShowWordmark(true)
         sound.play('activate')
-        speakWelcome() // greet the moment the big COSMOS text appears
+        speakWelcome() // greet the moment the big CRONUS text appears
       }, WORDMARK_AT_MS)
     )
     timers.push(setTimeout(finishBoot, FINISH_AT_MS))
@@ -134,7 +134,7 @@ export function BootSequence(): React.JSX.Element {
               transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1] }}
             >
               <h1 className="neon font-display text-7xl font-black tracking-[0.35em]">
-                COSMOS
+                CRONUS
               </h1>
               <motion.div
                 className="h-px w-full"

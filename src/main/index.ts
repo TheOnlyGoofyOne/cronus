@@ -40,18 +40,18 @@ import { CleanerService } from './services/CleanerService'
 
 // Pin a stable identity BEFORE any service reads app.getPath('userData').
 // This guarantees `npm run dev` and the installed .exe share one profile
-// (%APPDATA%\COSMOS) — so safeStorage-encrypted API keys, memory and
+// (%APPDATA%\CRONUS) — so safeStorage-encrypted API keys, memory and
 // settings are the same in both. Without this, a dev run can resolve to
 // the default "Electron" profile and appear to "lose" the keys.
-app.setName('COSMOS')
+app.setName('CRONUS')
 try {
-  app.setPath('userData', join(app.getPath('appData'), 'COSMOS'))
+  app.setPath('userData', join(app.getPath('appData'), 'CRONUS'))
 } catch {
   /* appData unavailable this early on some platforms; default is fine */
 }
 // unpackaged runs only: point at a throwaway profile (automated UI checks,
 // experiments) without touching the real settings, keys or history
-if (!app.isPackaged && process.env.COSMOS_USER_DATA) app.setPath('userData', process.env.COSMOS_USER_DATA)
+if (!app.isPackaged && process.env.CRONUS_USER_DATA) app.setPath('userData', process.env.CRONUS_USER_DATA)
 
 // dev only: expose CDP so tooling can inspect the running renderer
 if (!app.isPackaged) app.commandLine.appendSwitch('remote-debugging-port', '9223')
@@ -182,7 +182,7 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
-  // closing the window hides COSMOS to the tray — it keeps running in the
+  // closing the window hides CRONUS to the tray — it keeps running in the
   // background until the user explicitly quits from the tray menu.
   // In DEV, closing fully quits instead: otherwise a hidden dev instance keeps
   // holding the single-instance lock, and the next `npm run dev` bounces off it
@@ -293,7 +293,7 @@ function hideToTray(): void {
 function createTray(): void {
   const icon = nativeImage.createFromDataURL(`data:image/png;base64,${TRAY_ICON_PNG_BASE64}`)
   tray = new Tray(icon)
-  tray.setToolTip('COSMOS')
+  tray.setToolTip('CRONUS')
   tray.on('double-click', () => showMainWindow('full'))
   tray.on('click', () => showMainWindow(windowMode === 'full' ? 'full' : windowMode))
   refreshTrayMenu()
@@ -304,7 +304,7 @@ function refreshTrayMenu(): void {
   const handsFree = settings.get().voice.handsFree
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Open COSMOS', click: () => showMainWindow('full') },
+      { label: 'Open CRONUS', click: () => showMainWindow('full') },
       { label: 'Orb widget', click: () => showMainWindow('orb') },
       { type: 'separator' },
       {
@@ -318,7 +318,7 @@ function refreshTrayMenu(): void {
       },
       { type: 'separator' },
       {
-        label: 'Quit COSMOS',
+        label: 'Quit CRONUS',
         click: () => {
           isQuitting = true
           app.quit()
@@ -330,13 +330,13 @@ function refreshTrayMenu(): void {
 
 /**
  * One-time migration from the pre-rename install ("JARVIS X"): copies
- * the memory database, history and plugins into the new COSMOS
+ * the memory database, history and plugins into the new CRONUS
  * userData folder. IMPORTANT: safeStorage blobs are tied to the
  * profile's Local State key, NOT just the Windows user — encrypted
  * values from the old profile are unreadable here, so the settings
  * copy strips `enc:` values (those keys must be re-entered) instead of
  * letting them decay into empty strings. Never overwrites anything
- * COSMOS has already written; the old folder is left untouched.
+ * CRONUS has already written; the old folder is left untouched.
  */
 function migrateFromJarvisX(): void {
   const newDir = app.getPath('userData')
@@ -346,8 +346,8 @@ function migrateFromJarvisX(): void {
     typeof v === 'string' && !v.startsWith('enc:') ? v : ''
   try {
     const oldSettings = join(oldDir, 'jarvis-settings.json')
-    const newSettings = join(newDir, 'cosmos-settings.json')
-    // never resurrect pre-rename settings when COSMOS settings exist in
+    const newSettings = join(newDir, 'cronus-settings.json')
+    // never resurrect pre-rename settings when CRONUS settings exist in
     // any form — SettingsService recovers from its .bak on its own
     if (
       existsSync(oldSettings) &&
@@ -367,8 +367,8 @@ function migrateFromJarvisX(): void {
       console.log('[migrate] settings copied (encrypted keys require re-entry)')
     }
     for (const [oldName, newName] of [
-      ['jarvis-memory.db', 'cosmos-memory.db'],
-      ['jarvis-history.json', 'cosmos-history.json']
+      ['jarvis-memory.db', 'cronus-memory.db'],
+      ['jarvis-history.json', 'cronus-history.json']
     ]) {
       const src = join(oldDir, oldName)
       const dest = join(newDir, newName)
@@ -388,7 +388,7 @@ function migrateFromJarvisX(): void {
   }
 }
 
-// single-instance: relaunching focuses the running COSMOS instead of a 2nd copy
+// single-instance: relaunching focuses the running CRONUS instead of a 2nd copy
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
@@ -440,7 +440,7 @@ if (!gotLock) {
     // Piper voices are bundled in resources and resolved live from the
     // selected voice id (TtsService.resolvePiper) — nothing to auto-fill.
 
-    // CTRL+SPACE anywhere: summon COSMOS and toggle the command palette
+    // CTRL+SPACE anywhere: summon CRONUS and toggle the command palette
     globalShortcut.register('CommandOrControl+Space', () => {
       if (!mainWindow) return
       if (windowMode !== 'full') setWindowMode('full')

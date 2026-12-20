@@ -110,7 +110,7 @@ if ($cur) { Write-Output "CONN:$cur" } else { Write-Output "FAIL:$pick" }`
 const AUDIO_CSHARP = `
 using System;
 using System.Runtime.InteropServices;
-namespace CosmosAudio {
+namespace CronusAudio {
   [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IAudioEndpointVolume {
     int RegisterControlChangeNotify(IntPtr n); int UnregisterControlChangeNotify(IntPtr n);
@@ -162,7 +162,7 @@ const BT_CSHARP = `
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-namespace CosmosBt {
+namespace CronusBt {
   [StructLayout(LayoutKind.Sequential)]
   public struct SYSTEMTIME { public ushort Year, Month, DayOfWeek, Day, Hour, Minute, Second, Milliseconds; }
   [StructLayout(LayoutKind.Sequential)]
@@ -260,7 +260,7 @@ try { ${body} } catch { Write-Output ("ERR:" + $_.Exception.Message) }`
 async function connectBluetooth(name: string): Promise<string> {
   const filter = name ? psQuote(name) : "''"
   const body = `Start-Sleep -Milliseconds 800
-Write-Output ([CosmosBt.Bt]::Connect(${filter}))`
+Write-Output ([CronusBt.Bt]::Connect(${filter}))`
   const out = (await runPs(btScript(body), 30_000)).trim()
   const line = out.split('\n').map((l) => l.trim()).filter(Boolean).pop() ?? ''
   const rest = line.replace(/^(OK|ERR|WARN):/, '').trim()
@@ -359,7 +359,7 @@ $total = ($r | Measure-Object -Property freedMB -Sum).Sum
       def: {
         name: 'wifi',
         description:
-          'Turn the PC\'s Wi-Fi radio on or off (or toggle it). When turning it ON, Cosmos also gets back online: it joins the network named in `network` if given, otherwise the best saved network in range — so "turn on wifi" reconnects automatically instead of just enabling the radio. Use for "turn on/off wifi", "connect to <name> wifi", "disable wireless". Turning Wi-Fi off drops any internet connection on this machine.',
+          'Turn the PC\'s Wi-Fi radio on or off (or toggle it). When turning it ON, Cronus also gets back online: it joins the network named in `network` if given, otherwise the best saved network in range — so "turn on wifi" reconnects automatically instead of just enabling the radio. Use for "turn on/off wifi", "connect to <name> wifi", "disable wireless". Turning Wi-Fi off drops any internet connection on this machine.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -387,7 +387,7 @@ $total = ($r | Measure-Object -Property freedMB -Sum).Sum
       def: {
         name: 'bluetooth',
         description:
-          'Turn Bluetooth on or off (or toggle it). When turning it ON, Cosmos also reconnects a paired device: the one named in `device` if given, otherwise the most recently used one (headset, speaker, mouse…) — so "turn on bluetooth" gets your device back rather than just enabling the radio. Best-effort: some devices only reconnect when they are powered on and initiate themselves. Use for "turn on/off bluetooth", "connect my headphones".',
+          'Turn Bluetooth on or off (or toggle it). When turning it ON, Cronus also reconnects a paired device: the one named in `device` if given, otherwise the most recently used one (headset, speaker, mouse…) — so "turn on bluetooth" gets your device back rather than just enabling the radio. Best-effort: some devices only reconnect when they are powered on and initiate themselves. Use for "turn on/off bluetooth", "connect my headphones".',
         inputSchema: {
           type: 'object',
           properties: {
@@ -440,22 +440,22 @@ $total = ($r | Measure-Object -Property freedMB -Sum).Sum
         let mutate = ''
         if (action === 'set') {
           const pct = Math.min(Math.max(Number(a.percent) || 0, 0), 100)
-          mutate = `[CosmosAudio.Vol]::Set(${(pct / 100).toFixed(3)}); if (${pct} -gt 0) { [CosmosAudio.Vol]::Mute($false) }`
+          mutate = `[CronusAudio.Vol]::Set(${(pct / 100).toFixed(3)}); if (${pct} -gt 0) { [CronusAudio.Vol]::Mute($false) }`
         } else if (action === 'mute') {
-          mutate = `[CosmosAudio.Vol]::Mute($true)`
+          mutate = `[CronusAudio.Vol]::Mute($true)`
         } else if (action === 'unmute') {
-          mutate = `[CosmosAudio.Vol]::Mute($false)`
+          mutate = `[CronusAudio.Vol]::Mute($false)`
         } else if (action === 'up' || action === 'down') {
           const steps = Math.min(Math.max(Number(a.steps) || 5, 1), 50)
           const delta = (action === 'up' ? 1 : -1) * 0.02 * steps
           // NB: 0.0/1.0 (not 0/1) so [math]::Min/Max keep the double overload —
           // an int literal makes PowerShell round the 0-1 scalar to 0 or 1.
-          mutate = `$cur=[double][CosmosAudio.Vol]::Get(); $nv=[math]::Min(1.0,[math]::Max(0.0,$cur+(${delta.toFixed(3)}))); [CosmosAudio.Vol]::Set([float]$nv)`
+          mutate = `$cur=[double][CronusAudio.Vol]::Get(); $nv=[math]::Min(1.0,[math]::Max(0.0,$cur+(${delta.toFixed(3)}))); [CronusAudio.Vol]::Set([float]$nv)`
         }
-        const body = `$before=[math]::Round([CosmosAudio.Vol]::Get()*100)
+        const body = `$before=[math]::Round([CronusAudio.Vol]::Get()*100)
 ${mutate}
-$after=[math]::Round([CosmosAudio.Vol]::Get()*100)
-Write-Output ("RES $before $after " + [CosmosAudio.Vol]::Muted())`
+$after=[math]::Round([CronusAudio.Vol]::Get()*100)
+Write-Output ("RES $before $after " + [CronusAudio.Vol]::Muted())`
         const out = (await runPs(soundScript(body), 20_000)).trim()
         const line = out.split('\n').map((l) => l.trim()).filter(Boolean).pop() ?? ''
         if (line.startsWith('ERR:')) throw new Error(line.slice(4).trim() || 'Volume control failed')

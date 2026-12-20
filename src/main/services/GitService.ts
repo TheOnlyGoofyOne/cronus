@@ -4,7 +4,7 @@ import type { SettingsService } from './SettingsService'
 import type { WorkspaceService } from './WorkspaceService'
 
 const GH_API = 'https://api.github.com'
-const UA = 'COSMOS-Assistant'
+const UA = 'CRONUS-Assistant'
 
 interface GitResult {
   ok: boolean
@@ -168,7 +168,7 @@ export class GitService {
   async ensureGit(): Promise<void> {
     const r = await this.run(['--version'], process.cwd())
     if (!r.ok) {
-      throw new Error('Git is not installed or not on PATH. Install it from https://git-scm.com/download/win, then reopen COSMOS.')
+      throw new Error('Git is not installed or not on PATH. Install it from https://git-scm.com/download/win, then reopen CRONUS.')
     }
   }
 

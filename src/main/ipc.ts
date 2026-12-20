@@ -67,7 +67,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.WORKSPACE_PICK, async () => {
     const win = getWindow()
     const res = await dialog.showOpenDialog(win ?? undefined!, {
-      title: 'Choose the COSMOS project workspace',
+      title: 'Choose the CRONUS project workspace',
       defaultPath: await services.workspace.getRoot(),
       properties: ['openDirectory', 'createDirectory']
     })
@@ -78,7 +78,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.WORKSPACE_PICK_FILE, async () => {
     const win = getWindow()
     const res = await dialog.showOpenDialog(win ?? undefined!, {
-      title: 'Open a file in COSMOS Studio',
+      title: 'Open a file in CRONUS Studio',
       defaultPath: await services.workspace.getRoot(),
       properties: ['openFile']
     })

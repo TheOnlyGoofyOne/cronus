@@ -63,7 +63,7 @@ export const useCleanerStore = create<CleanerStore>((set, get) => ({
     if (get().scanning) return
     set({ scanning: true, lastFreed: null })
     try {
-      const scan = await window.cosmos.cleaner.scan()
+      const scan = await window.cronus.cleaner.scan()
       // pre-tick every recommended (known-safe) category
       const selected: Record<string, boolean> = {}
       for (const c of scan.categories) selected[c.id] = c.recommended
@@ -95,7 +95,7 @@ export const useCleanerStore = create<CleanerStore>((set, get) => ({
     }
     set({ cleaning: true })
     try {
-      const res = await window.cosmos.cleaner.clean(ids)
+      const res = await window.cronus.cleaner.clean(ids)
       set({ lastFreed: res.freedBytes })
       sound.play('success')
       notify(
@@ -116,7 +116,7 @@ export const useCleanerStore = create<CleanerStore>((set, get) => ({
   disks: [],
   loadDisks: async () => {
     try {
-      set({ disks: await window.cosmos.cleaner.diskUsage() })
+      set({ disks: await window.cronus.cleaner.diskUsage() })
     } catch {
       /* non-critical — the gauge just stays empty */
     }
@@ -133,7 +133,7 @@ export const useCleanerStore = create<CleanerStore>((set, get) => ({
     if (get().largeScanning) return
     set({ largeScanning: true })
     try {
-      const files = await window.cosmos.cleaner.largeFiles(get().minSizeMB, 80)
+      const files = await window.cronus.cleaner.largeFiles(get().minSizeMB, 80)
       set({ largeFiles: files, selectedFiles: {}, largeScanned: true })
     } catch (err) {
       notify('Scan failed', err instanceof Error ? err.message : String(err), 'error')
@@ -153,7 +153,7 @@ export const useCleanerStore = create<CleanerStore>((set, get) => ({
       return
     }
     try {
-      const results = await window.cosmos.cleaner.delete(paths, false)
+      const results = await window.cronus.cleaner.delete(paths, false)
       const ok = results.filter((r) => r.ok)
       const failed = results.filter((r) => !r.ok)
       if (ok.length) {
@@ -188,7 +188,7 @@ export const useCleanerStore = create<CleanerStore>((set, get) => ({
     if (get().programsLoading) return
     set({ programsLoading: true })
     try {
-      set({ programs: await window.cosmos.cleaner.programs(), programsLoaded: true })
+      set({ programs: await window.cronus.cleaner.programs(), programsLoaded: true })
     } catch (err) {
       notify('Could not read programs', err instanceof Error ? err.message : String(err), 'error')
     } finally {
@@ -200,7 +200,7 @@ export const useCleanerStore = create<CleanerStore>((set, get) => ({
     if (get().uninstallingId) return
     set({ uninstallingId: program.id })
     try {
-      const res = await window.cosmos.cleaner.uninstall(program.id)
+      const res = await window.cronus.cleaner.uninstall(program.id)
       if (res.ok) {
         notify('Uninstaller started', res.message, 'success')
       } else {

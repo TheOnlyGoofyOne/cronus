@@ -60,7 +60,7 @@ export class MemoryService {
       const sqlite = (await import('node:sqlite')) as unknown as {
         DatabaseSync: new (path: string) => SqliteDatabase
       }
-      this.db = new sqlite.DatabaseSync(join(dir, 'cosmos-memory.db'))
+      this.db = new sqlite.DatabaseSync(join(dir, 'cronus-memory.db'))
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS conversations (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -105,7 +105,7 @@ export class MemoryService {
       console.log('[memory] node:sqlite active, conversation', this.conversationId)
     } catch (err) {
       console.warn('[memory] node:sqlite unavailable, using JSON fallback:', err)
-      this.jsonFile = join(dir, 'cosmos-history.json')
+      this.jsonFile = join(dir, 'cronus-history.json')
       try {
         if (existsSync(this.jsonFile)) {
           const raw = JSON.parse(readFileSync(this.jsonFile, 'utf-8')) as unknown

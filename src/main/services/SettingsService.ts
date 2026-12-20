@@ -50,7 +50,7 @@ export class SettingsService {
   private degraded = false
 
   constructor() {
-    this.file = join(app.getPath('userData'), 'cosmos-settings.json')
+    this.file = join(app.getPath('userData'), 'cronus-settings.json')
   }
 
   get(): Settings {

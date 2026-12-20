@@ -5,7 +5,7 @@ import { UNITY_BRIDGE_CSHARP, UNITY_BRIDGE_PORT } from './bridgeTemplate'
 const BASE = `http://127.0.0.1:${UNITY_BRIDGE_PORT}`
 
 /**
- * Talks to the CosmosBridge C# script running inside the Unity editor.
+ * Talks to the CronusBridge C# script running inside the Unity editor.
  * Script generation itself is plain fs_write into the project; this
  * service closes the loop: refresh assets, read the console, inspect
  * the scene, drive play mode.
@@ -20,7 +20,7 @@ export class UnityService {
     }
     const editorDir = join(assets, 'Editor')
     await fs.mkdir(editorDir, { recursive: true })
-    const file = join(editorDir, 'CosmosBridge.cs')
+    const file = join(editorDir, 'CronusBridge.cs')
     await fs.writeFile(file, UNITY_BRIDGE_CSHARP, 'utf-8')
     return `Installed ${file}. Unity will compile it on next focus/refresh; then the bridge listens on port ${UNITY_BRIDGE_PORT}.`
   }
@@ -33,7 +33,7 @@ export class UnityService {
       res = await fetch(url, { signal: AbortSignal.timeout(20_000) })
     } catch {
       throw new Error(
-        'Unity bridge not reachable — is the Unity editor open with CosmosBridge.cs installed? (unity_install_bridge)'
+        'Unity bridge not reachable — is the Unity editor open with CronusBridge.cs installed? (unity_install_bridge)'
       )
     }
     const text = await res.text()

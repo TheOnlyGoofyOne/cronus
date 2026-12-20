@@ -49,7 +49,7 @@ const LEX: [Emotion, RegExp, number][] = [
 ]
 
 /** compliments / affection aimed at her → bashful */
-const AT_HER = /\b(you('| a)?re|ur|u r|nova|cosmos)\b.*\b(cute|adorable|pretty|beautiful|lovely|sweet|smart|best|amazing|awesome|cool)\b|\b(love|like) you\b|\bgood girl\b|\bheadpat\b/i
+const AT_HER = /\b(you('| a)?re|ur|u r|nova|cronus)\b.*\b(cute|adorable|pretty|beautiful|lovely|sweet|smart|best|amazing|awesome|cool)\b|\b(love|like) you\b|\bgood girl\b|\bheadpat\b/i
 const GREETING = /^\s*(hi+|hey+|hello+|hiya|yo|good (morning|afternoon|evening)|namaste|greetings)\b/i
 const THANKS = /\b(thanks|thank you|thx|ty|appreciate (it|you))\b/i
 const FAREWELL = /\b(bye+|goodbye|see you|good ?night|later)\b/i

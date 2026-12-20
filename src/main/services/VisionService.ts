@@ -3,7 +3,7 @@ import type { SettingsService } from './SettingsService'
 const MAX_TOKENS = 1024
 
 /**
- * "Cosmos can see": one-shot multimodal analysis of a PNG using the
+ * "Cronus can see": one-shot multimodal analysis of a PNG using the
  * active provider (Claude / GPT / Gemini). Separate from the streaming
  * agent loop — a vision call is a tool, its answer a tool result.
  */

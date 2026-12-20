@@ -32,8 +32,8 @@ interface AssistantGlobals {
   initialized: boolean
 }
 const shared: AssistantGlobals = ((
-  globalThis as { __cosmosAssistant?: AssistantGlobals }
-).__cosmosAssistant ??= { listeners: new Set(), idCounter: 0, initialized: false })
+  globalThis as { __cronusAssistant?: AssistantGlobals }
+).__cronusAssistant ??= { listeners: new Set(), idCounter: 0, initialized: false })
 
 export function subscribeAssistantEvents(cb: AssistantEventListener): () => void {
   shared.listeners.add(cb)
@@ -54,7 +54,7 @@ export interface UIMessage extends ChatMessage {
     name: string
     status: 'running' | 'ok' | 'error' | 'denied'
     summary: string
-    /** which specialist agent ran it (absent = COSMOS himself) */
+    /** which specialist agent ran it (absent = CRONUS himself) */
     agent?: string
   }
 }
@@ -172,17 +172,17 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     shared.initialized = true
 
     // restore the persisted conversation + the sessions list
-    void window.cosmos.history.get().then((history) => {
+    void window.cronus.history.get().then((history) => {
       if (history.length && get().messages.length === 0) {
         set({
           messages: history.map((m) => ({ ...m, id: nextId() }))
         })
       }
     })
-    void window.cosmos.sessions.active().then((id) => set({ currentSessionId: id }))
+    void window.cronus.sessions.active().then((id) => set({ currentSessionId: id }))
     void get().loadSessions()
 
-    window.cosmos.tools.onEvent(({ requestId, callId, tool, status, summary, agent }) => {
+    window.cronus.tools.onEvent(({ requestId, callId, tool, status, summary, agent }) => {
       flushTokensNow() // land any buffered reply text before we reshape the list
       const messages = [...get().messages]
 
@@ -220,7 +220,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       }
     })
 
-    window.cosmos.ai.onToken(({ requestId, delta }) => {
+    window.cronus.ai.onToken(({ requestId, delta }) => {
       const { activeRequestId, messages, state } = get()
       if (requestId !== activeRequestId) return
       const last = messages[messages.length - 1]
@@ -237,7 +237,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       notify({ type: 'delta', text: delta })
     })
 
-    window.cosmos.ai.onDone(({ requestId }) => {
+    window.cronus.ai.onDone(({ requestId }) => {
       if (requestId !== get().activeRequestId) return
       flushTokensNow() // ensure the final buffered tokens are committed first
       // drop a trailing empty bubble (model ended on a tool call)
@@ -256,7 +256,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       void get().loadSessions()
     })
 
-    window.cosmos.ai.onError(({ requestId, message }) => {
+    window.cronus.ai.onError(({ requestId, message }) => {
       if (requestId !== get().activeRequestId) return
       flushTokensNow() // preserve whatever partial reply had streamed in
       const { messages } = get()
@@ -318,7 +318,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     const queryLang = /[ऀ-ॿ]/.test(trimmed) ? 'hi' : 'en'
     if (trimmed && queryLang !== target) {
       try {
-        const t = (await window.cosmos.ai.translate(trimmed, target)).trim()
+        const t = (await window.cronus.ai.translate(trimmed, target)).trim()
         if (t) {
           content = t
           set({
@@ -339,7 +339,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       .map(({ role, content, attachments }) => ({ role, content, attachments }))
       .slice(-CONTEXT_WINDOW)
 
-    await window.cosmos.ai.chat({
+    await window.cronus.ai.chat({
       requestId,
       provider: settings.provider,
       model: settings.model,
@@ -355,7 +355,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     // Stop can also be pressed while merely speaking a finished reply (no
     // active request), and it must still reset the state so the button flips
     // back to "Send".
-    if (activeRequestId) void window.cosmos.ai.abort(activeRequestId)
+    if (activeRequestId) void window.cronus.ai.abort(activeRequestId)
     set({ state: 'idle', activeRequestId: null })
     notify({ type: 'error' }) // clears any queued speech
   },
@@ -363,7 +363,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
   clear: () => {
     get().interrupt()
     set({ messages: [] })
-    void window.cosmos.history.new().then((id) => {
+    void window.cronus.history.new().then((id) => {
       set({ currentSessionId: id })
       void get().loadSessions()
     })
@@ -404,22 +404,22 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
   clearAllHistory: async () => {
     get().interrupt()
     set({ messages: [], sessions: [] })
-    await window.cosmos.history.clearAll()
-    await window.cosmos.sessions.active().then((id) => set({ currentSessionId: id }))
+    await window.cronus.history.clearAll()
+    await window.cronus.sessions.active().then((id) => set({ currentSessionId: id }))
     await get().loadSessions()
   },
 
   setState: (state) => set({ state }),
 
   loadSessions: async () => {
-    const sessions = await window.cosmos.sessions.list()
+    const sessions = await window.cronus.sessions.list()
     set({ sessions })
   },
 
   switchSession: async (id) => {
     if (id === get().currentSessionId) return
     get().interrupt()
-    const history = await window.cosmos.sessions.switch(id)
+    const history = await window.cronus.sessions.switch(id)
     set({
       currentSessionId: id,
       messages: history.map((m) => ({ ...m, id: nextId() }))
@@ -429,7 +429,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
   deleteSession: async (id) => {
     const wasCurrent = id === get().currentSessionId
     if (wasCurrent) get().interrupt()
-    const { activeId, messages } = await window.cosmos.sessions.delete(id)
+    const { activeId, messages } = await window.cronus.sessions.delete(id)
     // only swap the visible transcript when the OPEN session was deleted
     if (wasCurrent) {
       set({ currentSessionId: activeId, messages: messages.map((m) => ({ ...m, id: nextId() })) })
@@ -438,7 +438,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
   },
 
   renameSession: async (id, title) => {
-    await window.cosmos.sessions.rename(id, title)
+    await window.cronus.sessions.rename(id, title)
     await get().loadSessions()
   }
 })))

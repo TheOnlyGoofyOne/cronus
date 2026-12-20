@@ -44,12 +44,12 @@ export const useUIStore = create<UIState>((set, get) => ({
     if (initialized) return
     initialized = true
     // main can change the mode too (tray, shortcuts) — mirror it
-    window.cosmos.app.onModeChanged((mode) => set({ mode }))
+    window.cronus.app.onModeChanged((mode) => set({ mode }))
     // Chromium will not throttle us (backgroundThrottling is off, so voice
     // survives the tray), so main tells us when nobody can see the window and
     // the animation loops should stand down.
-    window.cosmos.app.onWindowHidden(() => set({ windowVisible: false }))
-    window.cosmos.app.onWindowShown(() => set({ windowVisible: true }))
+    window.cronus.app.onWindowHidden(() => set({ windowVisible: false }))
+    window.cronus.app.onWindowShown(() => set({ windowVisible: true }))
   },
 
   finishBoot: () => set({ phase: 'main' }),
@@ -57,7 +57,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   setPanel: (panel) => set({ activePanel: panel }),
 
   setMode: (mode) => {
-    void window.cosmos.app.setMode(mode)
+    void window.cronus.app.setMode(mode)
     set({ mode, activePanel: 'none', paletteOpen: false })
   },
 

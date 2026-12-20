@@ -334,7 +334,7 @@ export class TtsService {
   private piperRoots(): string[] {
     return [
       join(process.resourcesPath ?? '', 'piper'), // bundled — always present
-      join(app.getPath('userData'), 'piper'), // user's COSMOS profile
+      join(app.getPath('userData'), 'piper'), // user's CRONUS profile
       app.isPackaged ? '' : join(app.getAppPath(), 'resources', 'piper') // dev
     ].filter(Boolean)
   }
@@ -467,7 +467,7 @@ export class TtsService {
   }
 
   private tempFile(ext: string): string {
-    const dir = join(app.getPath('temp'), 'cosmos-tts')
+    const dir = join(app.getPath('temp'), 'cronus-tts')
     mkdirSync(dir, { recursive: true })
     return join(dir, `${randomUUID()}.${ext}`)
   }

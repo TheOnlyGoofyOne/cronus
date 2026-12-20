@@ -15,7 +15,7 @@ const CATEGORY_COLORS: Record<MemoryCategory, string> = {
 }
 
 /**
- * The Vault: everything COSMOS remembers and everything he has done.
+ * The Vault: everything CRONUS remembers and everything he has done.
  * Memories (browse/add/forget) · Permissions (revoke "always allow"
  * grants) · Audit (recent tool executions).
  */
@@ -32,20 +32,20 @@ export function VaultPanel(): React.JSX.Element {
 
   useEffect(() => {
     if (!open) return
-    void window.cosmos.vault.listMemories().then(setMemories)
-    void window.cosmos.vault.listAudit(100).then(setAudit)
+    void window.cronus.vault.listMemories().then(setMemories)
+    void window.cronus.vault.listAudit(100).then(setAudit)
   }, [open, tab])
 
   const addMemory = async (): Promise<void> => {
     const content = newMemory.trim()
     if (!content) return
     setNewMemory('')
-    await window.cosmos.vault.addMemory(content, 'fact')
-    setMemories(await window.cosmos.vault.listMemories())
+    await window.cronus.vault.addMemory(content, 'fact')
+    setMemories(await window.cronus.vault.listMemories())
   }
 
   const forget = async (id: number): Promise<void> => {
-    await window.cosmos.vault.deleteMemory(id)
+    await window.cronus.vault.deleteMemory(id)
     setMemories((prev) => prev.filter((m) => m.id !== id))
   }
 
@@ -104,14 +104,14 @@ export function VaultPanel(): React.JSX.Element {
                       value={newMemory}
                       onChange={(e) => setNewMemory(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && void addMemory()}
-                      placeholder="Teach COSMOS a fact… (Enter to save)"
+                      placeholder="Teach CRONUS a fact… (Enter to save)"
                       className="flex-1 bg-transparent font-ui text-sm text-body placeholder:text-dim focus:outline-none"
                     />
                   </div>
                   <div className="smooth-scroll flex-1 overflow-y-auto px-6 py-3">
                     {memories.length === 0 && (
                       <p className="py-10 text-center font-ui text-sm text-dim">
-                        Nothing remembered yet. Tell COSMOS about yourself — durable facts get
+                        Nothing remembered yet. Tell CRONUS about yourself — durable facts get
                         saved automatically.
                       </p>
                     )}

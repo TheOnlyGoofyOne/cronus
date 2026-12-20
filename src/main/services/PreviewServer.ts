@@ -39,7 +39,7 @@ const NOT_FOUND_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>
 <style>html{background:#0b0b12;color:#8b8ba7;font:14px/1.6 system-ui,sans-serif;height:100%}
 body{height:100%;margin:0;display:grid;place-items:center;text-align:center;padding:2rem}
 code{color:#c9a2ff}</style></head><body><div>
-<p style="font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:#c9a2ff">COSMOS Preview</p>
+<p style="font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:#c9a2ff">CRONUS Preview</p>
 <p>Nothing to serve here yet.</p>
 <p>Build a page (an <code>index.html</code>) in this folder, then hit Reload.</p>
 </div></body></html>`

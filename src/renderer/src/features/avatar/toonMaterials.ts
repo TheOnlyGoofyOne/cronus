@@ -332,7 +332,7 @@ const TOON_FRAG = /* glsl */ `
       col += vec3(1.0, 0.98, 1.0) * ring * 0.35 * uHair;
     }
 
-    // fresnel rim — the holographic COSMOS edge light
+    // fresnel rim — the holographic CRONUS edge light
     float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
     col += uRimColor * fres * uRim * (0.45 + 0.55 * lit);
     col += uEmissive;
@@ -616,7 +616,7 @@ const EYE_FRAG = /* glsl */ `
 `
 
 /**
- * Procedural anime eye. ``iris`` null → the iris follows the COSMOS theme
+ * Procedural anime eye. ``iris`` null → the iris follows the CRONUS theme
  * accent; otherwise a fixed [base, bright] colour pair.
  */
 export function eyeMaterial(

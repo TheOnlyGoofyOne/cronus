@@ -201,7 +201,7 @@ export function systemTools(
       def: {
         name: 'media_control',
         description:
-          'Control the currently playing media in the COSMOS player: pause, play, mute/unmute, skip forward/back, volume, restart, or stop. Use for "pause the song", "resume", "skip ahead", "turn it up", etc.',
+          'Control the currently playing media in the CRONUS player: pause, play, mute/unmute, skip forward/back, volume, restart, or stop. Use for "pause the song", "resume", "skip ahead", "turn it up", etc.',
         inputSchema: {
           type: 'object',
           properties: {

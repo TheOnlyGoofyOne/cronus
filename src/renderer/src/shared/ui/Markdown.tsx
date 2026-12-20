@@ -5,7 +5,7 @@ import type { Components } from 'react-markdown'
 
 /** open links in the user's real browser, never inside the app window */
 function openExternal(url?: string): void {
-  if (url && /^https?:\/\//.test(url)) void window.cosmos.commands.run('open-url', url)
+  if (url && /^https?:\/\//.test(url)) void window.cronus.commands.run('open-url', url)
 }
 
 const components: Components = {
@@ -68,7 +68,7 @@ const components: Components = {
  */
 export const Markdown = memo(function Markdown({ children }: { children: string }): React.JSX.Element {
   return (
-    <div className="cosmos-markdown">
+    <div className="cronus-markdown">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {children}
       </ReactMarkdown>

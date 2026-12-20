@@ -15,7 +15,7 @@ import { sound } from '@/core/sound/SoundEngine'
 import { Glass } from '@/shared/ui/Glass'
 
 /**
- * The Personality studio — a premium picker for COSMOS's persona. Choose a
+ * The Personality studio — a premium picker for CRONUS's persona. Choose a
  * curated character (Assistant, Sweetheart, Bestie, Wit, Overlord…), fine-tune
  * seven trait dials, set what it calls you, and preview the voice live.
  */
@@ -105,7 +105,7 @@ export function PersonalityPanel(): React.JSX.Element {
                     <h2 className="font-display text-sm font-bold uppercase tracking-[0.3em] text-body">
                       Personality
                     </h2>
-                    <p className="font-ui text-[11px] text-dim">Shape how COSMOS talks to you</p>
+                    <p className="font-ui text-[11px] text-dim">Shape how CRONUS talks to you</p>
                   </div>
                 </div>
                 <button
@@ -189,7 +189,7 @@ export function PersonalityPanel(): React.JSX.Element {
                       className="w-full resize-none rounded-lg border border-white/10 bg-black/30 px-3 py-2.5 font-body text-sm text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
                     />
                     <p className="mt-1 font-ui text-[10px] text-dim">
-                      Describe exactly who COSMOS should be. Tone only — it stays just as capable.
+                      Describe exactly who CRONUS should be. Tone only — it stays just as capable.
                     </p>
                   </div>
                 )}
@@ -212,7 +212,7 @@ export function PersonalityPanel(): React.JSX.Element {
                       key={`aname-${p.presetId}`}
                       defaultValue={p.assistantName}
                       onBlur={(e) => void update({ personality: { ...p, assistantName: e.target.value } })}
-                      placeholder="COSMOS"
+                      placeholder="CRONUS"
                       className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
                     />
                   </div>
@@ -262,7 +262,7 @@ export function PersonalityPanel(): React.JSX.Element {
                 {/* footer */}
                 <div className="mt-6 flex items-center justify-between border-t border-white/5 pt-4">
                   <p className="max-w-[70%] font-ui text-[10px] leading-tight text-dim">
-                    Personality changes take effect on your next message. It shapes tone only — COSMOS
+                    Personality changes take effect on your next message. It shapes tone only — CRONUS
                     stays fully capable, accurate, and tool-ready.
                   </p>
                   <button

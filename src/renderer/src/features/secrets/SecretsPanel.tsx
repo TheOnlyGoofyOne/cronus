@@ -72,7 +72,7 @@ export function SecretsPanel(): React.JSX.Element {
   const revealTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({})
 
   const refresh = async (): Promise<void> => {
-    setSecrets(await window.cosmos.secrets.list())
+    setSecrets(await window.cronus.secrets.list())
   }
 
   useEffect(() => {
@@ -99,7 +99,7 @@ export function SecretsPanel(): React.JSX.Element {
 
   const reveal = async (id: number): Promise<string | null> => {
     if (revealed[id] != null) return revealed[id]
-    const value = await window.cosmos.secrets.reveal(id)
+    const value = await window.cronus.secrets.reveal(id)
     if (value == null) {
       notify({
         title: 'Locked secret',
@@ -168,8 +168,8 @@ export function SecretsPanel(): React.JSX.Element {
       value: form.value,
       notes: form.notes
     }
-    if (form.id == null) await window.cosmos.secrets.create(input)
-    else await window.cosmos.secrets.update(form.id, input)
+    if (form.id == null) await window.cronus.secrets.create(input)
+    else await window.cronus.secrets.update(form.id, input)
     setForm(null)
     await refresh()
     notify({
@@ -180,7 +180,7 @@ export function SecretsPanel(): React.JSX.Element {
   }
 
   const remove = async (id: number): Promise<void> => {
-    await window.cosmos.secrets.delete(id)
+    await window.cronus.secrets.delete(id)
     setConfirmId(null)
     hide(id)
     await refresh()
@@ -316,7 +316,7 @@ export function SecretsPanel(): React.JSX.Element {
               <div className="flex items-center gap-2 border-t border-white/5 px-6 py-2.5">
                 <LockIcon />
                 <p className="font-mono text-[10px] tracking-wide text-dim">
-                  Encrypted with your OS keychain (DPAPI). COSMOS never sends secrets anywhere.
+                  Encrypted with your OS keychain (DPAPI). CRONUS never sends secrets anywhere.
                 </p>
               </div>
             </Glass>

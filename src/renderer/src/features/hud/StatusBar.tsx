@@ -29,7 +29,7 @@ export function StatusBar(): React.JSX.Element {
       transition={{ duration: 0.5 }}
     >
       <div className="flex items-center gap-3">
-        <span className="neon font-display text-sm font-bold tracking-[0.35em]">COSMOS</span>
+        <span className="neon font-display text-sm font-bold tracking-[0.35em]">CRONUS</span>
         <div className="flex items-center gap-1.5 rounded-full border border-white/5 bg-black/20 px-2.5 py-1">
           <StatusDot active={state !== 'idle'} />
           <span className="font-mono text-[10px] uppercase tracking-widest text-dim">
@@ -95,7 +95,7 @@ export function StatusBar(): React.JSX.Element {
         <button
           onClick={toggleCompact}
           className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
-          title="Compact mode — floating Cosmos"
+          title="Compact mode — floating Cronus"
         >
           ⧉
         </button>
@@ -114,21 +114,21 @@ export function StatusBar(): React.JSX.Element {
           ⚙
         </button>
         <button
-          onClick={() => void window.cosmos.app.windowControl('minimize')}
+          onClick={() => void window.cronus.app.windowControl('minimize')}
           className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
         >
           —
         </button>
         <button
-          onClick={() => void window.cosmos.app.windowControl('maximize')}
+          onClick={() => void window.cronus.app.windowControl('maximize')}
           className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
         >
           ☐
         </button>
         <button
-          onClick={() => void window.cosmos.app.windowControl('close')}
+          onClick={() => void window.cronus.app.windowControl('close')}
           className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-red-500/20 hover:text-red-300"
-          title="Hide to tray (COSMOS keeps running — quit from the tray icon)"
+          title="Hide to tray (CRONUS keeps running — quit from the tray icon)"
         >
           ✕
         </button>

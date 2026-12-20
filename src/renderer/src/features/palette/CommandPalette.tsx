@@ -25,7 +25,7 @@ export function CommandPalette(): React.JSX.Element {
 
   const [plugins, setPlugins] = useState<PluginManifest[]>([])
   useEffect(() => {
-    void window.cosmos.plugins.get().then(setPlugins)
+    void window.cronus.plugins.get().then(setPlugins)
   }, [])
 
   const actions = useMemo(() => [...buildActions(), ...pluginActions(plugins)], [plugins])

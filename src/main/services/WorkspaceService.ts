@@ -95,7 +95,7 @@ export class WorkspaceService {
     } catch {
       docs = join(homedir(), 'Documents')
     }
-    return join(docs, 'COSMOS Projects')
+    return join(docs, 'CRONUS Projects')
   }
 
   /** persist a new root (from the folder picker / settings) */
@@ -437,7 +437,7 @@ class TerminalSession {
     this.cwd = root
     // -ExecutionPolicy Bypass so the agent can run project build scripts (.ps1,
     // npm/pnpm shims) without a policy prompt; -Command - reads stdin line by
-    // line with no prompt/echo noise (see cosmos-project memory).
+    // line with no prompt/echo noise (see cronus-project memory).
     this.proc = spawn(
       'powershell.exe',
       ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-Command', '-'],
@@ -513,7 +513,7 @@ class TerminalSession {
       this.emit({ data: `\n[background task exited (code ${code})]\n`, stream: 'system' })
     })
     this.bgProcs.add(child)
-    return `Started in the background (PID ${child.pid ?? '?'}), streaming to the COSMOS terminal. Working directory: ${this.cwd}`
+    return `Started in the background (PID ${child.pid ?? '?'}), streaming to the CRONUS terminal. Working directory: ${this.cwd}`
   }
 
   /** (re)arm the idle + hard timeouts for the front-of-queue command */

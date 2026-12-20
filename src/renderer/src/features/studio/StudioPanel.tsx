@@ -40,7 +40,7 @@ function StatusStrip(): React.JSX.Element {
       <span className="flex items-center">
         <button
           onClick={() => void pickRoot()}
-          title="Change project folder — where COSMOS opens files and builds new projects by default"
+          title="Change project folder — where CRONUS opens files and builds new projects by default"
           className="flex max-w-[420px] items-center gap-1 truncate font-mono text-[10px] text-dim hover:text-body"
         >
           <span className="text-[var(--accent-bright)]">▸</span>
@@ -135,10 +135,10 @@ function EditorArea(): React.JSX.Element {
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
             <span className="neon font-display text-2xl font-bold tracking-[0.3em] opacity-30">
-              COSMOS
+              CRONUS
             </span>
             <p className="font-ui text-xs text-dim">
-              Open a file from the Explorer, or ask COSMOS to build a project in Agent mode.
+              Open a file from the Explorer, or ask CRONUS to build a project in Agent mode.
             </p>
           </div>
         )}
@@ -196,12 +196,12 @@ export function StudioPanel(): React.JSX.Element {
               style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             >
               <span className="neon font-display text-xs font-bold tracking-[0.3em]">
-                COSMOS STUDIO
+                CRONUS STUDIO
               </span>
               <div className="flex items-center rounded bg-black/30">
                 <button
                   onClick={() => void pickRoot()}
-                  title="Change project folder — where COSMOS opens files and builds new projects by default"
+                  title="Change project folder — where CRONUS opens files and builds new projects by default"
                   className="flex max-w-[320px] items-center gap-1.5 truncate rounded-l px-2 py-1 font-mono text-[10px] text-dim hover:text-body"
                 >
                   <span className="text-[var(--accent-bright)]">▸</span>
@@ -259,14 +259,14 @@ export function StudioPanel(): React.JSX.Element {
               </button>
               <div className="mx-1 h-4 w-px bg-white/10" />
               <button
-                onClick={() => void window.cosmos.app.windowControl('minimize')}
+                onClick={() => void window.cronus.app.windowControl('minimize')}
                 title="Minimize"
                 className="grid h-7 w-7 place-items-center rounded font-mono text-xs text-dim hover:bg-white/5 hover:text-body"
               >
                 –
               </button>
               <button
-                onClick={() => void window.cosmos.app.windowControl('maximize')}
+                onClick={() => void window.cronus.app.windowControl('maximize')}
                 title="Maximize / Restore"
                 className="grid h-7 w-7 place-items-center rounded font-mono text-xs text-dim hover:bg-white/5 hover:text-body"
               >

@@ -24,8 +24,8 @@ const PROVIDERS: { id: ProviderId; label: string }[] = [
 
 /**
  * The chat assistant, docked inside Studio. Uses the SAME assistant store as
- * the main COSMOS chat, so sessions + history stay consistent whether you talk
- * to COSMOS from the orb view or from inside the editor.
+ * the main CRONUS chat, so sessions + history stay consistent whether you talk
+ * to CRONUS from the orb view or from inside the editor.
  */
 export function StudioChat(): React.JSX.Element {
   const { messages, state, send } = useAssistantStore()
@@ -169,7 +169,7 @@ export function StudioChat(): React.JSX.Element {
       >
         {messages.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-2 text-center">
-            <p className="neon font-display text-sm uppercase tracking-[0.3em]">COSMOS</p>
+            <p className="neon font-display text-sm uppercase tracking-[0.3em]">CRONUS</p>
             <p className="max-w-[240px] font-ui text-sm text-dim">
               Ask me to build, edit, or debug the project. In Agent mode I can run the terminal and
               write files directly in this workspace.
@@ -270,7 +270,7 @@ export function StudioChat(): React.JSX.Element {
         </div>
         {micMode === 'handsfree' && (
           <p className="neon mb-2 px-1 font-mono text-[10px] uppercase tracking-widest">
-            Hands-free active — say &quot;Cosmos…&quot;
+            Hands-free active — say &quot;Sasha…&quot;
           </p>
         )}
         {attachments.length > 0 && (

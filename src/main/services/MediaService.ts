@@ -6,7 +6,7 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
 
 /**
  * Media playback that actually starts. Two modes (Settings → Media):
- *  - dedicated: opens in the COSMOS-controlled browser tab which autoplays
+ *  - dedicated: opens in the CRONUS-controlled browser tab which autoplays
  *    with sound and can be paused / played / seeked by voice or tools.
  *  - default:   opens in your normal default browser (natural look; the
  *    browser's own autoplay policy applies, so you may need to hit play).
@@ -39,7 +39,7 @@ export class MediaService {
       return `▶ Now playing: ${video.title}`
     } catch {
       await shell.openExternal(`${video.url}&autoplay=1`)
-      return `Opened ${video.title} in your browser (COSMOS player unavailable).`
+      return `Opened ${video.title} in your browser (CRONUS player unavailable).`
     }
   }
 
@@ -47,7 +47,7 @@ export class MediaService {
   async control(action: string): Promise<string> {
     if (this.settings.get().mediaPlayer === 'default') {
       throw new Error(
-        'Playback controls only work with the COSMOS player. Switch Media mode to "dedicated" in Settings, or control the video in your browser.'
+        'Playback controls only work with the CRONUS player. Switch Media mode to "dedicated" in Settings, or control the video in your browser.'
       )
     }
     return this.browser.mediaControl(action)

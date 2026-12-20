@@ -330,11 +330,11 @@ export function ChatPanel(): React.JSX.Element {
                 voiceError ? 'text-red-300' : 'neon'
               }`}
             >
-              {voiceError ?? 'Hands-free active — say "Cosmos…"'}
+              {voiceError ?? 'Hands-free active — say "Sasha…"'}
               {voiceError?.startsWith('Microphone access is blocked.') && (
                 <button
                   className="ml-2 underline hover:text-white"
-                  onClick={() => void window.cosmos.voice.openMicrophoneSettings().catch(() => {})}
+                  onClick={() => void window.cronus.voice.openMicrophoneSettings().catch(() => {})}
                 >
                   Open microphone settings
                 </button>

@@ -1,5 +1,5 @@
-appId: com.cosmosai.cosmos
-productName: COSMOS
+appId: com.cronusai.cronus
+productName: CRONUS
 directories:
   output: release
   buildResources: build
@@ -23,7 +23,7 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
-  shortcutName: COSMOS
-  uninstallDisplayName: COSMOS
+  shortcutName: CRONUS
+  uninstallDisplayName: CRONUS
 # auto-update: deferred — requires a publish target (GitHub Releases);
 # wire `publish` + electron-updater when distribution is decided

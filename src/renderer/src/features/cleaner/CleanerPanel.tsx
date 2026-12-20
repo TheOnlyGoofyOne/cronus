@@ -55,7 +55,7 @@ const STR: Record<Lang, CleanerStrings> = {
     title: 'System Cleaner',
     subtitle: 'Scan · optimize · free space',
     tabs: { clean: 'Clean', large: 'Large Files', apps: 'Apps' },
-    ask: 'Ask COSMOS',
+    ask: 'Ask CRONUS',
     scan: 'Scan',
     rescan: 'Re-scan',
     scanning: 'Scanning…',
@@ -92,7 +92,7 @@ const STR: Record<Lang, CleanerStrings> = {
     title: 'सिस्टम क्लीनर',
     subtitle: 'स्कैन · ऑप्टिमाइज़ · जगह खाली करें',
     tabs: { clean: 'साफ़ करें', large: 'बड़ी फ़ाइलें', apps: 'ऐप्स' },
-    ask: 'COSMOS से पूछें',
+    ask: 'CRONUS से पूछें',
     scan: 'स्कैन',
     rescan: 'फिर स्कैन',
     scanning: 'स्कैन हो रहा है…',
@@ -385,7 +385,7 @@ function LargeFileRow({
         </div>
       </button>
       <button
-        onClick={() => void window.cosmos.cleaner.reveal(f.path)}
+        onClick={() => void window.cronus.cleaner.reveal(f.path)}
         className="shrink-0 rounded px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-dim hover:bg-white/5 hover:text-body"
         title={f.path}
       >
@@ -624,7 +624,7 @@ export function CleanerPanel(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  const askCosmos = (): void => {
+  const askCronus = (): void => {
     setPanel('none')
     const prompt =
       lang === 'hi'
@@ -660,7 +660,7 @@ export function CleanerPanel(): React.JSX.Element {
                 <span className="font-mono text-[10px] text-dim">{t.subtitle}</span>
                 <div className="flex-1" />
                 <button
-                  onClick={askCosmos}
+                  onClick={askCronus}
                   className="rounded-md border border-white/10 px-3 py-1 font-mono text-[10px] uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
                   title={t.ask}
                 >

@@ -96,7 +96,7 @@ export class SystemStatsService {
    * Stop polling while nothing can see the readout (hidden to tray, or
    * minimised). Voice and audio live in the renderer and are unaffected.
    * The PowerShell host goes too — ~95 MB, idling for nobody for as long as
-   * COSMOS sits in the tray (a query already sent still finishes: `exit`
+   * CRONUS sits in the tray (a query already sent still finishes: `exit`
    * queues behind it).
    */
   pause(): void {

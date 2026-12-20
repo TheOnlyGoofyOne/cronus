@@ -336,7 +336,7 @@ function OrbRig(): React.JSX.Element {
     // the voice is the star. Apply the strong listening reaction whenever the
     // mic is actively capturing — that includes HANDS-FREE passive listening,
     // where the assistant state is still 'idle' while it waits for the wake
-    // word, so the orb clearly reacts to "Cosmos…". Lift the envelope with a
+    // word, so the orb clearly reacts to "Cronus…". Lift the envelope with a
     // perceptual curve (pow < 1) so even QUIET speech is visible, then a strong
     // gain. Speaking (its own reply) reacts too, a touch softer.
     const micLive = useVoiceStore.getState().micMode !== 'off'

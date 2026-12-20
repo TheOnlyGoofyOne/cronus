@@ -106,7 +106,7 @@ export const LOCAL_CHAT_TOOLS = [
 export const LOCAL_RESEARCH_TOOLS = ['research', 'web_search', 'web_fetch', 'news_search']
 
 /**
- * Every capability Cosmos can invoke. One registry feeds the LLM tool
+ * Every capability Cronus can invoke. One registry feeds the LLM tool
  * definitions, the execution dispatcher, and the approval layer.
  */
 export class ToolRegistry {

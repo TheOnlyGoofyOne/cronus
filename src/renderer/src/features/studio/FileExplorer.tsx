@@ -212,7 +212,7 @@ export function FileExplorer(): React.JSX.Element {
           <p className="px-3 py-4 font-ui text-xs text-dim">Loading workspace…</p>
         ) : nodes.length === 0 ? (
           <p className="px-3 py-4 font-ui text-xs text-dim">
-            Empty workspace. Create a file, or ask COSMOS to build something here in Agent mode.
+            Empty workspace. Create a file, or ask CRONUS to build something here in Agent mode.
           </p>
         ) : (
           nodes.map((n) => <TreeRow key={n.path} node={n} depth={0} />)

@@ -18,7 +18,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     // DEFAULT_SETTINGS (wrong voice, no keys) — retry before giving up
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const settings = await window.cosmos.settings.get()
+        const settings = await window.cronus.settings.get()
         applyTheme(settings.theme)
         set({ settings, loaded: true })
         return
@@ -50,7 +50,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
     if (patch.theme) applyTheme(patch.theme)
     set({ settings: next })
-    const confirmed = await window.cosmos.settings.set(patch)
+    const confirmed = await window.cronus.settings.set(patch)
     set({ settings: confirmed })
   }
 }))

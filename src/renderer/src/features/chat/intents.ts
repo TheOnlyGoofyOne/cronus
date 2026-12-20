@@ -7,8 +7,8 @@
  * the model as usual.
  */
 
-const POLITE = String.raw`(?:(?:hey|hi|ok(?:ay)?|so|now|please|pls|kindly|cosmos|tsunade|nova|can you|could you|would you|will you|go ahead and|let'?s|i want to|i'?d like to|i wanna)[\s,]+)*`
-const TAIL = String.raw`(?:[\s,]+(?:please|pls|now|for me|right now|again|cosmos|tsunade|nova|thanks|thank you))*`
+const POLITE = String.raw`(?:(?:hey|hi|ok(?:ay)?|so|now|please|pls|kindly|cronus|tsunade|nova|can you|could you|would you|will you|go ahead and|let'?s|i want to|i'?d like to|i wanna)[\s,]+)*`
+const TAIL = String.raw`(?:[\s,]+(?:please|pls|now|for me|right now|again|cronus|tsunade|nova|thanks|thank you))*`
 const VERB = String.raw`(?:start|open|begin|create|make|launch|spin up|give me|get me)`
 const FRESH = String.raw`(?:a\s+)?(?:new|fresh|clean|brand[\s-]?new)(?:\s+one)?`
 const THING = String.raw`(?:chat|conversation|convo|session|thread|chat window)`

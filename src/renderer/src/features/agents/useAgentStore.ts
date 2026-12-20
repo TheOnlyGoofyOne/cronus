@@ -23,7 +23,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
   init: () => {
     if (initialized) return
     initialized = true
-    window.cosmos.tools.onAgentEvent(({ agentId, role, status, task }) => {
+    window.cronus.tools.onAgentEvent(({ agentId, role, status, task }) => {
       const others = get().agents.filter((a) => a.agentId !== agentId)
       set({ agents: [...others, { agentId, role, status, task }] })
       if (status !== 'started') {

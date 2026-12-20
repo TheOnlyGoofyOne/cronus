@@ -28,7 +28,7 @@ interface VoiceStore {
   toggleMic: () => Promise<void>
   /** Ctrl+J / mic button: one listening session, auto-stops on silence */
   togglePushToTalk: () => Promise<void>
-  /** always-on "Cosmos …" mode */
+  /** always-on "Cronus …" mode */
   setHandsFree: (on: boolean) => Promise<void>
   /** hard-stop everything voice-related (barge-in) */
   stopSpeech: () => void
@@ -63,13 +63,13 @@ interface VoiceGlobals {
   speechEpoch: number
   lastSynthErrorAt: number
   /**
-   * After a bare "Cosmos" (we answer "Yes?"), the actual command is often the
+   * After a bare "Cronus" (we answer "Yes?"), the actual command is often the
    * NEXT segment because the voice-activity detector cut the pause after the
    * wake word. During this window we accept that next utterance as the command
    * without requiring the wake word again. 0 = no window open.
    */
   followUpUntil: number
-  /** everything COSMOS says, so mic pickups of its own voice can be recognized */
+  /** everything CRONUS says, so mic pickups of its own voice can be recognized */
   echoTracker: EchoTracker
   initialized: boolean
   /** drop the previous assistant-event subscription before re-subscribing */
@@ -77,8 +77,8 @@ interface VoiceGlobals {
 }
 
 const shared: VoiceGlobals = ((
-  globalThis as { __cosmosVoice?: VoiceGlobals }
-).__cosmosVoice ??= {
+  globalThis as { __cronusVoice?: VoiceGlobals }
+).__cronusVoice ??= {
   recorder: new MicRecorder(),
   player: new SpeechPlayer(),
   synthQueue: [],
@@ -100,7 +100,7 @@ async function pumpSynthQueue(): Promise<void> {
     const { text, pauseMs } = shared.synthQueue.shift()!
     const epoch = shared.speechEpoch
     try {
-      const { data } = await window.cosmos.voice.synthesize(text)
+      const { data } = await window.cronus.voice.synthesize(text)
       if (epoch !== shared.speechEpoch) break // cleared mid-synth → drop the stray audio
       player.enqueue(data, pauseMs)
     } catch (err) {
@@ -156,8 +156,8 @@ export const useVoiceStore = create<VoiceStore>((set, get) => {
     const mode = get().micMode
     set({ micStatus: mode === 'ptt' ? 'transcribing' : get().micStatus })
     try {
-      const { text } = await window.cosmos.voice.transcribe(await blob.arrayBuffer(), blob.type)
-      // Hands-free: a segment that overlapped COSMOS's own speech may just be
+      const { text } = await window.cronus.voice.transcribe(await blob.arrayBuffer(), blob.type)
+      // Hands-free: a segment that overlapped CRONUS's own speech may just be
       // its TTS echoing back — but it may equally be the USER talking over it
       // (e.g. answering right after "जी?" before playback fully ends). Dropping
       // all of these made hands-free feel randomly deaf, so instead compare the
@@ -176,8 +176,8 @@ export const useVoiceStore = create<VoiceStore>((set, get) => {
         }
         return
       }
-      // hands-free: an utterance must address Cosmos — EXCEPT within the
-      // follow-up window right after a bare "Cosmos", where the VAD likely
+      // hands-free: an utterance must address Cronus — EXCEPT within the
+      // follow-up window right after a bare "Cronus", where the VAD likely
       // split the command into this next segment.
       const action = resolveHandsFree(text, shared.followUpUntil > Date.now())
       if (action.kind === 'ignore') return // not addressed / echo → keep window as-is
@@ -187,7 +187,7 @@ export const useVoiceStore = create<VoiceStore>((set, get) => {
       if (action.kind === 'command') {
         await useAssistantStore.getState().send(action.text)
       } else {
-        // bare "Cosmos": acknowledge (in the conversation language), then
+        // bare "Cronus": acknowledge (in the conversation language), then
         // listen for the command in the next segment without the wake word
         const hindi = useSettingsStore.getState().settings.voice.language === 'hi'
         speak(hindi ? 'जी?' : 'Yes?')
@@ -257,7 +257,7 @@ export const useVoiceStore = create<VoiceStore>((set, get) => {
 
       // When the window returns from minimize/hidden, the mic pipeline (its
       // AudioContext + capture) can be left suspended by Chromium and never
-      // recover on its own — so hands-free stops hearing "Cosmos…" until a
+      // recover on its own — so hands-free stops hearing "Cronus…" until a
       // manual mic toggle. Re-arm it automatically the moment we're visible
       // again. (Debounced so rapid visibility churn doesn't thrash the mic.)
       let rearmAt = 0
@@ -274,7 +274,7 @@ export const useVoiceStore = create<VoiceStore>((set, get) => {
       }
       // main fires this on window restore/show (the reliable signal here —
       // minimize does NOT change Page Visibility with backgroundThrottling off)
-      window.cosmos.app.onWindowShown(rearmHandsFree)
+      window.cronus.app.onWindowShown(rearmHandsFree)
       // secondary trigger for hide/occlusion cases that DO change visibility
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') rearmHandsFree()

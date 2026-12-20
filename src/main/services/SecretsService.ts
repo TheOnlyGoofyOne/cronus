@@ -55,7 +55,7 @@ interface JsonStore {
  * value is decrypted on demand through reveal(), so ciphertext stays off
  * the UI layer until the user explicitly asks to see or copy it.
  *
- * Kept in its own database (cosmos-secrets.db), isolated from chat history
+ * Kept in its own database (cronus-secrets.db), isolated from chat history
  * and memories, so the most sensitive data has the smallest blast radius.
  * Falls back to a JSON store when node:sqlite is unavailable.
  */
@@ -70,7 +70,7 @@ export class SecretsService {
       const sqlite = (await import('node:sqlite')) as unknown as {
         DatabaseSync: new (path: string) => SqliteDatabase
       }
-      this.db = new sqlite.DatabaseSync(join(dir, 'cosmos-secrets.db'))
+      this.db = new sqlite.DatabaseSync(join(dir, 'cronus-secrets.db'))
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS secrets (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -86,7 +86,7 @@ export class SecretsService {
       console.log('[secrets] node:sqlite active')
     } catch (err) {
       console.warn('[secrets] node:sqlite unavailable, using JSON fallback:', err)
-      this.jsonFile = join(dir, 'cosmos-secrets.json')
+      this.jsonFile = join(dir, 'cronus-secrets.json')
       try {
         if (existsSync(this.jsonFile)) {
           this.json = JSON.parse(readFileSync(this.jsonFile, 'utf-8')) as JsonStore

@@ -22,7 +22,7 @@ interface DragState {
 
 /**
  * The floating round orb — a tiny always-on-top presence. The ring lights up
- * when hands-free is on or COSMOS is listening. CLICK it to talk
+ * when hands-free is on or CRONUS is listening. CLICK it to talk
  * (push-to-talk); DRAG it to move the orb anywhere on screen.
  *
  * Dragging is driven manually in JS (pointer events → IPC), NOT the OS-native
@@ -59,7 +59,7 @@ export function OrbWidget(): React.JSX.Element {
     if (!d) return
     d.raf = null
     if (!d.pending) return
-    window.cosmos.app.orbMove(d.pending.x, d.pending.y)
+    window.cronus.app.orbMove(d.pending.x, d.pending.y)
     d.pending = null
   }
 
@@ -173,13 +173,13 @@ export function OrbWidget(): React.JSX.Element {
       >
         <button
           onClick={() => setMode('full')}
-          title="Open COSMOS"
+          title="Open CRONUS"
           className="glass flex h-5 w-5 items-center justify-center rounded-full font-mono text-[10px] text-dim hover:text-body"
         >
           ⛶
         </button>
         <button
-          onClick={() => void window.cosmos.app.windowControl('close')}
+          onClick={() => void window.cronus.app.windowControl('close')}
           title="Hide to tray"
           className="glass flex h-5 w-5 items-center justify-center rounded-full font-mono text-[10px] text-dim hover:text-red-300"
         >

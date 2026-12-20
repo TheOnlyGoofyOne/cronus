@@ -45,9 +45,9 @@ export class CommandService {
             'powershell -NoProfile -Command "[void][System.Reflection.Assembly]::LoadWithPartialName(\'System.Windows.Forms\'); [System.Windows.Forms.Application]::SetSuspendState(\'Suspend\', $false, $false)"'
           )
         case 'restart':
-          return await this.shellExec('shutdown /r /t 3 /c "COSMOS: restarting system"')
+          return await this.shellExec('shutdown /r /t 3 /c "CRONUS: restarting system"')
         case 'shutdown':
-          return await this.shellExec('shutdown /s /t 3 /c "COSMOS: shutting down"')
+          return await this.shellExec('shutdown /s /t 3 /c "CRONUS: shutting down"')
         case 'shell-exec': {
           // plugin commands only; always behind the palette confirmation
           if (!arg) return fail('Missing command')
