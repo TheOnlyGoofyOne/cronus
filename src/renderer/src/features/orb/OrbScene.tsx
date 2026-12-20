@@ -19,7 +19,7 @@ import {
   PARTICLE_VERTEX
 } from './shaders'
 
-const PARTICLE_COUNT = 800
+const PARTICLE_COUNT = 600
 
 /** true while the cursor is over the orb canvas (gates the hover reaction) */
 const pointerSignal = { inside: false }
