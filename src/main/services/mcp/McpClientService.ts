@@ -310,6 +310,7 @@ export class McpClientService {
     const peer = this.peers.get(id)
     if (!peer) throw new Error(`unknown peer ${id}`)
     this.states.set(id, { ...peer, status: 'connecting' })
+    this.refreshTools()
     try {
       if (peer.transport === 'stdio') {
         await this.spawnAndHandshake(peer)
