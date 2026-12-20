@@ -33,6 +33,10 @@ function OrbRig(): React.JSX.Element {
   const coreMesh = useRef<THREE.Mesh>(null)
   const ringA = useRef<THREE.Mesh>(null)
   const ringB = useRef<THREE.Mesh>(null)
+  const face = useRef<THREE.Group>(null)
+  /** slow pulse cycle for the face manifest — surfaces through the membrane,
+   *  holds, recedes back into the cloud (Alan's vision, Dec 20) */
+  const facePulse = useRef(0)
 
   // live params lerped toward the current assistant state each frame
   const current = useRef<OrbParams>({ ...ORB_STATES.idle })
@@ -104,6 +108,45 @@ function OrbRig(): React.JSX.Element {
     }),
     []
   )
+
+  // A FRONT-HALF SKULL MESH, sculpted in code: a sphere segment (front
+  // hemisphere) with pushed-in eye sockets, a nasal dip, and a tapered jaw.
+  // Wireframe + additive blending = holographic vapor-lines that read as
+  // "part of the cloud" when the face surfaces. Camera lives at +Z; three.js
+  // sphere segments with phiStart=0/phiLength=PI open toward +Z, so this
+  // faces the viewer.
+  const faceGeometry = useMemo(() => {
+    const geo = new THREE.SphereGeometry(0.86, 28, 28, 0, Math.PI, 0, Math.PI * 0.92)
+    const pos = geo.attributes.position as THREE.BufferAttribute
+    const v = new THREE.Vector3()
+    const leftEye = new THREE.Vector3(-0.33, 0.11, 0.68)
+    const rightEye = new THREE.Vector3(0.33, 0.11, 0.68)
+    const nose = new THREE.Vector3(0, -0.19, 0.75)
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i)
+      // eye sockets: pull surface vertices toward centre inside each socket
+      for (const socket of [leftEye, rightEye]) {
+        const d = v.distanceTo(socket)
+        if (d < 0.26) {
+          v.addScaledVector(v.clone().normalize(), -(1 - d / 0.26) * 0.24)
+        }
+      }
+      // nasal cavity dip
+      const dn = v.distanceTo(nose)
+      if (dn < 0.18) {
+        v.addScaledVector(v.clone().normalize(), -(1 - dn / 0.13) * 0.12)
+      }
+      // jaw taper: below the cheek line, narrow toward a chin
+      if (v.y < -0.25) {
+        const t = Math.min(1, (-0.25 - v.y) / 0.61)
+        v.x *= 1 - t * 0.45
+        v.z *= 1 - t * 0.2
+      }
+      pos.setXYZ(i, v.x, v.y, v.z)
+    }
+    geo.computeVertexNormals()
+    return geo
+  }, [])
 
   const particleGeometry = useMemo(() => {
     const geo = new THREE.BufferGeometry()
@@ -256,6 +299,16 @@ function OrbRig(): React.JSX.Element {
       ringB.current.rotation.z = -ringPhase.current * 0.28
       ringB.current.rotation.x = -Math.PI / 3.2 + Math.cos(t * 0.25) * 0.12
     }
+    if (face.current) {
+      // THE FACE IN THE CLOUDS: a slow pulse cycle — the skull surfaces forward
+      // through the membrane, holds long enough to read, then sinks back into
+      // the nucleus glow. sin² of a slowly advancing phase gives a smooth
+      // surface/hold/recede with dwell at the surface (Alan's vision, Dec 20).
+      facePulse.current += dt * 0.35 // full cycle ≈ 18 s
+      const s = Math.max(0, Math.sin(facePulse.current))
+      const surf = s * s
+      face.current.position.z = -0.35 + 1.25 * surf
+    }
   })
 
   return (
@@ -311,6 +364,22 @@ function OrbRig(): React.JSX.Element {
           blending={THREE.AdditiveBlending}
         />
       </points>
+
+      {/* THE FACE — a holographic half-skull that pulses forward through the
+          membrane and recedes behind it (Alan's vision: Sasha trying to get
+          out of the clouds). Wireframe + additive = vapor-lines. */}
+      <group ref={face} position={[0, 0.05, -0.35]}>
+        <mesh geometry={faceGeometry}>
+          <meshBasicMaterial
+            color={accentBright}
+            wireframe
+            transparent
+            opacity={0.4}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+          />
+        </mesh>
+      </group>
 
       {/* gyroscope rings */}
       <mesh ref={ringA}>
