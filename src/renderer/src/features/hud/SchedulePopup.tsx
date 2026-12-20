@@ -46,17 +46,23 @@ export function SchedulePopup(): React.JSX.Element {
     void window.cronus.schedules.list().then(setItems)
   }
 
+  const [error, setError] = useState('')
+
   const add = async (): Promise<void> => {
     const l = label.trim()
     const w = when.trim()
     if (!l || !w || busy) return
     setBusy(true)
+    setError('')
     try {
       await window.cronus.schedules.add(l, l, w, daily)
       setLabel('')
       setWhen('')
       setDaily(false)
       refresh()
+    } catch (e) {
+      // never swallow silently — a broken bridge should be VISIBLE, not a dead Add button
+      setError(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(false)
     }
@@ -129,6 +135,11 @@ export function SchedulePopup(): React.JSX.Element {
               ))}
             </div>
 
+            {error && (
+              <p className="mb-2 rounded-lg border border-red-400/20 bg-red-400/10 px-2.5 py-1.5 text-[11px] text-red-300">
+                {error}
+              </p>
+            )}
             <div className="space-y-2 border-t border-white/10 pt-3">
               <input
                 value={label}
