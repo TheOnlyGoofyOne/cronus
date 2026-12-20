@@ -23,6 +23,7 @@ import type { TtsService } from './services/voice/TtsService'
 import type { MemoryService } from './services/MemoryService'
 import type { SecretsService } from './services/SecretsService'
 import type { SchedulerService } from './services/SchedulerService'
+import { parseWhen } from './services/tools/scheduleTools'
 import type { PluginService } from './services/PluginService'
 import type { WorkspaceService } from './services/WorkspaceService'
 import type { PreviewServer } from './services/PreviewServer'
@@ -231,8 +232,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.SCHEDULES_LIST, () => services.scheduler.list())
   ipcMain.handle(
     IPC.SCHEDULES_ADD,
-    (_e, label: string, prompt: string, when: string, daily?: boolean) =>
-      services.scheduler.add(label, prompt, daily === true ? 'daily' : 'oneshot', new Date(when))
+    (_e, label: string, prompt: string, when: string, daily?: boolean) => {
+      // the popup feeds the same natural language as voice ("in 2 minutes",
+      // "7am", "tomorrow 07:00") — parse it identically, not with raw Date()
+      const at = parseWhen(when)
+      if (!at) throw new Error(`Could not understand "${when}" as a time.`)
+      return services.scheduler.add(label, prompt, daily === true ? 'daily' : 'oneshot', at)
+    }
   )
   ipcMain.handle(IPC.SCHEDULES_CANCEL, (_e, id: number) => services.scheduler.cancel(id))
 
