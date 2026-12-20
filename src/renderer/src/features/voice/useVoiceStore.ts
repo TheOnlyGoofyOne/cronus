@@ -106,7 +106,8 @@ async function pumpSynthQueue(): Promise<void> {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error('[voice] synthesis failed:', message)
-      shared.synthQueue.length = 0
+      // drop ONLY the failed chunk and keep playing the rest — clearing the
+      // whole queue made one bad sentence silence the entire reply
       // say() flips to 'speaking' before any audio exists; if nothing ever
       // plays, the player never drains to reset it — settle the state here
       // (as onDrained would) or the UI and avatar stay "talking" forever

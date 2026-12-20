@@ -101,15 +101,16 @@ export interface WeatherInfo {
   description: string
 }
 
-export type TtsProviderId = 'windows' | 'elevenlabs' | 'piper'
+export type TtsProviderId = 'windows' | 'elevenlabs' | 'piper' | 'cosyvoice' | 'kokoro'
 
 /** Speech-to-text engine the mic uses. */
-export type SttProviderId = 'openai' | 'groq' | 'elevenlabs'
+export type SttProviderId = 'openai' | 'groq' | 'elevenlabs' | 'local'
 
 export const STT_PROVIDERS: { id: SttProviderId; label: string }[] = [
   { id: 'openai', label: 'OpenAI Whisper — accurate (OpenAI key)' },
   { id: 'groq', label: 'Groq Whisper — free & fast (free Groq key)' },
-  { id: 'elevenlabs', label: 'ElevenLabs Scribe — multilingual (ElevenLabs key)' }
+  { id: 'elevenlabs', label: 'ElevenLabs Scribe — multilingual (ElevenLabs key)' },
+  { id: 'local', label: 'Local Whisper (whisper3cuda :8901, offline)' }
 ]
 
 export type VoiceLanguageId = 'en' | 'hi'
@@ -177,6 +178,14 @@ export function voiceLanguageOf(voiceId: string): VoiceLanguageId {
 export interface VoiceSettings {
   /** speak assistant replies aloud (typed or spoken input) */
   voiceReplies: boolean
+  /** CosyVoice engine base URL (OpenAI-compatible TTS, e.g. http://127.0.0.1:8001) */
+  cosyUrl: string
+  /** CosyVoice voice id (a file pair in the engine's voices dir, e.g. 'sasha') */
+  cosyVoiceId: string
+  /** Kokoro fast-mouth engine base URL (services/kokoro_server.py, :8002) */
+  kokoroUrl: string
+  /** Kokoro voice id (2-letter prefix + variant, e.g. 'af_heart') */
+  kokoroVoiceId: string
   /** always-on mic: VAD segments speech, only "Cosmos …" utterances execute */
   handsFree: boolean
   /** which speech-to-text engine transcribes the mic */
@@ -209,6 +218,10 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   groqApiKey: '',
   language: 'en',
   ttsProvider: 'windows',
+  cosyUrl: 'http://127.0.0.1:8001',
+  cosyVoiceId: 'sasha',
+  kokoroUrl: 'http://127.0.0.1:8002',
+  kokoroVoiceId: 'af_heart',
   elevenLabsKey: '',
   elevenLabsVoiceId: '21m00Tcm4TlvDq8ikWAM',
   elevenLabsModel: DEFAULT_ELEVEN_MODEL,

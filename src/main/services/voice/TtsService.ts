@@ -65,6 +65,12 @@ export class TtsService {
         result = await this.piper(clean, resolved.piperPath, resolved.piperModelPath)
         break
       }
+      case 'cosyvoice':
+        result = await this.cosyVoice(clean, voice)
+        break
+      case 'kokoro':
+        result = await this.kokoro(clean, voice)
+        break
       case 'windows':
       default:
         result = await this.windowsSapi(clean)
@@ -179,6 +185,59 @@ export class TtsService {
       throw new Error(`ElevenLabs error ${res.status}: ${detail || res.statusText}`)
     }
     return { data: await res.arrayBuffer(), mime: 'audio/mpeg' }
+  }
+
+  /**
+   * CosyVoice — local GPU TTS (OpenAI-compatible /v1/audio/speech API).
+   * Voice ids are file pairs in the engine's voices dir (e.g. 'sasha').
+   */
+  private async cosyVoice(text: string, voice: VoiceSettings): Promise<SynthesisResult> {
+    const baseUrl = (voice.cosyUrl || 'http://127.0.0.1:8001').replace(/\/+$/, '')
+    const res = await fetch(`${baseUrl}/v1/audio/speech`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        input: text,
+        voice: voice.cosyVoiceId || 'sasha',
+        response_format: 'wav'
+      }),
+      signal: AbortSignal.timeout(60_000)
+    })
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).slice(0, 300)
+      throw new Error(`CosyVoice error ${res.status}: ${detail || res.statusText}`)
+    }
+    return { data: await res.arrayBuffer(), mime: 'audio/wav' }
+  }
+
+  /**
+   * Kokoro — the FAST mouth (services/kokoro_server.py on BitMon's venv,
+   * :8002). RTF ~0.3-0.5 vs CosyVoice3's ~1-3 warm / 15+ cold, and it streams
+   * sentence chunks. Used for instant acknowledgements; CosyVoice's sasha
+   * voice stays the rich full-reply mouth.
+   * Wire: POST {input, voice} → {data: base64 wav} (JSON, not raw bytes).
+   */
+  private async kokoro(text: string, voice: VoiceSettings): Promise<SynthesisResult> {
+    const baseUrl = (voice.kokoroUrl || 'http://127.0.0.1:8002').replace(/\/+$/, '')
+    const res = await fetch(`${baseUrl}/v1/audio/speech`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        input: text,
+        voice: voice.kokoroVoiceId || 'af_heart'
+      }),
+      signal: AbortSignal.timeout(60_000)
+    })
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).slice(0, 300)
+      throw new Error(`Kokoro TTS error ${res.status}: ${detail || res.statusText}`)
+    }
+    const body = (await res.json()) as { data?: string }
+    const b64 = body.data ?? ''
+    const data = b64
+      ? Uint8Array.from(Buffer.from(b64, 'base64')).buffer as ArrayBuffer
+      : new ArrayBuffer(0)
+    return { data, mime: 'audio/wav' }
   }
 
   /** List the voices on the user's ElevenLabs account for the Settings picker. */

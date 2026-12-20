@@ -43,7 +43,7 @@
     "@types/three": "^0.178.0",
     "@vitejs/plugin-react": "^4.6.0",
     "autoprefixer": "^10.4.20",
-    "electron": "^37.2.0",
+    "electron": "^37.10.3",
     "electron-builder": "^26.15.3",
     "electron-vite": "^4.0.0",
     "framer-motion": "^12.19.1",
@@ -56,5 +56,11 @@
     "typescript": "^5.8.3",
     "vite": "^7.0.0",
     "zustand": "^5.0.5"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.1": true,
+    "electron-winstaller@5.4.0": true,
+    "electron@37.10.3": true
   }
 }

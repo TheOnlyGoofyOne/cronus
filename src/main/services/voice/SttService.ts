@@ -41,6 +41,8 @@ export class SttService {
         })
       case 'elevenlabs':
         return this.elevenLabs(audio, mime, target, voice)
+      case 'local':
+        return this.local(audio, mime, target, voice)
       case 'openai':
       default:
         return this.whisper(audio, mime, target, {
@@ -87,6 +89,38 @@ export class SttService {
     if (!res.ok) {
       const detail = (await res.text().catch(() => '')).slice(0, 300)
       throw new Error(`${t.name} STT error ${res.status}: ${detail || res.statusText}`)
+    }
+    const body = (await res.json()) as { text?: string }
+    return { text: (body.text ?? '').trim() }
+  }
+
+  /**
+   * Local Whisper — whisper3cuda (Kamengora STT, :8901) on Alan's GPU.
+   * OpenAI-compatible multipart wire format, but NO auth: our engine wants
+   * only the `file` part and returns {"text": ...}. Whisper large-v3 is
+   * multilingual and detects the language itself — no language hint needed.
+   * No /translations endpoint here, so Hindi comes back as Hindi and the
+   * assistant store translates the reply downstream (same as Scribe's path).
+   */
+  private async local(
+    audio: ArrayBuffer,
+    mime: string,
+    _target: VoiceLanguageId,
+    voice: VoiceSettings
+  ): Promise<TranscriptionResult> {
+    const form = new FormData()
+    form.append('file', new Blob([audio], { type: mime }), `speech.${extFor(mime)}`)
+    form.append('model', 'large-v3')
+
+    void voice // reserved: future per-provider URL overrides
+    const res = await fetch('http://127.0.0.1:8901/audio/transcriptions', {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(30_000)
+    })
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).slice(0, 300)
+      throw new Error(`Local Whisper STT error ${res.status}: ${detail || res.statusText}`)
     }
     const body = (await res.json()) as { text?: string }
     return { text: (body.text ?? '').trim() }

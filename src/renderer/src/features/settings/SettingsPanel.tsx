@@ -378,7 +378,10 @@ export function SettingsPanel(): React.JSX.Element {
             <option value="4096">4096 — light (less VRAM)</option>
             <option value="8192">8192 — recommended for tools</option>
             <option value="16384">16384 — long tasks (more VRAM)</option>
-            <option value="32768">32768 — max (needs lots of VRAM)</option>
+            <option value="32768">32768 — big tasks (lots of VRAM)</option>
+            <option value="65536">65536 — huge tasks (VRAM heavy)</option>
+            <option value="98304">98304 — qwen4 full (96K max)</option>
+            <option value="131072">131072 — 128K (over qwen4 max)</option>
           </select>
         )
       },
@@ -475,7 +478,7 @@ export function SettingsPanel(): React.JSX.Element {
         id: 'tts-provider',
         label: 'Voice Engine',
         group: 'voice',
-        keywords: 'voice tts engine elevenlabs piper windows sapi speech synthesis',
+        keywords: 'voice tts engine elevenlabs piper windows sapi cosyvoice sasha kokoro heart fast speech synthesis',
         render: () => (
           <select
             value={settings.voice.ttsProvider}
@@ -489,6 +492,8 @@ export function SettingsPanel(): React.JSX.Element {
             <option value="windows">Windows — built-in (offline)</option>
             <option value="elevenlabs">ElevenLabs — premium multilingual (API key)</option>
             <option value="piper">Piper — neural (offline, bundled)</option>
+            <option value="cosyvoice">CosyVoice — Sasha (local GPU, :8001)</option>
+            <option value="kokoro">Kokoro — fast acks (local, :8002)</option>
           </select>
         )
       },
