@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AIProvider } from '../types'
+import type { AIProvider, TurnResult } from '../types'
 import { ndjsonLines, splitAttachments, withDocuments } from '../types'
 import type { AgentMessage, ToolCall } from '@shared/tools'
 
@@ -10,6 +10,12 @@ interface OllamaToolCall {
 interface OllamaStreamChunk {
   message?: { content?: string; tool_calls?: OllamaToolCall[] }
   done?: boolean
+  /** exact prompt-token count — present on the final chunk */
+  prompt_eval_count?: number
+  /** exact generated-token count — present on the final chunk */
+  eval_count?: number
+  /** generation wall-clock in nanoseconds — present on the final chunk */
+  eval_duration?: number
 }
 
 type OllamaMessage =
@@ -206,6 +212,8 @@ export const ollamaProvider: AIProvider = {
 
     const calls: ToolCall[] = []
     const think = new ThinkFilter()
+    // token accounting from the final chunk (exact, not estimated)
+    let usage: TurnResult['usage']
     for await (const chunk of ndjsonLines<OllamaStreamChunk>(res.body, signal)) {
       if (chunk.message?.content) {
         // drop any <think>…</think> reasoning so it's never shown or spoken
@@ -224,10 +232,20 @@ export const ollamaProvider: AIProvider = {
           })
         }
       }
-      if (chunk.done) break
+      if (chunk.done) {
+        if (typeof chunk.prompt_eval_count === 'number') {
+          usage = {
+            promptTokens: chunk.prompt_eval_count,
+            completionTokens: chunk.eval_count ?? 0,
+            durationNs: chunk.eval_duration ?? 0,
+            contextWindow: Math.max(ctx.numCtx ?? 0, body.options.num_ctx)
+          }
+        }
+        break
+      }
     }
     const tail = think.flush()
     if (tail) emit(tail)
-    return { calls }
+    return { calls, usage }
   }
 }

@@ -30,6 +30,7 @@ import type { PreviewServer } from './services/PreviewServer'
 import type { GitService } from './services/GitService'
 import type { NotesExportService } from './services/NotesExportService'
 import type { CleanerService } from './services/CleanerService'
+import type { SkillsService } from './services/skills/SkillsService'
 
 interface WindowController {
   setMode: (mode: WindowMode) => void
@@ -56,6 +57,7 @@ interface Services {
   git: GitService
   notesExport: NotesExportService
   cleaner: CleanerService
+  skills: SkillsService
   window: WindowController
 }
 
@@ -227,6 +229,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.NOTES_FOLDER_REVEAL, () => services.notesExport.reveal())
 
   ipcMain.handle(IPC.PLUGINS_GET, () => services.plugins.list())
+
+  // ── skills ──
+  ipcMain.handle(IPC.SKILLS_LIST, () => services.skills.list())
+  ipcMain.handle(IPC.SKILLS_FOLDER_REVEAL, () => services.skills.revealFolder())
+  ipcMain.handle(IPC.SKILLS_REVEAL, (_e, path: string) => services.skills.reveal(path))
 
   // ── scheduler ──
   ipcMain.handle(IPC.SCHEDULES_LIST, () => services.scheduler.list())

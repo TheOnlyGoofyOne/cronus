@@ -35,6 +35,7 @@ import type {
   SecretInput,
   SecretMeta,
   Settings,
+  SkillInfo,
   SynthesisResult,
   SystemCommandId,
   SystemStats,
@@ -150,6 +151,11 @@ export const cronusApi = {
   },
   plugins: {
     get: (): Promise<PluginManifest[]> => ipcRenderer.invoke(IPC.PLUGINS_GET)
+  },
+  skills: {
+    list: (): Promise<SkillInfo[]> => ipcRenderer.invoke(IPC.SKILLS_LIST),
+    revealFolder: (): Promise<void> => ipcRenderer.invoke(IPC.SKILLS_FOLDER_REVEAL),
+    reveal: (path: string): Promise<void> => ipcRenderer.invoke(IPC.SKILLS_REVEAL, path)
   },
   apps: {
     list: (refresh?: boolean): Promise<InstalledApp[]> =>

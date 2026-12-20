@@ -38,6 +38,7 @@ import { PreviewServer } from './services/PreviewServer'
 import { GitService } from './services/GitService'
 import { NotesExportService } from './services/NotesExportService'
 import { CleanerService } from './services/CleanerService'
+import { SkillsService } from './services/skills/SkillsService'
 
 // Pin a stable identity BEFORE any service reads app.getPath('userData').
 // This guarantees `npm run dev` and the installed .exe share one profile
@@ -91,6 +92,7 @@ const workspace = new WorkspaceService(settings)
 const preview = new PreviewServer(workspace)
 const git = new GitService(settings, workspace)
 const cleaner = new CleanerService()
+const skills = new SkillsService(settings) // SKILLS settings page twin of skillsIndex()
 const tools = new ToolRegistry({
   stats,
   commands,
@@ -424,6 +426,7 @@ if (!gotLock) {
       git,
       notesExport,
       cleaner,
+      skills,
       window: {
         setMode: setWindowMode,
         show: showMainWindow,

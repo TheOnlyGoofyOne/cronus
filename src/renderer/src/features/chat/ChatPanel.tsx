@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ASSISTANT_MODES, DEFAULT_MODELS, type Attachment, type ProviderId } from '@shared/types'
+import type { UIMessage } from '@/core/stores/useAssistantStore'
 import { useAssistantStore } from '@/core/stores/useAssistantStore'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import { useUIStore } from '@/core/stores/useUIStore'
@@ -17,6 +18,37 @@ import { Glass } from '@/shared/ui/Glass'
 import { StatusDot } from '@/shared/ui/StatusDot'
 import { Markdown } from '@/shared/ui/Markdown'
 import { localize, resolvePreset } from '@shared/personality'
+
+/** 5090-amortized local cost math (ported from the AncientWisdomChatbot): */
+const COST_IN_PER_M = 0.5
+const COST_OUT_PER_M = 0.85
+
+/** Muted stats receipt under an assistant bubble: tokens, speed, context,
+ *  time, and 5090-amortized cost. Only shown when the provider reported
+ *  counts (Ollama) and the "Usage Receipts" setting is on. */
+function UsageLine({ usage }: { usage: NonNullable<UIMessage['usage']> }): React.JSX.Element {
+  const secs = usage.durationNs / 1e9
+  const tps = secs > 0 ? usage.completionTokens / secs : 0
+  const cost =
+    (usage.promptTokens / 1e6) * COST_IN_PER_M + (usage.completionTokens / 1e6) * COST_OUT_PER_M
+  const ctxPct = usage.contextWindow > 0 ? Math.round((usage.promptTokens / usage.contextWindow) * 100) : 0
+  const ctxMark = ctxPct >= 70 ? '🔴' : ctxPct >= 30 ? '🟠' : ''
+  const ctxStr =
+    usage.contextWindow > 0
+      ? `📐 ${(usage.promptTokens / 1000).toFixed(1)}k/${(usage.contextWindow / 1000).toFixed(0)}k (${ctxPct}%)${ctxMark}`
+      : null
+  const parts = [
+    `⬆︎ ${usage.promptTokens}`,
+    `⬇︎ ${usage.completionTokens}`,
+    ctxStr,
+    secs > 0.05 ? `⏱ ${secs.toFixed(1)}s` : null,
+    tps > 0 ? `⚡ ${tps.toFixed(1)} t/s` : null,
+    cost > 0 ? `💰 $${cost.toFixed(4)}` : null
+  ].filter(Boolean)
+  return (
+    <p className="mt-0.5 text-right font-mono text-[10px] text-dim/70">{parts.join(' · ')}</p>
+  )
+}
 
 const PROVIDERS: { id: ProviderId; label: string }[] = [
   { id: 'anthropic', label: 'Claude' },
@@ -295,6 +327,12 @@ export function ChatPanel(): React.JSX.Element {
                         />
                       ))}
                     </span>
+                  ) : null}
+                  {m.usage &&
+                  m.role === 'assistant' &&
+                  settings.showUsageReceipts !== false &&
+                  !m.error ? (
+                    <UsageLine usage={m.usage} />
                   ) : null}
                 </div>
               </motion.div>

@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import {
   IPC,
@@ -25,6 +27,7 @@ import type {
   ToolEvent,
   ToolOutcome
 } from '@shared/tools'
+import { TOOL_GROUP_MEMBERS } from '@shared/tools'
 import type { AIProvider, ProviderContext } from './types'
 import { anthropicProvider } from './providers/anthropic'
 import { openaiProvider } from './providers/openai'
@@ -213,8 +216,24 @@ export class AIService {
       ) + recalled
     const maxRounds = mode === 'agent' || mode === 'ultra' ? MAX_AGENT_ROUNDS : MAX_TOOL_ROUNDS
     // Local models get a curated toolset in chat mode (see ToolRegistry.defsFor);
-    // frontier providers always get the full catalog.
-    const toolDefs = provider.supportsTools ? this.tools.defsFor(req.provider, mode) : undefined
+    // frontier providers always get the full catalog. Then the user's
+    // Settings → Tools group toggles prune further — a group toggled off
+    // disappears entirely (missing flag = on, so only explicit `false` hides).
+    let toolDefs = provider.supportsTools ? this.tools.defsFor(req.provider, mode) : undefined
+    const groupFlags = s.toolGroups
+    if (toolDefs && groupFlags) {
+      const off = new Set(
+        (Object.keys(groupFlags) as (keyof typeof groupFlags)[]).filter(
+          (g) => groupFlags[g] === false
+        )
+      )
+      if (off.size > 0) {
+        toolDefs = toolDefs.filter((d) => {
+          const g = TOOL_GROUP_MEMBERS[d.name]
+          return !g || !off.has(g)
+        })
+      }
+    }
     // Small local models drift to the other language when a tool returns text
     // in it, or when the conversation history is in it. Re-assert the reply
     // language right after tool results (recency) so it stays consistent.
@@ -247,15 +266,28 @@ export class AIService {
     let researchUsed = false
     let lastRoundFailed = false
     let keepGoing = 0
+    // receipt telemetry — summed across all tool rounds of this turn
+    let promptTokens = 0
+    let completionTokens = 0
+    let durationNs = 0
+    let contextWindow = 0
+    let usageSeen = false
     try {
       for (let round = 0; round < maxRounds; round++) {
         const textBefore = fullText
-        const { calls } = await provider.streamChat(
+        const { calls, usage } = await provider.streamChat(
           { model: req.model, system, messages, tools: toolDefs },
           ctx,
           emit,
           controller.signal
         )
+        if (usage) {
+          usageSeen = true
+          promptTokens += usage.promptTokens
+          completionTokens += usage.completionTokens
+          durationNs += usage.durationNs
+          contextWindow = usage.contextWindow
+        }
         if (calls.length === 0) {
           if (agentic && lastRoundFailed && keepGoing < KEEP_GOING_CAP && !controller.signal.aborted) {
             keepGoing++
@@ -287,17 +319,25 @@ export class AIService {
         }
         messages.push({ role: 'tool-results', results })
       }
-      this.memory.append('assistant', fullText)
+      this.memory.append(
+        'assistant',
+        fullText,
+        usageSeen ? { promptTokens, completionTokens, durationNs, contextWindow } : undefined
+      )
       // Research mode (and Ultra when it decided to research) → persist the
       // detailed answer to Notes so the user keeps it.
       if (fullText.trim() && (mode === 'research' || (mode === 'ultra' && researchUsed))) {
         void this.saveResearchNote(win, lastUser?.content ?? '', fullText, req.provider, req.model)
       }
-      this.finish(win, req.requestId)
+      this.finish(win, req.requestId, usageSeen ? { promptTokens, completionTokens, durationNs, contextWindow } : undefined)
     } catch (err) {
       if (controller.signal.aborted) {
-        this.memory.append('assistant', fullText)
-        this.finish(win, req.requestId)
+        this.memory.append(
+          'assistant',
+          fullText,
+          usageSeen ? { promptTokens, completionTokens, durationNs, contextWindow } : undefined
+        )
+        this.finish(win, req.requestId, usageSeen ? { promptTokens, completionTokens, durationNs, contextWindow } : undefined)
       } else if (!win.isDestroyed()) {
         win.webContents.send(IPC.AI_ERROR, {
           requestId: req.requestId,
@@ -527,9 +567,9 @@ export class AIService {
     if (!win.isDestroyed()) win.webContents.send(IPC.TOOL_EVENT, event)
   }
 
-  private finish(win: BrowserWindow, requestId: string): void {
+  private finish(win: BrowserWindow, requestId: string, usage?: AIDoneEvent['usage']): void {
     if (!win.isDestroyed()) {
-      win.webContents.send(IPC.AI_DONE, { requestId } satisfies AIDoneEvent)
+      win.webContents.send(IPC.AI_DONE, { requestId, usage } satisfies AIDoneEvent)
     }
   }
 
@@ -684,6 +724,30 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     const langDirective = hindiMode
       ? `\nThis is a HINDI conversation. Respond ONLY in natural, fluent Hindi (Devanagari script) for EVERY reply — greetings, explanations, and especially summaries of web-search results, news, and tool outputs: translate any English source material into Hindi rather than quoting it. Keep only tool names, code, URLs, file paths, and untranslatable proper nouns in their original form. Never reply in English or romanized Hindi unless the user explicitly asks you to switch to English.`
       : `\nThe user's latest message is in English, so reply in English. Do NOT reply in Hindi or Devanagari script — even if earlier messages in this conversation, tool outputs, or recalled memories are in Hindi. Always match the language of the user's latest message.`
-    return `${CRONUS_SYSTEM_PROMPT}${name}${persona}${toolNote}${clock}${langDirective}${this.modeDirective(mode, workspaceRoot)}`
+    return `${CRONUS_SYSTEM_PROMPT}${name}${persona}${toolNote}${clock}${langDirective}${this.modeDirective(mode, workspaceRoot)}${this.skillsIndex(workspaceRoot)}`
+  }
+
+  /**
+   * Skills layer — the Bionic SKILL.md pattern, one canonical home:
+   * <COSMOS>/SKILLS/<name>/SKILL.md. Front-matter `description` is the
+   * activation trigger; the model reads the full file on demand with
+   * fs_read. Injected fresh every request (cheap rebuild-from-disk), so a
+   * skill saved mid-session is live on the next turn — no restart.
+   */
+  private skillsIndex(workspaceRoot?: string): string {
+    try {
+      // anchor on the live workspace root (…\COSMOS\WORKSPACE) so skills sit
+      // beside it at COSMOS\SKILLS — survives a workspace move on another machine
+      const wsRoot = workspaceRoot ?? 'D:\\SashasFolder\\COSMOS\\WORKSPACE'
+      const root = join(wsRoot, '..', 'SKILLS')
+      const entries = readdirSync(root, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => e.name)
+      if (entries.length === 0) return ''
+      const list = entries.map((n) => `- ${n} (${join(root, n, 'SKILL.md')})`).join('\n')
+      return `\nSkills: you have a canonical skills folder — one skill per subfolder, each with a SKILL.md. Available skills:\n${list}\nBefore starting a task that matches a skill, read its full SKILL.md with fs_read and follow it. When you learn a durable new lesson (a failure mode, a gotcha, a workflow rule), save it as a NEW SKILL.md in this folder — never a private copy elsewhere. Skills survive restarts; your memory of them does not.`
+    } catch {
+      return '' // no skills folder yet — silent, not fatal
+    }
   }
 }

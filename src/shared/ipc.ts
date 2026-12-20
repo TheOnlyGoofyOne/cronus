@@ -93,6 +93,10 @@ export const IPC = {
   NOTES_FOLDER_PICK: 'notes:folder-pick',
   NOTES_FOLDER_REVEAL: 'notes:folder-reveal',
   PLUGINS_GET: 'plugins:get',
+  // ── skills ──
+  SKILLS_LIST: 'skills:list',
+  SKILLS_FOLDER_REVEAL: 'skills:folder-reveal',
+  SKILLS_REVEAL: 'skills:reveal',
   // ── scheduler ──
   SCHEDULES_LIST: 'schedules:list',
   SCHEDULES_ADD: 'schedules:add',
@@ -132,6 +136,19 @@ export interface AITokenEvent {
 
 export interface AIDoneEvent {
   requestId: string
+  /**
+   * token accounting for the whole turn (summed across tool rounds) — the
+   * receipt line under the assistant bubble renders this. Only providers
+   * that report counts (Ollama) attach it; absent = no receipt line.
+   */
+  usage?: {
+    promptTokens: number
+    completionTokens: number
+    /** generation wall-clock, ns (Ollama units) */
+    durationNs: number
+    /** the context window used, tokens (0 = unknown) */
+    contextWindow: number
+  }
 }
 
 export interface AIErrorEvent {

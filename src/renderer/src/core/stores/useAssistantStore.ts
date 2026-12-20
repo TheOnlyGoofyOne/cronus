@@ -48,6 +48,16 @@ export interface UIMessage extends ChatMessage {
   /** shown in the chat but never sent to the model (a "new chat" command
    *  and her "done!") */
   ephemeral?: boolean
+  /** receipt telemetry for this reply — the stats line under the bubble.
+   *  Only present when the provider reported counts (Ollama). */
+  usage?: {
+    promptTokens: number
+    completionTokens: number
+    /** generation wall-clock, ns */
+    durationNs: number
+    /** context window in tokens (0 = unknown) */
+    contextWindow: number
+  }
   /** tool-activity card rather than a chat bubble */
   tool?: {
     callId: string
@@ -246,13 +256,26 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       notify({ type: 'delta', text: delta })
     })
 
-    window.cronus.ai.onDone(({ requestId }) => {
+    window.cronus.ai.onDone(({ requestId, usage }) => {
+      // eslint-disable-next-line no-console
+      console.log('[cronus] ai done event — usage:', usage, 'active:', requestId, 'mine:', get().activeRequestId)
       if (requestId !== get().activeRequestId) return
       flushTokensNow() // ensure the final buffered tokens are committed first
       // drop a trailing empty bubble (model ended on a tool call)
       const messages = [...get().messages]
       const last = messages[messages.length - 1]
       if (last?.role === 'assistant' && !last.tool && last.content === '') messages.pop()
+      // attach the receipt telemetry to the final assistant bubble so the
+      // ChatPanel can render the stats line under it
+      if (
+        usage &&
+        messages[messages.length - 1]?.role === 'assistant' &&
+        !messages[messages.length - 1]?.tool
+      ) {
+        messages[messages.length - 1] = { ...messages[messages.length - 1], usage }
+      }
+      // eslint-disable-next-line no-console
+      console.log('[cronus] ai done — usage:', usage, 'attached:', messages[messages.length - 1]?.usage ?? null)
       set({
         messages,
         activeRequestId: null,
@@ -290,6 +313,20 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
         kind: 'error'
       })
     })
+  },
+
+  /** debug aid: dump the live receipt state — call from devtools console */
+  receiptDebug: () => {
+    const { messages } = get()
+    const last3 = messages.slice(-3).map((m) => ({
+      role: m.role,
+      tool: m.tool?.status,
+      empty: m.content === '',
+      usage: m.usage ?? null
+    }))
+    // eslint-disable-next-line no-console
+    console.log('[cronus] receiptDebug:', last3)
+    return last3
   },
 
   send: async (text, attachments) => {

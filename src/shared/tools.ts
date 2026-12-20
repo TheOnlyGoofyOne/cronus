@@ -2,6 +2,71 @@
 
 import type { Attachment } from './types'
 
+/**
+ * Tool capability groups — the settings surface. Each group maps to one
+ * toggle row in Settings → Tools; turning a group off hides every tool in
+ * it from the model's defsFor() selection. New capabilities added later get
+ * their own group row here (the "plugin slot" pattern).
+ */
+export type ToolGroupId =
+  | 'core'
+  | 'files'
+  | 'web'
+  | 'power'
+  | 'build'
+
+export interface ToolGroupMeta {
+  id: ToolGroupId
+  label: string
+  icon: string
+  desc: string
+}
+
+export const TOOL_GROUPS: ToolGroupMeta[] = [
+  { id: 'core', label: 'Core', icon: '◈', desc: 'Apps, media, system control & the terminal' },
+  { id: 'files', label: 'Files & Memory', icon: '▤', desc: 'File tools, long-term memory & the secrets vault' },
+  { id: 'web', label: 'Web & Vision', icon: '⊕', desc: 'Search, page reads, the browser, vision & OCR' },
+  { id: 'power', label: 'Power & Maintenance', icon: '⚡', desc: 'System cleaner, schedules & the power actions' },
+  { id: 'build', label: 'Build & Code', icon: '⚙', desc: 'Coding tools, git/GitHub, Unity, Unreal & delegation' }
+]
+
+/**
+ * Which group each registered tool belongs to. Tools absent from the map
+ * (the `delegate` tool, any future tool not yet classified) are always
+ * exposed — a missing classification never silently disables a capability.
+ */
+export const TOOL_GROUP_MEMBERS: Record<string, ToolGroupId> = {
+  // ── core: apps · media · system control · terminal ──
+  app_open: 'core', app_close: 'core', app_list: 'core', play_youtube: 'core',
+  media_control: 'core', url_open: 'core', open_path: 'core', sound: 'core',
+  brightness: 'core', wifi: 'core', bluetooth: 'core', system_stats: 'core',
+  get_time: 'core', screenshot: 'core', clipboard_read: 'core', clipboard_write: 'core',
+  terminal_run: 'core', run_command: 'core',
+  // ── files & memory: file tools, memory, secrets ──
+  fs_list: 'files', fs_read: 'files', fs_write: 'files', fs_mkdir: 'files',
+  fs_move: 'files', fs_delete: 'files', fs_search: 'files', read_file: 'files',
+  memory_save: 'files', memory_search: 'files', memory_delete: 'files',
+  secret_copy: 'files', secret_list: 'files',
+  // ── web & vision ──
+  web_search: 'web', web_fetch: 'web', news_search: 'web', research: 'web',
+  browser_goto: 'web', browser_read: 'web', browser_inputs: 'web',
+  browser_type: 'web', browser_click: 'web', browser_close_tab: 'web',
+  browser_tabs: 'web',
+  vision_screen: 'web', vision_image: 'web', ocr_screen: 'web', ocr_image: 'web',
+  // ── power & maintenance ──
+  system_cleanup: 'power', recycle_bin_empty: 'power', cleaner_scan: 'power',
+  find_large_files: 'power', disk_usage: 'power', list_programs: 'power',
+  uninstall_app: 'power', power: 'power', schedule_add: 'power',
+  schedule_list: 'power', schedule_cancel: 'power',
+  // ── build & code ──
+  project_tree: 'build', search_code: 'build', fs_edit: 'build', fs_zip: 'build',
+  fs_unzip: 'build', git_status: 'build', git_diff: 'build', git_log: 'build',
+  git_init: 'build', git_branch: 'build', git_commit: 'build', git_push: 'build',
+  git_pull: 'build', git_set_remote: 'build', git_clone: 'build',
+  github_publish: 'build', unity_install_bridge: 'build', unity_refresh: 'build',
+  unity_console: 'build', unreal_console: 'build'
+}
+
 export interface ToolDef {
   name: string
   description: string

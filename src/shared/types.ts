@@ -3,6 +3,7 @@
 import { DEFAULT_PERSONALITY, type PersonalitySettings } from './personality'
 
 export type { PersonalitySettings } from './personality'
+import type { ToolGroupId } from './tools'
 
 export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'ollama'
 
@@ -30,11 +31,26 @@ export interface Attachment {
   size: number
 }
 
+/** Per-turn telemetry, reported by the provider (Ollama) and shown as a
+ *  receipt line under the reply. Persisted so receipts survive restarts. */
+export interface UsageInfo {
+  /** tokens consumed by the prompt (input), summed across tool rounds */
+  promptTokens: number
+  /** tokens generated (output) */
+  completionTokens: number
+  /** generation wall-clock, in nanoseconds */
+  durationNs: number
+  /** total context window in tokens, for the 📐 % gauge (when known) */
+  contextWindow: number
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system'
   content: string
   /** files attached to this message (user messages only) */
   attachments?: Attachment[]
+  /** telemetry receipt — assistant messages only, when the provider reported counts */
+  usage?: UsageInfo
 }
 
 /** A saved chat session, shown in the sessions list. */
@@ -352,6 +368,13 @@ export interface Settings {
   github: GithubSettings
   /** tools granted permanent approval ("Always allow") */
   alwaysAllowTools: string[]
+  /**
+   * Tool-group enable flags (Settings → Tools). Missing keys default ON —
+   * a group only disappears from the model when explicitly toggled off.
+   */
+  toolGroups?: Partial<Record<ToolGroupId, boolean>>
+  /** show the telemetry receipt line under each assistant reply (default on) */
+  showUsageReceipts?: boolean
   /** the assistant's persona — how it talks (preset + trait dials + nickname) */
   personality: PersonalitySettings
 }
@@ -497,6 +520,18 @@ export interface PluginManifest {
   commands: PluginCommand[]
 }
 
+/** One skill folder from <COSMOS>/SKILLS — parsed for the Settings UI. */
+export interface SkillInfo {
+  /** folder name, e.g. "dayz-server" */
+  id: string
+  /** display title from SKILL.md front-matter `name:` (falls back to id) */
+  name: string
+  /** activation trigger from front-matter `description:` */
+  description: string
+  /** absolute path to SKILL.md — the reveal target */
+  path: string
+}
+
 export const DEFAULT_MODELS: Record<ProviderId, string> = {
   anthropic: 'claude-sonnet-5',
   openai: 'gpt-4o',
@@ -545,6 +580,8 @@ export const DEFAULT_SETTINGS: Settings = {
   agentAutoApprove: false,
   github: DEFAULT_GITHUB_SETTINGS,
   alwaysAllowTools: [],
+  toolGroups: {},
+  showUsageReceipts: true,
   personality: DEFAULT_PERSONALITY
 }
 

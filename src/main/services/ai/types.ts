@@ -21,6 +21,21 @@ export interface ProviderRequest {
 export interface TurnResult {
   /** tool invocations the model requested this turn (empty = final answer) */
   calls: ToolCall[]
+  /**
+   * token accounting for this turn, when the provider reports it (Ollama's
+   * final stream chunk carries exact counts). The AIService accumulates these
+   * across tool rounds and ships them with AI_DONE for the receipt line.
+   */
+  usage?: {
+    /** tokens consumed by the prompt (input) */
+    promptTokens: number
+    /** tokens generated (output) */
+    completionTokens: number
+    /** generation wall-clock, in nanoseconds (Ollama units) */
+    durationNs: number
+    /** total context window in tokens, for the 📐 % gauge (when known) */
+    contextWindow: number
+  }
 }
 
 /**

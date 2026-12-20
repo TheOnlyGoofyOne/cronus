@@ -98,6 +98,8 @@ export class MemoryService {
       // multi-session columns (added on upgrade for existing databases)
       this.addColumnIfMissing('conversations', 'title', 'TEXT')
       this.addColumnIfMissing('conversations', 'updated_at', 'TEXT')
+      // telemetry receipts (added on upgrade — JSON blob, nullable)
+      this.addColumnIfMissing('messages', 'usage_json', 'TEXT')
       const last = this.db
         .prepare('SELECT id FROM conversations ORDER BY id DESC LIMIT 1')
         .get() as { id: number } | undefined
@@ -126,22 +128,44 @@ export class MemoryService {
   history(): ChatMessage[] {
     if (this.db) {
       const rows = this.db
-        .prepare('SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id')
-        .all(this.conversationId) as { role: ChatMessage['role']; content: string }[]
-      return rows.map((r) => ({ role: r.role, content: decryptText(r.content) }))
+        .prepare(
+          'SELECT role, content, usage_json FROM messages WHERE conversation_id = ? ORDER BY id'
+        )
+        .all(this.conversationId) as {
+        role: ChatMessage['role']
+        content: string
+        usage_json: string | null
+      }[]
+      return rows.map((r) => {
+        const msg: ChatMessage = { role: r.role, content: decryptText(r.content) }
+        if (r.usage_json) {
+          try {
+            msg.usage = JSON.parse(r.usage_json) as ChatMessage['usage']
+          } catch {
+            /* corrupt receipt — drop it, keep the message */
+          }
+        }
+        return msg
+      })
     }
     return this.json.messages
   }
 
-  append(role: ChatMessage['role'], content: string): void {
+  append(role: ChatMessage['role'], content: string, usage?: ChatMessage['usage']): void {
     if (!content.trim()) return
     if (this.db) {
       const now = new Date().toISOString()
       this.db
         .prepare(
-          'INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)'
+          'INSERT INTO messages (conversation_id, role, content, usage_json, created_at) VALUES (?, ?, ?, ?, ?)'
         )
-        .run(this.conversationId, role, encryptText(content), now)
+        .run(
+          this.conversationId,
+          role,
+          encryptText(content),
+          usage ? JSON.stringify(usage) : null,
+          now
+        )
       // first user message names the session; every message bumps its time
       const conv = this.db
         .prepare('SELECT title FROM conversations WHERE id = ?')
@@ -158,7 +182,7 @@ export class MemoryService {
       }
       return
     }
-    this.json.messages.push({ role, content })
+    this.json.messages.push({ role, content, ...(usage ? { usage } : {}) })
     this.persistJson()
   }
 

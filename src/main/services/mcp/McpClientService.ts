@@ -1,0 +1,430 @@
+import { spawn, exec } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { app, type BrowserWindow } from 'electron'
+import type { McpPeerInfo, McpToolInfo } from '@shared/types'
+import type { ToolDef } from '@shared/tools'
+
+/**
+ * The MCP layer — Cronus speaks MCP to every other tool on the machine.
+ * Two transports, one peer registry:
+ *  - stdio: spawn the peer executable, newline-delimited JSON-RPC 2.0 over
+ *    stdin/stdout (Taskboard's `taskboard.exe mcp`, Bionic's REA server…).
+ *    Connected at boot — cheap, local, always there.
+ *  - http: streamable-HTTP JSON-RPC POST (UE5's unreal-mcp on :8000).
+ *    LAZY-connected — a closed editor must never jam the tool list, so the
+ *    peer registers at boot and connects on first tool use.
+ *
+ * Peer tools merge into the ToolRegistry under their real names (`list_tickets`),
+ * so the model calls them exactly like native tools and the UI already knows
+ * how to render the call card. Same "merged, not wrapped" pattern as
+ * AIService.skillsIndex() injecting skills per-turn.
+ */
+
+/** one peer entry in <userData>/mcp.json — both transports, one shape */
+export interface McpPeer {
+  id: string
+  name: string
+  transport: 'stdio' | 'http'
+  /** stdio: the command line to spawn (e.g. "D:\\Running_Tools\\taskboard\\taskboard.exe mcp") */
+  command?: string
+  /** http: the endpoint URL (e.g. "http://127.0.0.1:8000/mcp") */
+  url?: string
+  /** false = registered but hidden from the model (Settings toggle) */
+  enabled?: boolean
+}
+
+/** live connection state for one peer, as shown in Settings */
+export interface McpPeerState extends McpPeerInfo {
+  status: 'connected' | 'offline' | 'connecting'
+  error?: string
+}
+
+interface McpToolDef {
+  name: string
+  description?: string
+  inputSchema?: Record<string, unknown>
+}
+
+/** pending JSON-RPC responses keyed by request id (stdio + http share this) */
+interface PendingCall {
+  resolve: (result: unknown) => void
+  reject: (err: Error) => void
+  /** for HTTP: the session header the response carried back */
+  session?: string
+}
+
+export class McpClientService {
+  private peers = new Map<string, McpPeer>()
+  private states = new Map<string, McpPeerState>()
+  private tools = new Map<string, McpToolDef>() // peerId -> its tools/list result
+  private pending = new Map<number, PendingCall>()
+  private nextId = 1
+  private sessions = new Map<string, string>() // peerId -> Mcp-Session-Id (http)
+  private procs = new Map<string, ReturnType<typeof spawn>>()
+  private buffer = ''
+  private win: BrowserWindow | null = null
+
+  constructor() {
+    this.file = join(app.getPath('userData'), 'mcp.json')
+    this.load()
+  }
+  private file: string
+
+  // ── persistence ────────────────────────────────────────────────────────────
+
+  private load(): void {
+    if (!existsSync(this.file)) return
+    try {
+      const raw = JSON.parse(readFileSync(this.file, 'utf8')) as { peers?: McpPeer[] }
+      for (const p of raw.peers ?? []) this.peers.set(p.id, p)
+    } catch {
+      /* corrupt file — start empty rather than crash the app */
+    }
+  }
+
+  private persist(): void {
+    try {
+      mkdirSync(app.getPath('userData'), { recursive: true })
+      writeFileSync(this.file, JSON.stringify({ peers: [...this.peers.values()] }, null, 2))
+    } catch {
+      /* disk trouble shouldn't take the app down */
+    }
+  }
+
+  // ── public API (IPC surface) ───────────────────────────────────────────────
+
+  attachWindow(win: BrowserWindow): void {
+    this.win = win
+  }
+
+  /** every registered peer with live connection state */
+  list(): McpPeerState[] {
+    return [...this.peers.values()].map((p) => ({
+      ...p,
+      status: this.states.get(p.id)?.status ?? 'connecting',
+      error: this.states.get(p.id)?.error,
+      toolCount: this.tools.get(p.id)?.length ?? 0
+    }))
+  }
+
+  /**
+   * Add or update a peer, connect it, and report what came back. The Settings
+   * "Test Connection" button lives here: connect() → tools/list → count.
+   */
+  async add(peer: McpPeer): Promise<McpPeerState> {
+    this.peers.set(peer.id, peer)
+    this.persist()
+    return this.connect(peer.id)
+  }
+
+  async remove(id: string): Promise<void> {
+    this.peers.delete(id)
+    this.tools.delete(id)
+    this.states.delete(id)
+    this.sessions.delete(id)
+    this.killProc(id)
+    this.persist()
+    this.refreshTools()
+  }
+
+  /** per-peer on/off flag — off hides its tools from the model, keeps config */
+  async setEnabled(id: string, enabled: boolean): Promise<void> {
+    const p = this.peers.get(id)
+    if (!p) return
+    p.enabled = enabled
+    this.persist()
+    this.refreshTools()
+  }
+
+  async test(id: string): Promise<McpPeerState> {
+    return this.connect(id)
+  }
+
+  // ── boot ───────────────────────────────────────────────────────────────────
+
+  /** called once at startup after IPC registration */
+  async init(): Promise<void> {
+    for (const peer of this.peers.values()) {
+      if (peer.enabled === false) {
+        this.states.set(peer.id, { ...peer, status: 'offline', error: 'disabled in settings' })
+        continue
+      }
+      if (peer.transport === 'stdio') void this.connect(peer.id)
+      // http peers stay lazy — connect() fires on first tool use
+    }
+  }
+
+  // ── the JSON-RPC core ──────────────────────────────────────────────────────
+
+  /** send one request and await its response */
+  private request(
+    transport: McpPeer,
+    method: string,
+    params: Record<string, unknown>,
+    session?: string
+  ): Promise<{ result: unknown; session?: string }> {
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new Error(`${transport.id}: ${method} timed out after 8s`))
+      }, 8000)
+      this.pending.set(id, {
+        resolve: (result) => {
+          clearTimeout(timer)
+          resolve({ result })
+        },
+        reject: (err) => {
+          clearTimeout(timer)
+          reject(err)
+        }
+      })
+      const msg = JSON.stringify({ jsonrpc: '2.0', id, method, params })
+      if (transport.transport === 'stdio') {
+        const proc = this.procs.get(transport.id)
+        if (!proc?.stdin.writable) {
+          this.pending.delete(id)
+          reject(new Error(`${transport.id}: stdio process not running`))
+          return
+        }
+        proc.stdin.write(msg + '\n')
+      } else {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream'
+        }
+        if (session) headers['Mcp-Session-Id'] = session
+        const body = JSON.stringify({ jsonrpc: '2.0', id, method, params })
+        void this.httpPost(transport.url ?? '', body, headers).then(
+          ({ text, sessionId }) => {
+            if (sessionId) this.sessions.set(transport.id, sessionId)
+            this.dispatchMessage(transport.id, text)
+          },
+          (err: Error) => {
+            this.pending.delete(id)
+            reject(err)
+          }
+        )
+      }
+    })
+  }
+
+  /** fire an HTTP POST, parsing either a JSON body or an SSE event stream */
+  private httpPost(
+    url: string,
+    body: string,
+    headers: Record<string, string>
+  ): Promise<{ text: string; sessionId?: string }> {
+    return new Promise((resolve, reject) => {
+      let curl = `curl -s -m 10 -X POST "${url}"`
+      for (const [k, v] of Object.entries(headers)) curl += ` -H "${k}: ${v}"`
+      // body travels via a temp file — quoting JSON inside a shell string is pain
+      const tmp = join(app.getPath('temp'), `cronus-mcp-${Date.now()}.json`)
+      try {
+        writeFileSync(tmp, body)
+      } catch (e) {
+        reject(e as Error)
+        return
+      }
+      curl += ` --data-binary "@${tmp}" -D "${tmp}.headers"`
+      exec(
+        curl,
+        { windowsHide: true, maxBuffer: 8 * 1024 * 1024 },
+        (err, stdout, stderr) => {
+          try {
+            let sessionId: string | undefined
+            if (existsSync(`${tmp}.headers`)) {
+              const h = readFileSync(`${tmp}.headers`, 'utf8').toLowerCase()
+              const m = h.match(/mcp-session-id:\s*([^\r\n]+)/)
+              sessionId = m?.[1]?.trim()
+            }
+            if (err) reject(new Error(stderr || err.message))
+            else resolve({ text: stdout, sessionId })
+          } finally {
+            try {
+              require('node:fs').unlinkSync(tmp)
+              require('node:fs').unlinkSync(`${tmp}.headers`)
+            } catch { /* best-effort cleanup */ }
+          }
+        }
+      )
+    })
+  }
+
+  /** route one decoded JSON-RPC message (notification or response) */
+  private dispatchMessage(peerId: string, text: string): void {
+    // HTTP/SSE peers may answer with `event: message\ndata: {...}` frames
+    for (const line of text.split(/\r?\n/)) {
+      const json = line.startsWith('data: ') ? line.slice(6) : line
+      if (!json.trim() || !json.startsWith('{')) continue
+      try {
+        const msg = JSON.parse(json) as {
+          id?: number
+          result?: unknown
+          error?: { message: string }
+        }
+        if (msg.id === undefined) continue // server→client notification, ignore
+        const p = this.pending.get(msg.id)
+        if (!p) continue
+        this.pending.delete(msg.id)
+        if (msg.error) p.reject(new Error(msg.error.message))
+        else p.resolve(msg.result)
+      } catch {
+        /* partial/garbage line — stdio buffering handles the rest */
+      }
+    }
+  }
+
+  // ── one peer's lifecycle ───────────────────────────────────────────────────
+
+  /** stdio: spawn + handshake. http: stateless handshake per call. */
+  private async connect(id: string): Promise<McpPeerState> {
+    const peer = this.peers.get(id)
+    if (!peer) throw new Error(`unknown peer ${id}`)
+    this.states.set(id, { ...peer, status: 'connecting' })
+    try {
+      if (peer.transport === 'stdio') {
+        await this.spawnAndHandshake(peer)
+      } else {
+        await this.request(peer, 'initialize', {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'cronus', version: '1.0' }
+        })
+      }
+      const list = await this.request(peer, 'tools/list', {})
+      const tools =
+        ((list.result as { tools?: McpToolDef[] })?.tools ?? []).map((t) => ({
+          name: t.name,
+          description: t.description ?? '',
+          inputSchema: t.inputSchema ?? { type: 'object' }
+        }))
+      this.tools.set(id, tools)
+      const state: McpPeerState = { ...peer, status: 'connected', toolCount: tools.length }
+      this.states.set(id, state)
+      this.refreshTools()
+      return state
+    } catch (e) {
+      const state: McpPeerState = {
+        ...peer,
+        status: 'offline',
+        error: (e as Error).message,
+        toolCount: this.tools.get(id)?.length ?? 0
+      }
+      this.states.set(id, state)
+      this.refreshTools()
+      return state
+    }
+  }
+
+  /** stdio peers: spawn the process, wire stdout, handshake, list tools */
+  private async spawnAndHandshake(peer: McpPeer): Promise<void> {
+    this.killProc(peer.id)
+    const [cmd, ...args] = (peer.command ?? '').split(/\s+/).filter(Boolean)
+    if (!cmd) throw new Error('stdio peer has no command')
+    const proc = spawn(cmd, args, { windowsHide: true })
+    this.procs.set(peer.id, proc)
+    proc.stdout.setEncoding('utf8')
+    proc.stdout.on('data', (chunk: string) => {
+      this.buffer += chunk
+      let nl: number
+      while ((nl = this.buffer.indexOf('\n')) >= 0) {
+        const line = this.buffer.slice(0, nl)
+        this.buffer = this.buffer.slice(nl + 1)
+        if (line.trim()) this.dispatchMessage(peer.id, line)
+      }
+    })
+    proc.on('exit', (code) => {
+      this.procs.delete(peer.id)
+      const s = this.states.get(peer.id)
+      if (s) {
+        s.status = 'offline'
+        s.error = `process exited (${code ?? 'signal'})`
+        this.refreshTools()
+        this.win?.webContents.send('mcp:peer-status', this.list())
+      }
+    })
+    proc.on('error', (err) => {
+      const s = this.states.get(peer.id)
+      if (s) {
+        s.status = 'offline'
+        s.error = err.message
+        this.refreshTools()
+        this.win?.webContents.send('mcp:peer-status', this.list())
+      }
+    })
+    await this.request(peer, 'initialize', {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'cronus', version: '1.0' }
+    })
+  }
+
+  private killProc(id: string): void {
+    const proc = this.procs.get(id)
+    if (proc) {
+      proc.kill()
+      this.procs.delete(id)
+    }
+  }
+
+  // ── tool exposure (the ToolRegistry merge) ─────────────────────────────────
+
+  /** push() so AIService can pull merged MCP tools on every request */
+  private onToolsChanged: (() => void) | null = null
+  setOnToolsChanged(fn: () => void): void {
+    this.onToolsChanged = fn
+  }
+
+  private refreshTools(): void {
+    this.win?.webContents.send('mcp:peer-status', this.list())
+    this.onToolsChanged?.()
+  }
+
+  /** every tool from every ENABLED+connected peer, as ToolDefs for the model */
+  mcpToolDefs(): ToolDef[] {
+    const defs: ToolDef[] = []
+    for (const [peerId, tools] of this.tools) {
+      const peer = this.peers.get(peerId)
+      if (!peer || peer.enabled === false) continue
+      for (const t of tools) {
+        defs.push({
+          name: t.name,
+          description: `${t.description} [mcp:${peerId}]`,
+          inputSchema: t.inputSchema,
+          sensitive: false
+        })
+      }
+    }
+    return defs
+  }
+
+  /** run a tool call against its owning peer (stdio or http) */
+  async callTool(name: string, args: Record<string, unknown>): Promise<string> {
+    // find the peer that owns this tool
+    for (const [peerId, tools] of this.tools) {
+      if (!tools.some((t) => t.name === name)) {
+        const peer = this.peers.get(peerId)
+        if (!peer) continue
+        // lazy-connect http peers on first use
+        if (peer.transport === 'http' && !this.sessions.has(peerId)) await this.connect(peerId)
+        const result = await this.request(peer, 'tools/call', { name, arguments: args })
+        return this.formatToolResult((result.result as Record<string, unknown>) ?? result)
+      }
+    }
+    throw new Error(`MCP tool "${name}" not found on any peer`)
+  }
+
+  /** MCP tool results are {content:[{type,text}]} — flatten to text for her */
+  private formatToolResult(result: Record<string, unknown>): string {
+    const content = result.content as Array<{ type: string; text?: string }> | undefined
+    if (Array.isArray(content)) {
+      return content
+        .filter((c) => c.type === 'text' && c.text)
+        .map((c) => c.text as string)
+        .join('\n')
+    }
+    return JSON.stringify(result).slice(0, 2000)
+  }
+}

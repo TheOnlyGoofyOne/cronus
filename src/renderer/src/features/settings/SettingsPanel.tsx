@@ -11,12 +11,14 @@ import {
   type GithubIdentity,
   type ProviderId,
   type Settings,
+  type SkillInfo,
   type SttProviderId,
   type ThemeId,
   type TtsProviderId,
   type VoiceLanguageId
 } from '@shared/types'
 import { resolvePreset } from '@shared/personality'
+import { TOOL_GROUPS, TOOL_GROUP_MEMBERS } from '@shared/tools'
 import { THEMES } from '@/core/theme/themes'
 import { AVATAR_IDS, AVATARS } from '@/features/avatar/avatars'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
@@ -27,7 +29,7 @@ import { sound } from '@/core/sound/SoundEngine'
 import { Glass } from '@/shared/ui/Glass'
 
 /** the settings categories shown in the sidebar, in display order */
-type GroupId = 'intelligence' | 'voice' | 'workspace' | 'personal'
+type GroupId = 'intelligence' | 'voice' | 'workspace' | 'tools' | 'skills' | 'personal'
 
 const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
   {
@@ -47,6 +49,18 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     label: 'Workspace',
     icon: '▨',
     desc: 'Agent projects, notes & connected accounts'
+  },
+  {
+    id: 'tools',
+    label: 'Tools',
+    icon: '⚙',
+    desc: 'Capability groups CRONUS can reach into'
+  },
+  {
+    id: 'skills',
+    label: 'Skills',
+    icon: '❖',
+    desc: 'What she knows how to do — SKILL.md per folder'
   },
   {
     id: 'personal',
@@ -80,6 +94,7 @@ export function SettingsPanel(): React.JSX.Element {
   const [customModel, setCustomModel] = useState(false)
   const [workspaceRoot, setWorkspaceRoot] = useState('')
   const [notesFolder, setNotesFolder] = useState('')
+  const [skills, setSkills] = useState<SkillInfo[]>([])
   const [ghIdentity, setGhIdentity] = useState<GithubIdentity | null>(null)
   const [ghToken, setGhToken] = useState('')
   const [ghBusy, setGhBusy] = useState(false)
@@ -88,6 +103,14 @@ export function SettingsPanel(): React.JSX.Element {
   useEffect(() => {
     void window.cronus.voice.listAvailableVoices().then(setAvailableVoiceIds)
   }, [])
+
+  // skills are rebuilt from disk on every call — refetch each time the panel
+  // opens so a SKILL.md she saved mid-session shows up here right away
+  useEffect(() => {
+    if (activePanel === 'settings') {
+      void window.cronus.skills.list().then(setSkills)
+    }
+  }, [activePanel])
 
   // fetch the ElevenLabs account voices when the panel is open on that engine
   // (and whenever the key changes), so the voice picker lists real voices
@@ -727,6 +750,86 @@ export function SettingsPanel(): React.JSX.Element {
               </button>
             </div>
           )
+      },
+      // ── Tools: one toggle row per capability group ──
+      ...TOOL_GROUPS.map((g) => ({
+        id: `tool-group-${g.id}`,
+        label: g.label,
+        group: 'tools' as const,
+        hint: g.desc,
+        keywords: `tools capabilities groups ${g.id} ${g.label} enable disable off on ${Object.keys(
+          TOOL_GROUP_MEMBERS
+        )
+          .filter((n) => TOOL_GROUP_MEMBERS[n] === g.id)
+          .join(' ')}`,
+        render: (): React.JSX.Element => {
+          const enabled = settings.toolGroups?.[g.id] !== false
+          return (
+            <div className="flex items-center gap-3">
+              <span className="font-mono text-sm text-[var(--accent-bright)]">{g.icon}</span>
+              <span className="shrink-0 font-mono text-[10px] text-dim">
+                {Object.values(TOOL_GROUP_MEMBERS).filter((m) => m === g.id).length} tools
+              </span>
+              {toggle(enabled, (v) =>
+                void update({
+                  toolGroups: { ...settings.toolGroups, [g.id]: v }
+                })
+              )}
+            </div>
+          )
+        }
+      })),
+      {
+        id: 'tool-telemetry',
+        label: 'Usage Receipts',
+        group: 'tools',
+        hint: 'Token, speed, context & 5090 cost stats under each reply',
+        keywords: 'telemetry receipt usage tokens cost speed tps context 5090 stats plugin tool',
+        render: () => {
+          const enabled = settings.showUsageReceipts !== false
+          return (
+            <div className="flex items-center gap-3">
+              <span className="font-mono text-sm text-[var(--accent-bright)]">⌁</span>
+              {toggle(enabled, (v) => void update({ showUsageReceipts: v }))}
+            </div>
+          )
+        }
+      },
+      // ── Skills: one row per skill folder, plus the add-more affordance ──
+      ...skills.map((s) => ({
+        id: `skill-${s.id}`,
+        label: s.name,
+        group: 'skills' as const,
+        hint: s.description || 'No activation trigger — add a `description:` front-matter line',
+        keywords: `skills ${s.id} ${s.name} ${s.description}`,
+        render: () => (
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[10px] text-[var(--accent-bright)]">❖</span>
+            <span className="font-mono text-[10px] text-dim">{s.id}</span>
+            <button
+              onClick={() => void window.cronus.skills.reveal(s.path)}
+              title="Show SKILL.md in Explorer"
+              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+            >
+              Reveal
+            </button>
+          </div>
+        )
+      })),
+      {
+        id: 'skills-add',
+        label: 'Add More Skills',
+        group: 'skills',
+        hint: 'One folder per skill, each with a SKILL.md — open the folder and drop it in. She sees new skills on her next turn, no restart.',
+        keywords: 'skills add more create new skill folder teach lesson workflow rule save md',
+        render: () => (
+          <button
+            onClick={() => void window.cronus.skills.revealFolder()}
+            className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+          >
+            Open Skills Folder
+          </button>
+        )
       },
       {
         id: 'name',
