@@ -1191,10 +1191,12 @@ export function SettingsPanel(): React.JSX.Element {
         )
       }
     ]
-    // ollamaModels + customModel + elevenVoices drive their dropdowns; without
-    // them the memo keeps a stale closure and the dropdown never updates
+    // EVERY value a row's closure reads must be a dep. This memo is a closure
+    // factory — a missing dep freezes that row's captured state forever (the
+    // "Add MCP Peer" button froze its form to null and painted nothing). The
+    // eslint-disable stays ONLY as a guard against future accidental deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, update, availableVoiceIds, elevenVoices, ollamaModels, customModel, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError])
+  }, [settings, update, availableVoiceIds, elevenVoices, ollamaModels, customModel, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError])
 
   const query = search.trim().toLowerCase()
   const searching = query.length > 0
