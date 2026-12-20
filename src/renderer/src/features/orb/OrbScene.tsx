@@ -32,8 +32,8 @@ function OrbRig(): React.JSX.Element {
   const particleMat = useRef<THREE.ShaderMaterial>(null)
   const coreMesh = useRef<THREE.Mesh>(null)
 
-  const ringA = useRef<THREE.Mesh>(null)
-  const ringB = useRef<THREE.Mesh>(null)
+  const ringA = useRef<THREE.Group>(null)
+  const ringB = useRef<THREE.Group>(null)
 
   // live params lerped toward the current assistant state each frame
   const current = useRef<OrbParams>({ ...ORB_STATES.idle })
@@ -248,16 +248,16 @@ function OrbRig(): React.JSX.Element {
       coreMesh.current.scale.setScalar(1 + hv * 0.02)
     }
     if (ringA.current) {
-      // INNER ring — tilted across the outer one, spinning one way
-      ringA.current.rotation.z = ringPhase.current * 0.4
-      ringA.current.rotation.x = Math.PI / 3
-      ringA.current.rotation.y = Math.PI / 6
+      // INNER ring — held VERTICAL, tumbling about a horizontal axis so the
+      // pins sweep visibly through space. A smooth torus spinning about its
+      // own axis looks static — the pins are what make the spin readable.
+      ringA.current.rotation.y = Math.PI / 2
+      ringA.current.rotation.x = ringPhase.current * 0.4
     }
     if (ringB.current) {
-      // OUTER ring — faces the camera dead-on like the reference gimbal
+      // OUTER ring — held HORIZONTAL, counter-tumbling against the inner one.
+      ringB.current.rotation.x = Math.PI / 2
       ringB.current.rotation.z = -ringPhase.current * 0.28
-      ringB.current.rotation.x = 0
-      ringB.current.rotation.y = 0
     }
   })
 
@@ -315,15 +315,38 @@ function OrbRig(): React.JSX.Element {
         />
       </points>
 
-      {/* gyroscope gimbal — two concentric rings, one tilted inside the other */}
-      <mesh ref={ringA}>
-        <torusGeometry args={[1.7, 0.014, 8, 128]} />
-        <meshBasicMaterial color={accent} transparent opacity={0.55} />
-      </mesh>
-      <mesh ref={ringB}>
-        <torusGeometry args={[2.05, 0.012, 8, 128]} />
-        <meshBasicMaterial color={accentBright} transparent opacity={0.3} />
-      </mesh>
+      {/* gyroscope gimbal — two concentric rings, each carrying BIG pins at
+          its poles. The pins break the torus symmetry so the spin actually
+          reads — without them a smooth ring spinning about its own axis
+          looks frozen no matter how fast it turns. */}
+      <group ref={ringA}>
+        <mesh>
+          <torusGeometry args={[1.7, 0.014, 8, 128]} />
+          <meshBasicMaterial color={accent} transparent opacity={0.55} />
+        </mesh>
+        <mesh position={[0, 1.7, 0]}>
+          <sphereGeometry args={[0.09, 16, 16]} />
+          <meshBasicMaterial color={accent} />
+        </mesh>
+        <mesh position={[0, -1.7, 0]}>
+          <sphereGeometry args={[0.09, 16, 16]} />
+          <meshBasicMaterial color={accent} />
+        </mesh>
+      </group>
+      <group ref={ringB}>
+        <mesh>
+          <torusGeometry args={[2.05, 0.012, 8, 128]} />
+          <meshBasicMaterial color={accentBright} transparent opacity={0.3} />
+        </mesh>
+        <mesh position={[0, 2.05, 0]}>
+          <sphereGeometry args={[0.09, 16, 16]} />
+          <meshBasicMaterial color={accentBright} />
+        </mesh>
+        <mesh position={[0, -2.05, 0]}>
+          <sphereGeometry args={[0.09, 16, 16]} />
+          <meshBasicMaterial color={accentBright} />
+        </mesh>
+      </group>
     </>
   )
 }
@@ -337,7 +360,7 @@ export function OrbScene(): React.JSX.Element {
   return (
     <Canvas
       frameloop="never"
-      camera={{ position: [0, 0, 6], fov: 42 }}
+      camera={{ position: [0, 2.2, 5.6], fov: 42 }}
       dpr={[1, 1.75]}
       gl={CANVAS_GL}
       style={{ background: 'transparent' }}
