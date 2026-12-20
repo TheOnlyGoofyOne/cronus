@@ -457,11 +457,18 @@ function OrbRig(): React.JSX.Element {
     }
     if (faceMat.current) {
       faceMat.current.uniforms.uTime.value = t
-      // slow breathing light pulse — the face fades in and out every few
-      // seconds so it surfaces and sinks in LIGHT, not just in position
-      // (Alan, Dec 20). ~4.5 s cycle. FULL range: sinks to absolute 0 at the
-      // bottom of the breath so she truly vanishes into the cloud (Alan's call).
-      const breathe = 0.5 + 0.5 * Math.sin(t * 1.4)
+      // slow breathing light pulse — the face surfaces and sinks in LIGHT.
+      // (Alan, Dec 20) Full range: every breath starts AND ends at absolute 0,
+      // then she sits DARK for a full second before the next breath. The sine
+      // is phase-shifted to begin at its trough (sin=-PI/2) so the pulse
+      // fades up from black instead of popping in at half brightness.
+      const PULSE_PERIOD = (Math.PI * 2) / 1.4 // same ~4.5 s rhythm he approved
+      const DARK_HOLD = 1.0 // one full second of true nothing
+      const local = t % (PULSE_PERIOD + DARK_HOLD)
+      const breathe =
+        local < DARK_HOLD
+          ? 0
+          : 0.5 + 0.5 * Math.sin((local - DARK_HOLD) * 1.4 - Math.PI / 2)
       faceMat.current.uniforms.uOpacity.value = breathe
     }
   })
