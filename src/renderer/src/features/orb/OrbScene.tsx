@@ -459,8 +459,9 @@ function OrbRig(): React.JSX.Element {
       faceMat.current.uniforms.uTime.value = t
       // slow breathing light pulse — the face fades in and out every few
       // seconds so it surfaces and sinks in LIGHT, not just in position
-      // (Alan, Dec 20). ~4.5 s cycle, gentle range so it never fully vanishes.
-      const breathe = 0.72 + 0.28 * Math.sin(t * 1.4)
+      // (Alan, Dec 20). ~4.5 s cycle. FULL range: sinks to absolute 0 at the
+      // bottom of the breath so she truly vanishes into the cloud (Alan's call).
+      const breathe = 0.5 + 0.5 * Math.sin(t * 1.4)
       faceMat.current.uniforms.uOpacity.value = breathe
     }
   })
