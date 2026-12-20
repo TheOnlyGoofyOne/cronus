@@ -184,7 +184,7 @@ const FACE_FRAGMENT = /* glsl */ `
     vec3 color = mix(uCoreColor, uRimColor, fresnel * 0.85 + 0.15);
     color *= (1.0 + fresnel * 1.45) * scanline * vaporPulse;
 
-    float alpha = (max(fresnel, 0.22) * 0.85 + bodySheen) * edgeFade * uOpacity;
+    float alpha = (max(fresnel, 0.45) * 0.85 + bodySheen) * edgeFade * uOpacity;
 
     gl_FragColor = vec4(color, clamp(alpha, 0.0, 1.0));
   }
