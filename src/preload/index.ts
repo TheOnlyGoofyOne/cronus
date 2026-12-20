@@ -29,6 +29,7 @@ import type {
   MemoryItem,
   Note,
   NoteMeta,
+  ScheduleMeta,
   NotificationPayload,
   PluginManifest,
   SecretInput,
@@ -140,6 +141,12 @@ export const cronusApi = {
     getFolder: (): Promise<string> => ipcRenderer.invoke(IPC.NOTES_FOLDER_GET),
     pickFolder: (): Promise<string> => ipcRenderer.invoke(IPC.NOTES_FOLDER_PICK),
     revealFolder: (): Promise<void> => ipcRenderer.invoke(IPC.NOTES_FOLDER_REVEAL)
+  },
+  schedules: {
+    list: (): Promise<ScheduleMeta[]> => ipcRenderer.invoke(IPC.SCHEDULES_LIST),
+    add: (label: string, prompt: string, when: string, daily?: boolean): Promise<number> =>
+      ipcRenderer.invoke(IPC.SCHEDULES_ADD, label, prompt, when, daily),
+    cancel: (id: number): Promise<boolean> => ipcRenderer.invoke(IPC.SCHEDULES_CANCEL, id)
   },
   plugins: {
     get: (): Promise<PluginManifest[]> => ipcRenderer.invoke(IPC.PLUGINS_GET)

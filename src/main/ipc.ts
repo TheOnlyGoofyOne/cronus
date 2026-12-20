@@ -22,6 +22,7 @@ import type { SttService } from './services/voice/SttService'
 import type { TtsService } from './services/voice/TtsService'
 import type { MemoryService } from './services/MemoryService'
 import type { SecretsService } from './services/SecretsService'
+import type { SchedulerService } from './services/SchedulerService'
 import type { PluginService } from './services/PluginService'
 import type { WorkspaceService } from './services/WorkspaceService'
 import type { PreviewServer } from './services/PreviewServer'
@@ -47,6 +48,7 @@ interface Services {
   tts: TtsService
   memory: MemoryService
   secrets: SecretsService
+  scheduler: SchedulerService
   plugins: PluginService
   workspace: WorkspaceService
   preview: PreviewServer
@@ -224,6 +226,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.NOTES_FOLDER_REVEAL, () => services.notesExport.reveal())
 
   ipcMain.handle(IPC.PLUGINS_GET, () => services.plugins.list())
+
+  // ── scheduler ──
+  ipcMain.handle(IPC.SCHEDULES_LIST, () => services.scheduler.list())
+  ipcMain.handle(
+    IPC.SCHEDULES_ADD,
+    (_e, label: string, prompt: string, when: string, daily?: boolean) =>
+      services.scheduler.add(label, prompt, daily === true ? 'daily' : 'oneshot', new Date(when))
+  )
+  ipcMain.handle(IPC.SCHEDULES_CANCEL, (_e, id: number) => services.scheduler.cancel(id))
 
   ipcMain.handle(IPC.APPS_LIST, (_e, refresh?: boolean) =>
     services.commands.launcher.catalog(refresh)

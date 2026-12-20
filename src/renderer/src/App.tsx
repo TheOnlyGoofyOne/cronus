@@ -14,6 +14,7 @@ import { CoreStage } from '@/features/avatar/CoreStage'
 import { useStageStore } from '@/features/avatar/stage/bridge'
 import { HudLayer } from '@/features/hud/HudLayer'
 import { StatusBar } from '@/features/hud/StatusBar'
+import { SchedulePopup } from '@/features/hud/SchedulePopup'
 import { ChatPanel } from '@/features/chat/ChatPanel'
 import { CommandPalette } from '@/features/palette/CommandPalette'
 import { SettingsPanel } from '@/features/settings/SettingsPanel'
@@ -159,6 +160,7 @@ export default function App(): React.JSX.Element {
           <AppCenterPanel />
           <PersonalityPanel />
           <CleanerPanel />
+          <SchedulePopup />
           <NotificationCenter />
           <Toasts />
         </motion.main>

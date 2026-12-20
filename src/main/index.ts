@@ -23,6 +23,7 @@ import { SttService } from './services/voice/SttService'
 import { TtsService } from './services/voice/TtsService'
 import { ToolRegistry } from './services/tools/ToolRegistry'
 import { MemoryService } from './services/MemoryService'
+import { SchedulerService } from './services/SchedulerService'
 import { SecretsService } from './services/SecretsService'
 import { EmbeddingService } from './services/EmbeddingService'
 import { BrowserService } from './services/BrowserService'
@@ -83,6 +84,7 @@ const notesExport = new NotesExportService(settings)
 const memory = new MemoryService(embeddings)
 memory.attachNotesExport(notesExport) // mirror notes + research reports to .md
 const secrets = new SecretsService() // encrypted API-key / password vault
+const scheduler = new SchedulerService() // timers + daily jobs (SQLite + 30s heartbeat)
 const browser = new BrowserService()
 const media = new MediaService(browser, settings)
 const workspace = new WorkspaceService(settings)
@@ -102,7 +104,8 @@ const tools = new ToolRegistry({
   workspace,
   git,
   secrets,
-  cleaner
+  cleaner,
+  scheduler
 })
 const ai = new AIService(settings, tools, memory, workspace)
 const stt = new SttService(settings)
@@ -416,6 +419,7 @@ if (!gotLock) {
       secrets,
       plugins,
       workspace,
+      scheduler,
       preview,
       git,
       notesExport,
@@ -436,6 +440,35 @@ if (!gotLock) {
     void memory.init()
     void secrets.init()
     void plugins.load()
+    // Scheduler fires route through the agent loop: the fired prompt becomes a
+    // chat request with the user's active provider/model. The toast tells the
+    // user her timer fired even if the HUD is hidden to tray.
+    scheduler.wire(
+      (schedule) => {
+        const win = mainWindow
+        if (!win || win.isDestroyed()) return
+        win.webContents.send(IPC.NOTIFY, {
+          title: '⏰ ' + schedule.label,
+          body: 'Schedule fired — running its prompt now.',
+          kind: 'info'
+        })
+        const s = settings.get()
+        void ai.chat(win, {
+          requestId: 'sched-' + schedule.id + '-' + Date.now(),
+          provider: s.provider,
+          model: s.providerModels[s.provider] ?? s.model,
+          messages: [
+            {
+              role: 'user',
+              content: `[Scheduled fire: "${schedule.label}"] ${schedule.prompt}`
+            }
+          ],
+          mode: 'chat'
+        })
+      },
+      () => mainWindow
+    )
+    void scheduler.init()
 
     // Piper voices are bundled in resources and resolved live from the
     // selected voice id (TtsService.resolvePiper) — nothing to auto-fill.

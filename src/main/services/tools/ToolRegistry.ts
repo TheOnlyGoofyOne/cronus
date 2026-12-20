@@ -11,6 +11,7 @@ import { codingTools } from './codingTools'
 import { gitTools } from './gitTools'
 import { secretsTools } from './secretsTools'
 import { cleanerTools } from './cleanerTools'
+import { scheduleTools } from './scheduleTools'
 import type { SystemStatsService } from '../SystemStatsService'
 import type { CommandService } from '../CommandService'
 import type { MemoryService } from '../MemoryService'
@@ -24,6 +25,7 @@ import type { WorkspaceService } from '../WorkspaceService'
 import type { GitService } from '../GitService'
 import type { SecretsService } from '../SecretsService'
 import type { CleanerService } from '../CleanerService'
+import type { SchedulerService } from '../SchedulerService'
 
 export interface RegistryDeps {
   stats: SystemStatsService
@@ -39,6 +41,7 @@ export interface RegistryDeps {
   git: GitService
   secrets: SecretsService
   cleaner: CleanerService
+  scheduler: SchedulerService
 }
 
 /** runtime context a tool may need (delegate spawns sub-agents with it) */
@@ -82,7 +85,7 @@ export interface ToolSpec {
 export const LOCAL_CHAT_TOOLS = [
   // apps · media · system control — the everyday "do this" actions
   'app_open', 'app_close', 'app_list', 'play_youtube', 'media_control', 'url_open', 'open_path',
-  'sound', 'brightness', 'wifi', 'bluetooth', 'power', 'system_stats', 'get_time',
+  'sound', 'brightness', 'wifi', 'bluetooth', 'power', 'system_stats', 'get_time', 'schedule_add', 'schedule_list', 'schedule_cancel',
   'system_cleanup', 'recycle_bin_empty', 'screenshot', 'clipboard_read', 'clipboard_write',
   'terminal_run',
   // system cleaner: scan/optimize, storage, and app removal (read-only ones + uninstall)
@@ -123,7 +126,8 @@ export class ToolRegistry {
       ...codingTools(deps.workspace),
       ...gitTools(deps.git),
       ...secretsTools(deps.secrets),
-      ...cleanerTools(deps.cleaner)
+      ...cleanerTools(deps.cleaner),
+      ...scheduleTools(deps.scheduler)
     ]) {
       this.specs.set(spec.def.name, spec)
     }

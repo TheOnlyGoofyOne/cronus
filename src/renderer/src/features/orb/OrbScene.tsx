@@ -118,8 +118,8 @@ function buildFaceGeometry(height: number, segX = 96, segY = 128): THREE.BufferG
 
   // center Z-origin so the nose tip sits around z = +0.32 * height
   geo.computeBoundingBox()
-  const zOffset = (geo.boundingBox.max.z + geo.boundingBox.min.z) * 0.5
-  geo.translate(0, 0, -zOffset)
+  const bb = geo.boundingBox
+  if (bb) geo.translate(0, 0, -(bb.max.z + bb.min.z) * 0.5)
 
   // smooth vertex normals — lighting/Fresnel flows like liquid vapor
   geo.computeVertexNormals()

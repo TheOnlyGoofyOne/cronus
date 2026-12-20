@@ -91,6 +91,10 @@ export const IPC = {
   NOTES_FOLDER_PICK: 'notes:folder-pick',
   NOTES_FOLDER_REVEAL: 'notes:folder-reveal',
   PLUGINS_GET: 'plugins:get',
+  // ── scheduler ──
+  SCHEDULES_LIST: 'schedules:list',
+  SCHEDULES_ADD: 'schedules:add',
+  SCHEDULES_CANCEL: 'schedules:cancel',
   APPS_LIST: 'apps:list',
   APPS_LAUNCH: 'apps:launch',
   // ── system cleaner ──

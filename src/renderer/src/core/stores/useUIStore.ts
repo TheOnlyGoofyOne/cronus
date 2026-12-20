@@ -13,6 +13,7 @@ type Panel =
   | 'studio'
   | 'personality'
   | 'cleaner'
+  | 'schedules'
 
 interface UIState {
   phase: Phase

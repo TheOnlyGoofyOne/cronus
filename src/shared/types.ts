@@ -71,6 +71,18 @@ export interface ChatRequest {
   mode?: AssistantMode
 }
 
+/** a scheduled timer / recurring job (mirrors main SchedulerService.Schedule) */
+export interface ScheduleMeta {
+  id: number
+  label: string
+  prompt: string
+  kind: 'oneshot' | 'daily'
+  nextFireAt: string
+  lastFiredAt: string | null
+  createdAt: string
+  enabled: boolean
+}
+
 export interface GpuInfo {
   model: string
   vendor: string
