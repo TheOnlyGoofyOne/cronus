@@ -19,7 +19,7 @@ import {
   PARTICLE_VERTEX
 } from './shaders'
 
-const PARTICLE_COUNT = 300
+const PARTICLE_COUNT = 2400
 
 /** true while the cursor is over the orb canvas (gates the hover reaction) */
 const pointerSignal = { inside: false }
@@ -31,9 +31,8 @@ function OrbRig(): React.JSX.Element {
   const lattice = useRef<THREE.LineSegments>(null)
   const particleMat = useRef<THREE.ShaderMaterial>(null)
   const coreMesh = useRef<THREE.Mesh>(null)
-
-  const ringA = useRef<THREE.Group>(null)
-  const ringB = useRef<THREE.Group>(null)
+  const ringA = useRef<THREE.Mesh>(null)
+  const ringB = useRef<THREE.Mesh>(null)
 
   // live params lerped toward the current assistant state each frame
   const current = useRef<OrbParams>({ ...ORB_STATES.idle })
@@ -100,7 +99,7 @@ function OrbRig(): React.JSX.Element {
       uTime: { value: 0 },
       uRadiusScale: { value: 1 },
       uSpin: { value: 0 },
-      uSize: { value: 2.5 },
+      uSize: { value: 9 },
       uColor: { value: new THREE.Color() }
     }),
     []
@@ -248,16 +247,14 @@ function OrbRig(): React.JSX.Element {
       coreMesh.current.scale.setScalar(1 + hv * 0.02)
     }
     if (ringA.current) {
-      // INNER ring — held VERTICAL, tumbling about a horizontal axis so the
-      // pins sweep visibly through space. A smooth torus spinning about its
-      // own axis looks static — the pins are what make the spin readable.
-      ringA.current.rotation.y = Math.PI / 2
-      ringA.current.rotation.x = ringPhase.current * 0.4
+      // spin from the integrated ring phase so a state change in ringSpeed
+      // eases in instead of jumping (same reason as the particle spin)
+      ringA.current.rotation.z = ringPhase.current * 0.4
+      ringA.current.rotation.x = Math.PI / 2.6 + Math.sin(t * 0.3) * 0.15
     }
     if (ringB.current) {
-      // OUTER ring — held HORIZONTAL, counter-tumbling against the inner one.
-      ringB.current.rotation.x = Math.PI / 2
       ringB.current.rotation.z = -ringPhase.current * 0.28
+      ringB.current.rotation.x = -Math.PI / 3.2 + Math.cos(t * 0.25) * 0.12
     }
   })
 
@@ -315,38 +312,15 @@ function OrbRig(): React.JSX.Element {
         />
       </points>
 
-      {/* gyroscope gimbal — two concentric rings, each carrying BIG pins at
-          its poles. The pins break the torus symmetry so the spin actually
-          reads — without them a smooth ring spinning about its own axis
-          looks frozen no matter how fast it turns. */}
-      <group ref={ringA}>
-        <mesh>
-          <torusGeometry args={[1.7, 0.014, 8, 128]} />
-          <meshBasicMaterial color={accent} transparent opacity={0.55} />
-        </mesh>
-        <mesh position={[0, 1.7, 0]}>
-          <sphereGeometry args={[0.09, 16, 16]} />
-          <meshBasicMaterial color={accent} />
-        </mesh>
-        <mesh position={[0, -1.7, 0]}>
-          <sphereGeometry args={[0.09, 16, 16]} />
-          <meshBasicMaterial color={accent} />
-        </mesh>
-      </group>
-      <group ref={ringB}>
-        <mesh>
-          <torusGeometry args={[2.05, 0.012, 8, 128]} />
-          <meshBasicMaterial color={accentBright} transparent opacity={0.3} />
-        </mesh>
-        <mesh position={[0, 2.05, 0]}>
-          <sphereGeometry args={[0.09, 16, 16]} />
-          <meshBasicMaterial color={accentBright} />
-        </mesh>
-        <mesh position={[0, -2.05, 0]}>
-          <sphereGeometry args={[0.09, 16, 16]} />
-          <meshBasicMaterial color={accentBright} />
-        </mesh>
-      </group>
+      {/* gyroscope rings */}
+      <mesh ref={ringA}>
+        <torusGeometry args={[1.75, 0.012, 8, 128]} />
+        <meshBasicMaterial color={accent} transparent opacity={0.55} />
+      </mesh>
+      <mesh ref={ringB}>
+        <torusGeometry args={[2.05, 0.008, 8, 128]} />
+        <meshBasicMaterial color={accentBright} transparent opacity={0.3} />
+      </mesh>
     </>
   )
 }
