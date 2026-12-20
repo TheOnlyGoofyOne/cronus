@@ -182,6 +182,15 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     void window.cronus.sessions.active().then((id) => set({ currentSessionId: id }))
     void get().loadSessions()
 
+    // A fired schedule becomes a REAL chat action in this conversation — the
+    // user prompt card appears, the reply streams here, voice speaks it. (The
+    // old main-process ai.chat() path synthesized its own requestId, so the
+    // store dropped every token: the "silent fire" bug.)
+    window.cronus.app.onScheduleFired(({ label, prompt }) => {
+      // send() manages activeRequestId / streaming / voice end-to-end
+      void get().send(`⏰ ["${label}"] ${prompt}`)
+    })
+
     window.cronus.tools.onEvent(({ requestId, callId, tool, status, summary, agent }) => {
       flushTokensNow() // land any buffered reply text before we reshape the list
       const messages = [...get().messages]

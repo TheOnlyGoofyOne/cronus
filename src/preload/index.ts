@@ -218,6 +218,9 @@ export const cronusApi = {
   },
   app: {
     onPaletteToggle: (cb: () => void): Unsubscribe => subscribe(IPC.PALETTE_TOGGLE, cb),
+    /** a schedule fired → run its prompt as an in-panel chat action */
+    onScheduleFired: (cb: (e: { requestId: string; label: string; prompt: string }) => void): Unsubscribe =>
+      subscribe(IPC.SCHEDULE_FIRED, cb),
     onNotify: (cb: (n: NotificationPayload) => void): Unsubscribe => subscribe(IPC.NOTIFY, cb),
     windowControl: (action: WindowControlAction): Promise<void> =>
       ipcRenderer.invoke(IPC.WINDOW_CONTROL, action),

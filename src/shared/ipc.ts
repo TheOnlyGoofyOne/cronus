@@ -16,6 +16,8 @@ export const IPC = {
   WINDOW_HIDDEN: 'app:window-hidden',
   /** workspace files changed on disk (watcher) → renderer refreshes the tree */
   FILES_CHANGED: 'files:changed',
+  /** a schedule fired while the app runs → renderer runs the chat action in-panel */
+  SCHEDULE_FIRED: 'schedules:fired',
   /** a streamed chunk from the integrated terminal */
   TERM_DATA: 'term:data',
 

@@ -440,9 +440,10 @@ if (!gotLock) {
     void memory.init()
     void secrets.init()
     void plugins.load()
-    // Scheduler fires route through the agent loop: the fired prompt becomes a
-    // chat request with the user's active provider/model. The toast tells the
-    // user her timer fired even if the HUD is hidden to tray.
+    // Scheduler fires now travel to the RENDERER, not straight into ai.chat():
+    // a main-process chat synthesizes a requestId the store never marked active,
+    // so every token was dropped (the silent-fire bug). Pushed events ride the
+    // normal chat path — chat card, streaming tokens, voice — for free.
     scheduler.wire(
       (schedule) => {
         const win = mainWindow
@@ -452,18 +453,10 @@ if (!gotLock) {
           body: 'Schedule fired — running its prompt now.',
           kind: 'info'
         })
-        const s = settings.get()
-        void ai.chat(win, {
+        win.webContents.send(IPC.SCHEDULE_FIRED, {
           requestId: 'sched-' + schedule.id + '-' + Date.now(),
-          provider: s.provider,
-          model: s.providerModels[s.provider] ?? s.model,
-          messages: [
-            {
-              role: 'user',
-              content: `[Scheduled fire: "${schedule.label}"] ${schedule.prompt}`
-            }
-          ],
-          mode: 'chat'
+          label: schedule.label,
+          prompt: schedule.prompt
         })
       },
       () => mainWindow
