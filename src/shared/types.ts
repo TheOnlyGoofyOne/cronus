@@ -6,7 +6,7 @@ export type { PersonalitySettings } from './personality'
 
 export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'ollama'
 
-export type ThemeId = 'cyber-blue' | 'crimson' | 'nebula-purple' | 'emerald' | 'arctic-white'
+export type ThemeId = 'cyber-blue' | 'cosmic-blue' | 'crimson' | 'nebula-purple' | 'emerald' | 'arctic-white'
 
 export type AssistantState = 'idle' | 'listening' | 'thinking' | 'speaking'
 

@@ -25,6 +25,19 @@ export const THEMES: Record<ThemeId, { label: string; tokens: ThemeTokens }> = {
       textDim: 'rgba(230, 246, 255, 0.55)'
     }
   },
+  'cosmic-blue': {
+    label: 'Cosmic Blue',
+    tokens: {
+      bg: '#01030d',
+      bgElevated: '#050d26',
+      accent: '#3b82f6',
+      accentBright: '#93c5fd',
+      accentDim: 'rgba(59, 130, 246, 0.28)',
+      glow: 'rgba(59, 130, 246, 0.45)',
+      text: '#eaf1ff',
+      textDim: 'rgba(234, 241, 255, 0.55)'
+    }
+  },
   crimson: {
     label: 'Crimson Protocol',
     tokens: {
