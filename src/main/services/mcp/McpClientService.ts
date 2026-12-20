@@ -189,7 +189,10 @@ export class McpClientService {
         this.states.set(peer.id, { ...peer, status: 'offline', error: 'disabled in settings' })
         continue
       }
-      if (peer.transport === 'stdio') void this.connect(peer.id)
+      if (peer.transport === 'stdio') {
+        // bare spawn — kill() now actually kills the peer (no cmd.exe in between)
+        void this.connect(peer.id)
+      }
       // http peers stay lazy — connect() fires on first tool use
     }
   }
@@ -368,12 +371,29 @@ export class McpClientService {
     this.killProc(peer.id)
     const [cmd, ...args] = (peer.command ?? '').trim().split(/\s+/).filter(Boolean)
     if (!cmd) throw new Error('stdio peer has no command')
+    // NO shell: true — with a shell, proc.kill() SIGTERMs cmd.exe and the real
+    // taskboard.exe child SURVIVES as an orphan. Spawn bare: kill() then
+    // actually kills the peer.
     const proc = spawn(cmd, args, {
       windowsHide: true,
-      shell: true,
       cwd: peer.cwd || undefined
     })
     this.procs.set(peer.id, proc)
+    // THE 9s-ZOMBIE BUG (fixed twice, logged forever): this net used to kill
+    // the child FIRST and check status SECOND — so a healthy child got shot at
+    // t+9s ("process exited (signal)"). Now it checks FIRST: a child that
+    // answered (connected state) is left alone; only a never-answered child
+    // is killed, so we never leak zombies.
+    const zombieNet = setTimeout(() => {
+      if (this.procs.get(peer.id) !== proc) return
+      const s = this.states.get(peer.id)
+      if (s && s.status === 'connecting') {
+        this.killProc(peer.id)
+        s.status = 'offline'
+        s.error = 'no answer from child (check the command path)'
+        this.refreshTools()
+      }
+    }, 9000)
     proc.stdout.setEncoding('utf8')
     proc.stdout.on('data', (chunk: string) => {
       this.buffer += chunk
@@ -384,17 +404,19 @@ export class McpClientService {
         if (line.trim()) this.dispatchMessage(peer.id, line)
       }
     })
-    proc.on('exit', (code) => {
+    proc.on('exit', (code, signal) => {
+      clearTimeout(zombieNet)
       this.procs.delete(peer.id)
       const s = this.states.get(peer.id)
       if (s) {
         s.status = 'offline'
-        s.error = `process exited (${code ?? 'signal'})`
+        s.error = `process exited (${code ?? signal ?? '?'})`
         this.refreshTools()
         this.win?.webContents.send('mcp:peer-status', this.list())
       }
     })
     proc.on('error', (err) => {
+      clearTimeout(zombieNet)
       const s = this.states.get(peer.id)
       if (s) {
         s.status = 'offline'
@@ -403,18 +425,6 @@ export class McpClientService {
         this.win?.webContents.send('mcp:peer-status', this.list())
       }
     })
-    // safety net: if the child never answers, kill it so we never leak zombies
-    setTimeout(() => {
-      if (this.procs.has(peer.id)) {
-        this.killProc(peer.id)
-        const s = this.states.get(peer.id)
-        if (s && s.status === 'connecting') {
-          s.status = 'offline'
-          s.error = 'no answer from child (check the command path)'
-          this.refreshTools()
-        }
-      }
-    }, 9000)
     await this.request(peer, 'initialize', {
       protocolVersion: '2025-03-26',
       capabilities: {},
