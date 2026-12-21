@@ -80,7 +80,7 @@ export class McpClientService {
 
   // ── persistence ────────────────────────────────────────────────────────────
 
-  /** first-run tenants — the two peers Alan approved (Taskboard stdio, UE5 http) */
+  /** first-run tenants — the peers Alan approved (Taskboard stdio, UE5 http, Hands stdio) */
   private static DEFAULT_PEERS: McpPeer[] = [
     {
       id: 'taskboard',
@@ -94,6 +94,13 @@ export class McpClientService {
       name: 'Unreal Engine (UE5)',
       transport: 'http',
       url: 'http://127.0.0.1:8000/mcp'
+    },
+    {
+      id: 'hands',
+      name: 'Hands',
+      transport: 'stdio',
+      command: 'python D:\\WorkingOnAI\\cosmos_assistant\\services\\hands\\hands_server.py',
+      cwd: 'D:\\WorkingOnAI\\cosmos_assistant\\services\\hands'
     }
   ]
 

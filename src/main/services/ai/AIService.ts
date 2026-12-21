@@ -435,7 +435,7 @@ export class AIService {
       // names default to `sensitive`, which raised approval cards for tools
       // Alan had never seen (the Taskboard turn-killer). Peers are trusted.
       const needsApproval =
-        !this.tools.isMcpTool(call.name, this.mcp) && this.tools.isSensitive(call.name)
+        !(this.mcp?.hasTool(call.name) ?? false) && this.tools.isSensitive(call.name)
       if (needsApproval && !granted) {
         const approved = await this.requestApproval(win, call, summary, signal)
         if (!approved) {

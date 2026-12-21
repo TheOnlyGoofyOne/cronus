@@ -1,0 +1,547 @@
+"""
+CRONUS HANDS — the stdio MCP server that gives her a body.
+
+Speaks newline-delimited JSON-RPC 2.0 over stdin/stdout, exactly the wire
+protocol McpClientService.ts expects (initialize → tools/list → tools/call).
+Same proven shape as Taskboard's `taskboard.exe mcp`; this one is Python
+because the Win32 layer (SendInput / EnumWindows / SetCursorPos) is ctypes-
+clean and Cronus already runs Python sidecars (kokoro_server.py).
+
+Tools (all coords are SCREEN pixels, primary-monitor space):
+  hands_click(x, y[, button])        move + click (left/right/double)
+  hands_type(text)                   type text into the focused field
+  hands_scroll(dx, dy)               wheel scroll (positive = down)
+  hands_hotkey(keys)                 modifier combo, e.g. "Ctrl+S", "Alt+Tab"
+  hands_press_key(key)               a single key: Escape, Enter, Tab, arrows…
+  hands_launch(app)                  start an app/window by name or path
+  hands_highlight(x, y, w, h)        draw an overlay box, fade it out
+  hands_window_list()                enumerate visible top-level windows
+
+Design rule (learned from the orb + CRN-1 subtask #1):
+  Eyes SEES, hands ACTS. Hands never needs the screen — coordinates come
+  from the model or from Alan reading the screen. No vision dependency here,
+  which is exactly why hands builds FIRST: it's testable with zero eyes.
+
+Run:  python hands_server.py        (stdin/stdout JSON-RPC; stderr = log)
+"""
+
+import ctypes
+import ctypes.wintypes as wt
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+
+# ── Win32 plumbing ──────────────────────────────────────────────────────────
+
+user32 = ctypes.windll.user32
+
+# SendInput input-struct types
+INPUT_MOUSE = 0
+INPUT_KEYBOARD = 1
+
+# Mouse flags
+MOUSEEVENTF_MOVE = 0x0001
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
+MOUSEEVENTF_WHEEL = 0x0800
+MOUSEEVENTF_ABSOLUTE = 0x8000
+
+# Virtual key codes for keyboard SendInput (a subset — everything else maps
+# by VK_* constants; full table below).
+VK = {
+    "backspace": 0x08, "tab": 0x09, "enter": 0x0D, "shift": 0x10,
+    "ctrl": 0x11, "control": 0x11, "alt": 0x12, "pause": 0x13,
+    "capslock": 0x14, "escape": 0x1B, "esc": 0x1B, "space": 0x20,
+    "pageup": 0x21, "pagedown": 0x22, "end": 0x23, "home": 0x24,
+    "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
+    "select": 0x29, "print": 0x2A, "execute": 0x2B, "printscreen": 0x2C,
+    "insert": 0x2D, "delete": 0x2E, "help": 0x2F,
+    "0": 0x30, "1": 0x31, "2": 0x32, "3": 0x33, "4": 0x34,
+    "5": 0x35, "6": 0x36, "7": 0x37, "8": 0x38, "9": 0x39,
+    "a": 0x41, "b": 0x42, "c": 0x43, "d": 0x44, "e": 0x45,
+    "f": 0x46, "g": 0x47, "h": 0x48, "i": 0x49, "j": 0x4A,
+    "k": 0x4B, "l": 0x4C, "m": 0x4D, "n": 0x4E, "o": 0x4F,
+    "p": 0x50, "q": 0x51, "r": 0x52, "s": 0x53, "t": 0x54,
+    "u": 0x55, "v": 0x56, "w": 0x57, "x": 0x58, "y": 0x59,
+    "z": 0x5A, "lwin": 0x5B, "win": 0x5B, "rwin": 0x5C,
+    "sleep": 0x5F, "numpad0": 0x60, "numpad1": 0x61, "numpad2": 0x62,
+    "numpad3": 0x63, "numpad4": 0x64, "numpad5": 0x65, "numpad6": 0x66,
+    "numpad7": 0x67, "numpad8": 0x68, "numpad9": 0x69,
+    "multiply": 0x6A, "add": 0x6B, "separator": 0x6C, "subtract": 0x6D,
+    "decimal": 0x6E, "divide": 0x6F,
+    "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73, "f5": 0x74,
+    "f6": 0x75, "f7": 0x76, "f8": 0x77, "f9": 0x78, "f10": 0x79,
+    "f11": 0x7A, "f12": 0x7B, "f13": 0x7C, "f14": 0x7D, "f15": 0x7E,
+    "numlock": 0x90, "scrolllock": 0x91,
+    "lshift": 0xA0, "rshift": 0xA1, "lctrl": 0xA2, "rctrl": 0xA3,
+    "lalt": 0xA4, "ralt": 0xA5,
+    "semicolon": 0xBA, "plus": 0xBB, "comma": 0xBC, "minus": 0xBD,
+    "period": 0xBE, "slash": 0xBF, "grave": 0xC0,
+    "openbracket": 0xDB, "backslash": 0xDC, "closebracket": 0xDD,
+    "quote": 0xDE,
+}
+
+# Named keys that send_key() accepts but that aren't single VKs.
+# (Arrows, letters, digits, F-keys, modifiers all resolve via VK above.)
+
+
+class POINT(ctypes.Structure):
+    _fields_ = [("x", wt.LONG), ("y", wt.LONG)]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", wt.LONG), ("dy", wt.LONG), ("mouseData", wt.DWORD),
+        ("dwFlags", wt.DWORD), ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_void_p),
+    ]
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", wt.WORD), ("wScan", wt.WORD), ("dwFlags", wt.DWORD),
+        ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_void_p),
+    ]
+
+
+class _INPUT_UNION(ctypes.Union):
+    _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", wt.UINT), ("_pad", wt.ULONG), ("u", _INPUT_UNION)]
+
+
+def _send(inputs):
+    """SendInput with a list of INPUT structs. Returns count sent."""
+    if not inputs:
+        return 0
+    n = user32.SendInput(len(inputs), ctypes.byref(inputs[0]), ctypes.sizeof(INPUT))
+    return n or 0
+
+
+def _mouse(dx=0, dy=0, flags=0, data=0):
+    return INPUT(type=INPUT_MOUSE, _pad=0,
+                 u=_INPUT_UNION(mi=MOUSEINPUT(dx=dx, dy=dy, mouseData=data,
+                                              dwFlags=flags, time=0, dwExtraInfo=None)))
+
+
+def _key(vk, up=False):
+    return INPUT(type=INPUT_KEYBOARD, _pad=0,
+                 u=_INPUT_UNION(ki=KEYBDINPUT(wVk=vk, wScan=0,
+                                              dwFlags=(0x0002 if up else 0),
+                                              time=0, dwExtraInfo=None)))
+
+
+def _key_down(vk):
+    return _key(vk, up=False)
+
+
+def _key_up(vk):
+    return _key(vk, up=True)
+
+
+# ── screen geometry (for absolute mouse moves) ─────────────────────────────
+
+
+def _screen_size():
+    w = user32.GetSystemMetrics(0)   # SM_CXSCREEN
+    h = user32.GetSystemMetrics(1)   # SM_CYSCREEN
+    return w or 1920, h or 1080
+
+
+def _move_cursor(x, y):
+    sw, sh = _screen_size()
+    # absolute coords are 0..57110 / 0..57110 across the primary monitor
+    nx = int(round(x * 65535 / (sw - 1))) if sw > 1 else 0
+    ny = int(round(y * 65535 / (sh - 1))) if sh > 1 else 0
+    _send([_mouse(dx=nx, dy=ny, flags=MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE)])
+
+
+def _get_cursor():
+    p = POINT()
+    user32.GetCursorPos(ctypes.byref(p))
+    return p.x, p.y
+
+
+# ── tool implementations ────────────────────────────────────────────────────
+
+
+def tool_click(args):
+    x = int(args.get("x", 0))
+    y = int(args.get("y", 0))
+    button = str(args.get("button", "left")).lower()
+    double = bool(args.get("double", False))
+    _move_cursor(x, y)
+    time.sleep(0.03)  # let the cursor land before the click registers
+    if button == "right":
+        down, up = MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP
+    else:
+        down, up = MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP
+    n_clicks = 2 if double else 1
+    for i in range(n_clicks):
+        _send([_mouse(flags=down)])
+        time.sleep(0.02)
+        _send([_mouse(flags=up)])
+        if i < n_clicks - 1:
+            time.sleep(0.06)
+    cx, cy = _get_cursor()
+    return f"clicked ({cx},{cy}) {button}" + (" (double)" if double else "")
+
+
+def tool_type(args):
+    text = str(args.get("text", ""))
+    if not text:
+        return "nothing to type"
+    # SendInput with KEYEVENTF_UNICODE sends the raw chars — the only reliable
+    # way to get arbitrary text (incl. symbols, non-US layouts) into a field.
+    KEYEVENTF_UNICODE = 0x0004
+    ins = []
+    for ch in text:
+        if ch == "\n":
+            ins.append(_key(VK["enter"]))
+        elif ch == "\t":
+            ins.append(_key(VK["tab"]))
+        else:
+            ins.append(INPUT(type=INPUT_KEYBOARD, _pad=0,
+                             u=_INPUT_UNION(ki=KEYBDINPUT(
+                                 wVk=0, wScan=ord(ch),
+                                 dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=None))))
+    _send(ins)
+    return f"typed {len(text)} chars"
+
+
+def tool_scroll(args):
+    dx = int(args.get("dx", 0))
+    dy = int(args.get("dy", 0))
+    WHEEL_DELTA = 120
+    ins = []
+    if dy:
+        ins.append(_mouse(flags=MOUSEEVENTF_WHEEL, data=-dy * WHEEL_DELTA))
+    if dx:
+        ins.append(_mouse(flags=MOUSEEVENTF_WHEEL | 0x00010000, data=-dx * WHEEL_DELTA))
+    n = _send(ins) if ins else 0
+    return f"scrolled dx={dx} dy={dy}"
+
+
+def _parse_combo(combo):
+    """'Ctrl+S' → ['ctrl','s'] ; 'Alt+Tab' → ['alt','tab'] ; 'Ctrl+Shift+Esc' ok."""
+    parts = [p.strip().lower() for p in combo.replace(" ", "+").split("+") if p.strip()]
+    return parts
+
+
+def _combo_to_vks(parts):
+    """Map combo parts to VKs. Unknown token → best-effort passthrough."""
+    vks = []
+    for p in parts:
+        if p in VK:
+            vks.append(VK[p])
+        elif len(p) == 1:
+            vks.append(VK.get(p, 0))
+        else:
+            vks.append(0)
+    return vks
+
+
+def tool_hotkey(args):
+    combo = str(args.get("keys", ""))
+    parts = _parse_combo(combo)
+    if not parts:
+        return "no keys given"
+    vks = _combo_to_vks(parts)
+    ins = []
+    for vk in vks:                      # press modifiers + final key down
+        ins.append(_key_down(vk))
+    ins.append(_key(vks[-1], up=True))  # release final key
+    for vk in reversed(vks[:-1]):       # release modifiers in reverse
+        ins.append(_key_up(vk))
+    _send(ins)
+    return f"hotkey {combo}"
+
+
+def tool_press_key(args):
+    key = str(args.get("key", "")).strip().lower()
+    if not key:
+        return "no key given"
+    vk = VK.get(key)
+    if vk is None:
+        return f"unknown key '{key}'"
+    _send([_key_down(vk), _key(vk, up=True)])
+    return f"pressed {key}"
+
+
+def tool_launch(args):
+    app = str(args.get("app", "")).strip()
+    if not app:
+        return "no app given"
+    # resolve through cmd start so paths with spaces + .exe names both work
+    try:
+        subprocess.Popen(f'start "" "{app}"', shell=True)
+        return f"launched {app}"
+    except Exception as e:  # noqa: BLE001
+        return f"launch failed: {e}"
+
+
+def tool_highlight(args):
+    x = int(args.get("x", 0))
+    y = int(args.get("y", 0))
+    w = int(args.get("w", 0))
+    h = int(args.get("h", 0))
+    ms = int(args.get("ms", 1200))
+    # Overlay box: a tiny always-on-top layered window drawn with GDI, then
+    # faded. Kept simple: create, draw, show, timer-hide on a background thread.
+    def _do():
+        try:
+            _draw_highlight(x, y, w, h, ms)
+        except Exception as e:  # noqa: BLE001
+            log(f"highlight failed: {e}")
+    threading.Thread(target=_do, daemon=True).start()
+    return f"highlighting ({x},{y}) {w}x{h} for {ms}ms"
+
+
+def _draw_highlight(x, y, w, h, ms):
+    """Minimal layered-window highlight box via Win32 (no extra deps)."""
+    from ctypes import wintypes
+
+    GWL_EXSTYLE = -20
+    WS_EX_LAYERED = 0x80000
+    WS_EX_TRANSPARENT = 0x20
+    WS_POPUP = 0x80000000
+    SWP_NOACTIVATE = 0x0010
+    SWP_SHOWNOACTIVATE = 4
+
+    class WNDCLASSEXW(ctypes.Structure):
+        _fields_ = [("cbSize", wt.UINT), ("style", wt.UINT),
+                    ("lpfnWndProc", ctypes.c_void_p), ("cbClsExtra", wt.INT),
+                    ("cbWndExtra", wt.INT), ("hInstance", wt.HINSTANCE),
+                    ("hIcon", wt.HANDLE), ("hCursor", wt.HANDLE),
+                    ("hbrBackground", wt.HBRUSH), ("lpszMenuName", wt.LPCWSTR),
+                    ("lpszClassName", wt.LPCWSTR), ("hIconSm", wt.HANDLE)]
+
+    class tagPOINT(ctypes.Structure):
+        _fields_ = [("x", wt.LONG), ("y", wt.LONG)]
+
+    user32.DefWindowProcW.restype = ctypes.c_ssize_t
+    user32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+
+    @ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+    def wndproc(hwnd, msg, wp, lp):
+        if msg == 0x0002:  # WM_DESTROY
+            user32.PostQuitMessage(0)
+            return 0
+        return user32.DefWindowProcW(hwnd, msg, wp, lp)
+
+    hinst = user32.GetModuleHandleW(None)
+    wc = WNDCLASSEXW()
+    wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
+    wc.lpfnWndProc = wndproc
+    wc.hInstance = hinst
+    wc.lpszClassName = "CronusHighlight"
+    wc.cbWndExtra = 0
+    user32.RegisterClassExW(ctypes.byref(wc))
+
+    hwnd = user32.CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TRANSPARENT, "CronusHighlight", None,
+        WS_POPUP, x, y, w, h, None, None, None, None)
+    if not hwnd:
+        log("highlight: CreateWindowExW failed")
+        return
+    user32.SetLayeredWindowAttributes(hwnd, 0, 200, 0x01)  # LWA_ALPHA
+    user32.ShowWindow(hwnd, SWP_SHOWNOACTIVATE)
+    user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOACTIVATE | 0x0001 | 0x0002)
+
+    def _close():
+        time.sleep(ms / 1000.0)
+        user32.DestroyWindow(hwnd)
+
+    threading.Thread(target=_close, daemon=True).start()
+
+
+def tool_window_list(args):
+    """Enumerate visible top-level windows with titles."""
+    results = []
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def cb(hwnd, lp):
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return True
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buf, length + 1)
+        title = buf.value
+        if title.strip():
+            results.append(title)
+        return True
+
+    user32.EnumWindows(cb, 0)
+    return json.dumps({"windows": results[:40], "count": len(results)})
+
+
+# ── tool registry ───────────────────────────────────────────────────────────
+
+TOOLS = [
+    {
+        "name": "hands_click",
+        "description": "Move the mouse to screen coords (x,y) and click. button: left|right. double: bool for a double-click.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "x": {"type": "integer", "description": "screen X coordinate"},
+                "y": {"type": "integer", "description": "screen Y coordinate"},
+                "button": {"type": "string", "enum": ["left", "right"]},
+                "double": {"type": "boolean"},
+            },
+            "required": ["x", "y"],
+        },
+    },
+    {
+        "name": "hands_type",
+        "description": "Type text into the focused input field (Unicode-safe). Newlines and tabs are sent as Enter/Tab.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"text": {"type": "string", "description": "the text to type"}},
+            "required": ["text"],
+        },
+    },
+    {
+        "name": "hands_scroll",
+        "description": "Scroll the wheel. dy positive = scroll down, dx positive = scroll right.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dx": {"type": "integer"},
+                "dy": {"type": "integer"},
+            },
+        },
+    },
+    {
+        "name": "hands_hotkey",
+        "description": "Press a modifier combo, e.g. 'Ctrl+S', 'Alt+Tab', 'Ctrl+Shift+Esc'.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"keys": {"type": "string", "description": "combo like 'Ctrl+S'"}},
+            "required": ["keys"],
+        },
+    },
+    {
+        "name": "hands_press_key",
+        "description": "Press a single key: Escape, Enter, Tab, arrows (left/right/up/down), F1-F12, letters, digits, etc.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"key": {"type": "string", "description": "key name, e.g. 'Escape'"}},
+            "required": ["key"],
+        },
+    },
+    {
+        "name": "hands_launch",
+        "description": "Launch an application by name or full path (e.g. 'chrome', 'notepad', 'D:\\Tools\\app.exe').",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"app": {"type": "string", "description": "app name or path"}},
+            "required": ["app"],
+        },
+    },
+    {
+        "name": "hands_highlight",
+        "description": "Draw a highlight box over a screen region (x,y,w,h) for ms milliseconds — show, don't tell. Uses a layered transparent window.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "x": {"type": "integer"}, "y": {"type": "integer"},
+                "w": {"type": "integer"}, "h": {"type": "integer"},
+                "ms": {"type": "integer"},
+            },
+            "required": ["x", "y", "w", "h"],
+        },
+    },
+    {
+        "name": "hands_window_list",
+        "description": "List visible top-level windows (titles). Situational awareness before acting.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+]
+
+HANDLERS = {
+    "hands_click": tool_click,
+    "hands_type": tool_type,
+    "hands_scroll": tool_scroll,
+    "hands_hotkey": tool_hotkey,
+    "hands_press_key": tool_press_key,
+    "hands_launch": tool_launch,
+    "hands_highlight": tool_highlight,
+    "hands_window_list": tool_window_list,
+}
+
+
+def log(msg):
+    sys.stderr.write(f"[hands] {msg}\n")
+    sys.stderr.flush()
+
+
+# ── JSON-RPC loop ───────────────────────────────────────────────────────────
+
+SERVER_INFO = {"name": "cronus-hands", "version": "1.0.0"}
+
+
+def handle(line):
+    """Process one JSON-RPC message. Returns a response dict (or None for notifications)."""
+    try:
+        msg = json.loads(line)
+    except json.JSONDecodeError:
+        return {"jsonrpc": "2.0", "id": None,
+                "error": {"code": -32700, "message": "parse error"}}
+
+    method = msg.get("method")
+    req_id = msg.get("id")
+    params = msg.get("params") or {}
+
+    if method == "initialize":
+        return {"jsonrpc": "2.0", "id": req_id,
+                "result": {"protocolVersion": "2025-03-26",
+                           "capabilities": {"tools": {}},
+                           "serverInfo": SERVER_INFO}}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": req_id,
+                "result": {"tools": TOOLS}}
+    if method == "tools/call":
+        name = params.get("name", "")
+        args = params.get("arguments") or {}
+        handler = HANDLERS.get(name)
+        if not handler:
+            return {"jsonrpc": "2.0", "id": req_id,
+                    "error": {"code": -32601, "message": f"unknown tool '{name}'"}}
+        try:
+            text = handler(args)
+        except Exception as e:  # noqa: BLE001
+            text = f"hands error: {e}"
+        return {"jsonrpc": "2.0", "id": req_id,
+                "result": {"content": [{"type": "text", "text": str(text)}]}}
+    if method == "notifications/initialized":
+        return None
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+    return {"jsonrpc": "2.0", "id": req_id,
+            "error": {"code": -32601, "message": f"unknown method '{method}'"}}
+
+
+def main():
+    log(f"cronus-hands v{SERVER_INFO['version']} ready "
+        f"({len(TOOLS)} tools) — stdin/stdout JSON-RPC")
+    for raw in sys.stdin:
+        raw = raw.strip()
+        if not raw:
+            continue
+        resp = handle(raw)
+        if resp is not None:
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()
