@@ -163,6 +163,18 @@ export class ToolRegistry {
     return this.specs.get(name)?.def.sensitive ?? true
   }
 
+  /**
+   * Is this tool owned by a connected MCP peer? MCP tools aren't in the
+   * native registry, and the default `?? true` above would make every peer
+   * call "sensitive" — throwing an approval card at a tool the user never
+   * saw coming (the Taskboard "tool not found" mystery: the card was raised,
+   * never answered, and the turn died). Peer tools are trusted like native
+   * ones; their own server-side logic handles confirmations.
+   */
+  isMcpTool(name: string, mcp: { hasTool(n: string): boolean }): boolean {
+    return mcp.hasTool(name)
+  }
+
   summarize(call: ToolCall): string {
     const spec = this.specs.get(call.name)
     return spec ? spec.summary(call.args) : JSON.stringify(call.args).slice(0, 120)

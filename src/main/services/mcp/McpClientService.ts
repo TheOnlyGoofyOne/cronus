@@ -455,12 +455,28 @@ export class McpClientService {
 
   /** does any enabled+connected peer own this tool? (AIService exec routing) */
   hasTool(name: string): boolean {
+    return this.findOwner(name) !== null
+  }
+
+  /**
+   * Resolve a call name to its owning peer + bare tool name. Models use BOTH
+   * conventions: the bare name (`list_projects`, what we advertise) AND the
+   * fully-qualified MCP convention (`mcp__taskboard__list_projects`, which
+   * Qwen4 invented on its own — the "No tool named mcp__taskboard__…" bug).
+   * Accept both; strip the prefix on match.
+   */
+  findOwner(
+    name: string
+  ): { peerId: string; bareName: string } | null {
     for (const [peerId, tools] of this.tools) {
       const peer = this.peers.get(peerId)
       if (peer?.enabled === false) continue
-      if (tools.tools.some((t) => t.name === name)) return true
+      const bare = name.replace(/^mcp__(?:[a-z0-9-]+__)?/i, '')
+      if (tools.tools.some((t) => t.name === name) || tools.tools.some((t) => t.name === bare)) {
+        return { peerId, bareName: bare }
+      }
     }
-    return false
+    return null
   }
 
   /** every tool from every ENABLED+connected peer, as ToolDefs for the model */
@@ -483,14 +499,19 @@ export class McpClientService {
 
   /** run a tool call against its owning peer (stdio or http) */
   async callTool(name: string, args: Record<string, unknown>): Promise<string> {
-    // find the peer that owns this tool
-    for (const [peerId, tools] of this.tools) {
-      if (!tools.tools.some((t) => t.name === name)) {
-        const peer = this.peers.get(peerId)
-        if (!peer) continue
+    // resolve via findOwner — accepts bare AND mcp__peer__tool qualified names
+    const owner = this.findOwner(name)
+    if (owner) {
+      const peer = this.peers.get(owner.peerId)
+      if (peer) {
         // lazy-connect http peers on first use
-        if (peer.transport === 'http' && !this.sessions.has(peerId)) await this.connect(peerId)
-        const result = await this.request(peer, 'tools/call', { name, arguments: args })
+        if (peer.transport === 'http' && !this.sessions.has(owner.peerId)) {
+          await this.connect(owner.peerId)
+        }
+        const result = await this.request(peer, 'tools/call', {
+          name: owner.bareName,
+          arguments: args
+        })
         return this.formatToolResult((result.result as Record<string, unknown>) ?? result)
       }
     }

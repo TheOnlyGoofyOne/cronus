@@ -431,7 +431,12 @@ export class AIService {
       const granted =
         this.settings.get().alwaysAllowTools.includes(call.name) ||
         (ctx.autoApproveCoding === true && AUTO_APPROVE_CODING.has(call.name))
-      if (this.tools.isSensitive(call.name) && !granted) {
+      // MCP peer tools skip the native-registry sensitivity check — unknown
+      // names default to `sensitive`, which raised approval cards for tools
+      // Alan had never seen (the Taskboard turn-killer). Peers are trusted.
+      const needsApproval =
+        !this.tools.isMcpTool(call.name, this.mcp) && this.tools.isSensitive(call.name)
+      if (needsApproval && !granted) {
         const approved = await this.requestApproval(win, call, summary, signal)
         if (!approved) {
           this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'denied', summary, agent })
