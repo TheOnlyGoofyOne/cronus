@@ -119,6 +119,10 @@ export function SettingsPanel(): React.JSX.Element {
     url: string
     cwd: string
   } | null>(null)
+  /** id of the peer being edited (Edit button) — null = adding new / closed */
+  const [mcpFormEditing, setMcpFormEditing] = useState<string | null>(null)
+  /** the form needs full width whether adding or editing */
+  const mcpFormOpen = mcpForm !== null
   const [mcpAddError, setMcpAddError] = useState('')
   const [ghIdentity, setGhIdentity] = useState<GithubIdentity | null>(null)
   const [ghToken, setGhToken] = useState('')
@@ -918,6 +922,23 @@ export function SettingsPanel(): React.JSX.Element {
               {p.enabled === false ? 'Enable' : 'Disable'}
             </button>
             <button
+              onClick={() => {
+                setMcpFormEditing(p.id)
+                setMcpForm({
+                  id: p.id,
+                  name: p.name,
+                  transport: p.transport,
+                  command: p.command ?? '',
+                  url: p.url ?? '',
+                  cwd: p.cwd ?? ''
+                })
+              }}
+              title="Edit this peer's settings — id, command, cwd, URL"
+              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+            >
+              Edit
+            </button>
+            <button
               onClick={() => void window.cronus.mcp.remove(p.id).then(() => setMcpPeers((prev) => prev.filter((x) => x.id !== p.id)))}
               title="Remove this peer"
               className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
@@ -943,9 +964,10 @@ export function SettingsPanel(): React.JSX.Element {
           if (!mcpForm) {
             return (
               <button
-                onClick={() =>
+                onClick={() => {
+                  setMcpFormEditing(null)
                   setMcpForm({ id: '', name: '', transport: 'stdio', command: '', url: '', cwd: '' })
-                }
+                }}
                 className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
               >
                 + Add MCP Peer
@@ -955,6 +977,12 @@ export function SettingsPanel(): React.JSX.Element {
           const submit = (): void => {
             const id = mcpForm.id.trim() || mcpForm.name.trim().toLowerCase().replace(/\s+/g, '-')
             if (!id) return setMcpAddError('Give the peer an id or a name.')
+          if (mcpFormEditing && id !== mcpFormEditing) {
+            // Id changed on an existing peer — remove the old entry, then add fresh.
+            void window.cronus.mcp
+              .remove(mcpFormEditing)
+              .then(() => setMcpPeers((prev) => prev.filter((x) => x.id !== mcpFormEditing)))
+          }
             if (mcpForm.transport === 'stdio' && !mcpForm.command.trim())
               return setMcpAddError('stdio peers need a command line.')
             if (mcpForm.transport === 'http' && !mcpForm.url.trim())
@@ -972,6 +1000,7 @@ export function SettingsPanel(): React.JSX.Element {
               .then((state) => {
                 setMcpPeers((prev) => [...prev.filter((x) => x.id !== state.id), state])
                 setMcpForm(null)
+                setMcpFormEditing(null)
               })
               .catch((e) => setMcpAddError(String(e)))
           }
@@ -1060,11 +1089,12 @@ export function SettingsPanel(): React.JSX.Element {
                     onClick={submit}
                     className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
                   >
-                    Add & Test Connection
+                    {mcpFormEditing ? 'Save & Reconnect' : 'Add & Test Connection'}
                   </button>
                   <button
                     onClick={() => {
                       setMcpForm(null)
+                      setMcpFormEditing(null)
                       setMcpAddError('')
                     }}
                     className="rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] text-dim transition-colors hover:text-body"
@@ -1253,15 +1283,17 @@ export function SettingsPanel(): React.JSX.Element {
 
   const renderRow = (row: SettingRow): React.JSX.Element => {
     const content = row.render()
-    // The expanded Add MCP Peer form needs the full row width — the standard
+    // The expanded Add/Edit MCP Peer form needs the full row width — the standard
     // label|hint|shrink-0-control shell crushes it into a vertical ribbon.
-    if (row.id === 'mcp-add' && mcpForm) {
+    if (row.id === 'mcp-add' && mcpFormOpen) {
       return (
         <div
           key={row.id}
           className="flex flex-col gap-2 border-b border-white/5 px-4 py-3.5 last:border-0"
         >
-          <span className="font-ui text-sm font-semibold text-body">{row.label}</span>
+          <span className="font-ui text-sm font-semibold text-body">
+            {row.id === 'mcp-add' && mcpFormEditing ? `Edit MCP Peer: ${mcpFormEditing}` : row.label}
+          </span>
           {row.hint && (
             <p className="font-ui text-[11px] leading-tight text-dim">{row.hint}</p>
           )}
@@ -1390,10 +1422,14 @@ export function SettingsPanel(): React.JSX.Element {
                         </div>
                         <div className="rounded-2xl border border-white/5 bg-white/[0.02]">
                           {groupRows
-                            .filter((r) => !(r.id === 'mcp-add' && mcpForm))
+                            .filter(
+                              (r) =>
+                                !(r.id === 'mcp-add' && mcpFormOpen) &&
+                                !(r.id === `mcp-${mcpFormEditing}` && mcpFormOpen)
+                            )
                             .map(renderRow)}
                         </div>
-                        {groupRows.some((r) => r.id === 'mcp-add' && mcpForm) &&
+                        {groupRows.some((r) => r.id === 'mcp-add' && mcpFormOpen) &&
                           renderRow(groupRows.find((r) => r.id === 'mcp-add')!)}
                       </section>
                     )

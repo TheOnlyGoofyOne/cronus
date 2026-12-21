@@ -541,6 +541,8 @@ export interface McpPeerInfo {
   command?: string
   /** http: the endpoint URL */
   url?: string
+  /** stdio: working directory for the child process */
+  cwd?: string
   /** false = registered but hidden from the model */
   enabled?: boolean
   /** live status — 'connecting' until the first tools/list succeeds */
