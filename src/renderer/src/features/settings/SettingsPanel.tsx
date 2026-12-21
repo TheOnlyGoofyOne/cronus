@@ -89,8 +89,8 @@ interface SettingRow {
   label: string
   group: GroupId
   keywords: string
-  /** optional one-line helper shown under the label */
-  hint?: string
+  /** optional helper shown under the label (string or JSX for line breaks) */
+  hint?: React.ReactNode
   /** hide the row when false (engine-specific rows) */
   when?: boolean
   render: () => React.JSX.Element
@@ -931,7 +931,13 @@ export function SettingsPanel(): React.JSX.Element {
         id: 'mcp-add',
         label: 'Add MCP Peer',
         group: 'mcp',
-        hint: 'stdio peers are spawned as processes; http peers are lazy-connected. Adding connects + counts tools immediately.',
+        hint: (
+          <>
+            stdio peers are spawned as processes; http peers are lazy-connected.
+            <br />
+            Adding connects + counts tools immediately.
+          </>
+        ),
         keywords: 'mcp add peer connect test tools stdio http taskboard ue5 unreal',
         render: () => {
           if (!mcpForm) {
