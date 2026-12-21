@@ -99,7 +99,7 @@ export class McpClientService {
       id: 'hands',
       name: 'Hands',
       transport: 'stdio',
-      command: 'python D:\\WorkingOnAI\\cosmos_assistant\\services\\hands\\hands_server.py',
+      command: 'C:\\Users\\TGO\\AppData\\Local\\Programs\\Python\\Python313\\python.exe D:\\WorkingOnAI\\cosmos_assistant\\services\\hands\\hands_server.py',
       cwd: 'D:\\WorkingOnAI\\cosmos_assistant\\services\\hands'
     }
   ]
