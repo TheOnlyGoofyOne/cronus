@@ -543,6 +543,8 @@ export interface McpPeerInfo {
   url?: string
   /** stdio: working directory for the child process */
   cwd?: string
+  /** true = CORE peer (body part) — pinned on top in Settings, on/off only */
+  core?: boolean
   /** false = registered but hidden from the model */
   enabled?: boolean
   /** live status — 'connecting' until the first tools/list succeeds */

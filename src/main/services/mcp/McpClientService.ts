@@ -34,6 +34,10 @@ export interface McpPeer {
   url?: string
   /** false = registered but hidden from the model (Settings toggle) */
   enabled?: boolean
+  /** true = CORE peer (body parts — hands, eyes). Pinned on top in Settings,
+   *  no Edit/Remove buttons — only the on/off flag. Guests can come and go;
+   *  a core peer never leaves the family. */
+  core?: boolean
 }
 
 /** live connection state for one peer, as shown in Settings */
@@ -80,8 +84,16 @@ export class McpClientService {
 
   // ── persistence ────────────────────────────────────────────────────────────
 
-  /** first-run tenants — the peers Alan approved (Taskboard stdio, UE5 http, Hands stdio) */
+  /** first-run tenants — CORE peers first (body parts: hands, future eyes), then guests */
   private static DEFAULT_PEERS: McpPeer[] = [
+    {
+      id: 'hands',
+      name: 'Hands',
+      transport: 'stdio',
+      core: true,
+      command: 'C:\\Users\\TGO\\AppData\\Local\\Programs\\Python\\Python313\\python.exe D:\\WorkingOnAI\\cosmos_assistant\\services\\hands\\hands_server.py',
+      cwd: 'D:\\WorkingOnAI\\cosmos_assistant\\services\\hands'
+    },
     {
       id: 'taskboard',
       name: 'Taskboard',
@@ -94,13 +106,6 @@ export class McpClientService {
       name: 'Unreal Engine (UE5)',
       transport: 'http',
       url: 'http://127.0.0.1:8000/mcp'
-    },
-    {
-      id: 'hands',
-      name: 'Hands',
-      transport: 'stdio',
-      command: 'C:\\Users\\TGO\\AppData\\Local\\Programs\\Python\\Python313\\python.exe D:\\WorkingOnAI\\cosmos_assistant\\services\\hands\\hands_server.py',
-      cwd: 'D:\\WorkingOnAI\\cosmos_assistant\\services\\hands'
     }
   ]
 
@@ -121,7 +126,7 @@ export class McpClientService {
       // an explicit remove persists `enabled: false` — respect it; a missing
       // or partial entry gets refreshed from the defaults
       if (existing && existing.enabled !== false) {
-        this.peers.set(def.id, { ...def, ...existing })
+        this.peers.set(def.id, { ...def, ...existing, core: def.core })
       } else if (!existing) {
         this.peers.set(def.id, def)
       }
@@ -165,6 +170,15 @@ export class McpClientService {
   }
 
   async remove(id: string): Promise<void> {
+    // core peers are never removed — Remove degrades to Disable (hidden from
+    // the model, config kept). The family doesn't lose body parts.
+    const def = McpClientService.DEFAULT_PEERS.find((d) => d.id === id)
+    if (def?.core) {
+      this.peers.set(id, { ...def, enabled: false })
+      this.persist()
+      this.refreshTools()
+      return
+    }
     this.peers.delete(id)
     this.tools.delete(id)
     this.states.delete(id)

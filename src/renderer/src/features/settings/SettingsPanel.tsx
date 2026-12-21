@@ -73,7 +73,7 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
   {
     id: 'mcp',
     label: 'MCP',
-    icon: '🔌',
+    icon: '⧉',
     desc: 'Connected peers — Taskboard, UE5, anything that speaks MCP'
   },
   {
@@ -867,8 +867,12 @@ export function SettingsPanel(): React.JSX.Element {
           </button>
         )
       },
-      // ── MCP: one row per peer (status dot + test + toggle + remove), then the add form ──
-      ...mcpPeers.map((p) => ({
+      // ── MCP: one row per peer. CORE peers (body parts) pin on top with an
+      // on/off flag only — no Edit/Remove. Guests get the full button row.
+      // Core-first sort is stable, so guest order is untouched.
+      ...[...mcpPeers]
+        .sort((a, b) => Number(b.core ?? false) - Number(a.core ?? false))
+        .map((p) => ({
         id: `mcp-${p.id}`,
         label: p.name,
         group: 'mcp' as const,
@@ -921,30 +925,34 @@ export function SettingsPanel(): React.JSX.Element {
             >
               {p.enabled === false ? 'Enable' : 'Disable'}
             </button>
-            <button
-              onClick={() => {
-                setMcpFormEditing(p.id)
-                setMcpForm({
-                  id: p.id,
-                  name: p.name,
-                  transport: p.transport,
-                  command: p.command ?? '',
-                  url: p.url ?? '',
-                  cwd: p.cwd ?? ''
-                })
-              }}
-              title="Edit this peer's settings — id, command, cwd, URL"
-              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
-            >
-              Edit
-            </button>
-            <button
-              onClick={() => void window.cronus.mcp.remove(p.id).then(() => setMcpPeers((prev) => prev.filter((x) => x.id !== p.id)))}
-              title="Remove this peer"
-              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
-            >
-              Remove
-            </button>
+            {!p.core && (
+              <button
+                onClick={() => {
+                  setMcpFormEditing(p.id)
+                  setMcpForm({
+                    id: p.id,
+                    name: p.name,
+                    transport: p.transport,
+                    command: p.command ?? '',
+                    url: p.url ?? '',
+                    cwd: p.cwd ?? ''
+                  })
+                }}
+                title="Edit this peer's settings — id, command, cwd, URL"
+                className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+              >
+                Edit
+              </button>
+            )}
+            {!p.core && (
+              <button
+                onClick={() => void window.cronus.mcp.remove(p.id).then(() => setMcpPeers((prev) => prev.filter((x) => x.id !== p.id)))}
+                title="Remove this peer"
+                className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
+              >
+                Remove
+              </button>
+            )}
           </div>
         )
       })),
