@@ -240,11 +240,18 @@ export class McpClientService {
           'Content-Type': 'application/json',
           Accept: 'application/json, text/event-stream'
         }
-        if (session) headers['Mcp-Session-Id'] = session
+        // session from the caller OR the stored map — httpPost stores the
+        // Mcp-Session-Id the moment it parses one (before resolve), so the
+        // NEXT request in a connect() chain must read it back from here
+        const sess = session ?? this.sessions.get(transport.id)
+        if (sess) headers['Mcp-Session-Id'] = sess
         const body = JSON.stringify({ jsonrpc: '2.0', id, method, params })
-        void this.httpPost(transport.url ?? '', body, headers).then(
+        void this.httpPost(transport.id, transport.url ?? '', body, headers).then(
           ({ text, sessionId }) => {
-            if (sessionId) this.sessions.set(transport.id, sessionId)
+            // NOTE: the session is already stored inside httpPost (before
+            // resolve) — a .then() here would race connect()'s NEXT request.
+            // Kept as a belt-and-braces no-op for clarity.
+            void sessionId
             this.dispatchMessage(transport.id, text)
           },
           (err: Error) => {
@@ -256,15 +263,23 @@ export class McpClientService {
     })
   }
 
-  /** fire an HTTP POST, parsing either a JSON body or an SSE event stream */
+  /**
+   * fire an HTTP POST, parsing either a JSON body or an SSE event stream.
+   * BUG #4 (the 8s ghost-timeout): this used to be exec()-based, which only
+   * fires its callback when the PROCESS EXITS. UE5 answers initialize with an
+   * SSE stream that stays open — curl sat until -m 10, our 8s timer fired
+   * first, and the response landed on a dead promise: "timed out after 8s"
+   * even though curl had succeeded. Fix: spawn + stream-parse; every `data:`
+   * line goes straight to dispatchMessage() the moment it arrives, so the
+   * pending promise resolves while the stream is still open.
+   */
   private httpPost(
+    peerId: string,
     url: string,
     body: string,
     headers: Record<string, string>
   ): Promise<{ text: string; sessionId?: string }> {
     return new Promise((resolve, reject) => {
-      let curl = `curl -s -m 10 -X POST "${url}"`
-      for (const [k, v] of Object.entries(headers)) curl += ` -H "${k}: ${v}"`
       // body travels via a temp file — quoting JSON inside a shell string is pain
       const tmp = join(app.getPath('temp'), `cronus-mcp-${Date.now()}.json`)
       try {
@@ -273,53 +288,97 @@ export class McpClientService {
         reject(e as Error)
         return
       }
-      curl += ` --data-binary "@${tmp}" -D "${tmp}.headers"`
-      exec(
-        curl,
-        { windowsHide: true, maxBuffer: 8 * 1024 * 1024 },
-        (err, stdout, stderr) => {
-          try {
-            let sessionId: string | undefined
-            if (existsSync(`${tmp}.headers`)) {
-              const h = readFileSync(`${tmp}.headers`, 'utf8').toLowerCase()
-              const m = h.match(/mcp-session-id:\s*([^\r\n]+)/)
-              sessionId = m?.[1]?.trim()
-            }
-            if (err) reject(new Error(stderr || err.message))
-            else resolve({ text: stdout, sessionId })
-          } finally {
-            try {
-              unlinkSync(tmp)
-              unlinkSync(`${tmp}.headers`)
-            } catch { /* best-effort cleanup */ }
-          }
+      const args = ['-s', '-m', '10', '-X', 'POST', url]
+      for (const [k, v] of Object.entries(headers)) args.push('-H', `${k}: ${v}`)
+      args.push('--data-binary', `@${tmp}`, '-D', `${tmp}.headers`)
+      const proc = spawn('curl', args, { windowsHide: true })
+      let out = ''
+      let settled = false
+      const finish = (err: Error | null) => {
+        if (settled) return
+        settled = true
+        let sessionId: string | undefined
+        if (existsSync(`${tmp}.headers`)) {
+          const raw = readFileSync(`${tmp}.headers`, 'utf8')
+          // only the FIRST header block — an SSE body below may contain lookalikes
+          const head = raw.split(/\r?\n\r?\n/)[0] ?? ''
+          const m = head.match(/mcp-session-id:\s*([^\r\n]+)/i)
+          sessionId = m?.[1]?.trim()
+          // store the session BEFORE resolving the promise: connect() fires its
+          // next request the moment this promise resolves, and a .then() in
+          // request() would run one microtask too late (BUG #4d — the 400
+          // "Missing required Mcp-Session-Id" on tools/list).
+          if (sessionId) this.sessions.set(peerId, sessionId)
         }
-      )
+        try {
+          unlinkSync(tmp)
+          unlinkSync(`${tmp}.headers`)
+        } catch {
+          /* best-effort cleanup */
+        }
+        if (err) reject(err)
+        else resolve({ text: out, sessionId })
+      }
+      proc.stdout.setEncoding('utf8')
+      proc.stdout.on('data', (chunk: string) => {
+        out += chunk
+      })
+      proc.on('error', (err) => finish(err))
+      proc.on('close', () => {
+        // BUG #4b: the response may be RAW pretty-printed JSON (multi-line, no
+        // `data: ` prefix) — a per-line `data:` filter skips every line of the
+        // body, the pending promise never resolves, and the 8s timer kills it
+        // even though curl succeeded in ~350ms. dispatchMessage() already
+        // handles both plain JSON and `data:` frames, so hand it the whole
+        // body once the stream closes.
+        this.dispatchMessage(peerId, out)
+        finish(null)
+      })
     })
   }
 
   /** route one decoded JSON-RPC message (notification or response) */
   private dispatchMessage(peerId: string, text: string): void {
-    // HTTP/SSE peers may answer with `event: message\ndata: {...}` frames
+    // BUG #4c: UE5 answers with PRETTY-PRINTED JSON — `{` on its own line,
+    // keys below, `}` at the end. A line-by-line parser sees three fragments,
+    // none parseable, the response is eaten, and the 8s timer kills a promise
+    // whose answer already arrived. So: greedy-parse from the first `{` to the
+    // last `}` first; fall back to per-line (SSE `data:` frames stay on that
+    // path — they are single-line by spec).
+    const first = text.indexOf('{')
+    const last = text.lastIndexOf('}')
+    if (first !== -1 && last > first) {
+      try {
+        this.routeJsonMessage(peerId, text.slice(first, last + 1))
+        return
+      } catch {
+        /* fall through to per-line handling */
+      }
+    }
     for (const line of text.split(/\r?\n/)) {
       const json = line.startsWith('data: ') ? line.slice(6) : line
       if (!json.trim() || !json.startsWith('{')) continue
       try {
-        const msg = JSON.parse(json) as {
-          id?: number
-          result?: unknown
-          error?: { message: string }
-        }
-        if (msg.id === undefined) continue // server→client notification, ignore
-        const p = this.pending.get(msg.id)
-        if (!p) continue
-        this.pending.delete(msg.id)
-        if (msg.error) p.reject(new Error(msg.error.message))
-        else p.resolve(msg.result)
+        this.routeJsonMessage(peerId, json)
       } catch {
         /* partial/garbage line — stdio buffering handles the rest */
       }
     }
+  }
+
+  /** parse + route ONE complete JSON-RPC message object */
+  private routeJsonMessage(peerId: string, json: string): void {
+    const msg = JSON.parse(json) as {
+      id?: number
+      result?: unknown
+      error?: { message: string }
+    }
+    if (msg.id === undefined) return // server→client notification, ignore
+    const p = this.pending.get(msg.id)
+    if (!p) return
+    this.pending.delete(msg.id)
+    if (msg.error) p.reject(new Error(msg.error.message))
+    else p.resolve(msg.result)
   }
 
   // ── one peer's lifecycle ───────────────────────────────────────────────────
