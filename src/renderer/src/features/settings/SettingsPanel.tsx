@@ -971,74 +971,102 @@ export function SettingsPanel(): React.JSX.Element {
           }
           const inputCls =
             'w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 font-mono text-xs text-body outline-none focus:border-[var(--accent-dim)]'
+          // Full-width card (not the label|hints+control shell) — the form is
+          // too wide for the shrink-0 right cell and would collapse there.
+          const field = (label: string, el: React.JSX.Element): React.JSX.Element => (
+            <label className="flex flex-col gap-1">
+              <span className="font-ui text-[10px] font-bold uppercase tracking-widest text-dim">
+                {label}
+              </span>
+              {el}
+            </label>
+          )
           return (
-            <div className="flex w-full flex-col gap-2">
-              <div className="flex gap-2">
-                <input
-                  className={inputCls}
-                  placeholder="id (e.g. my-tool)"
-                  value={mcpForm.id}
-                  onChange={(e) => setMcpForm({ ...mcpForm, id: e.target.value })}
-                />
-                <input
-                  className={inputCls}
-                  placeholder="display name"
-                  value={mcpForm.name}
-                  onChange={(e) => setMcpForm({ ...mcpForm, name: e.target.value })}
-                />
-                <select
-                  className={inputCls}
-                  value={mcpForm.transport}
-                  onChange={(e) =>
-                    setMcpForm({ ...mcpForm, transport: e.target.value as 'stdio' | 'http' })
-                  }
-                >
-                  <option value="stdio">stdio (spawn)</option>
-                  <option value="http">http (lazy)</option>
-                </select>
+              <div className="flex w-full flex-col gap-3 pt-1">
+                <div className="flex gap-3">
+                  {field(
+                    'Id',
+                    <input
+                      className={inputCls}
+                      placeholder="my-tool"
+                      value={mcpForm.id}
+                      onChange={(e) => setMcpForm({ ...mcpForm, id: e.target.value })}
+                    />
+                  )}
+                  {field(
+                    'Display Name',
+                    <input
+                      className={inputCls}
+                      placeholder="My MCP Tool"
+                      value={mcpForm.name}
+                      onChange={(e) => setMcpForm({ ...mcpForm, name: e.target.value })}
+                    />
+                  )}
+                  {field(
+                    'Transport',
+                    <select
+                      className={inputCls}
+                      value={mcpForm.transport}
+                      onChange={(e) =>
+                        setMcpForm({ ...mcpForm, transport: e.target.value as 'stdio' | 'http' })
+                      }
+                    >
+                      <option value="stdio">stdio (spawn)</option>
+                      <option value="http">http (lazy)</option>
+                    </select>
+                  )}
+                </div>
+                {mcpForm.transport === 'stdio' ? (
+                  <>
+                    {field(
+                      'Command Line',
+                      <input
+                        className={inputCls}
+                        placeholder="C:\\tools\\my-mcp.exe --stdio"
+                        value={mcpForm.command}
+                        onChange={(e) => setMcpForm({ ...mcpForm, command: e.target.value })}
+                      />
+                    )}
+                    {field(
+                      'Working Directory (optional)',
+                      <input
+                        className={inputCls}
+                        placeholder="C:\\tools\\my-mcp — needed when the exe resolves relative paths"
+                        value={mcpForm.cwd}
+                        onChange={(e) => setMcpForm({ ...mcpForm, cwd: e.target.value })}
+                      />
+                    )}
+                  </>
+                ) : (
+                  field(
+                    'Endpoint URL',
+                    <input
+                      className={inputCls}
+                      placeholder="http://127.0.0.1:8000/mcp"
+                      value={mcpForm.url}
+                      onChange={(e) => setMcpForm({ ...mcpForm, url: e.target.value })}
+                    />
+                  )
+                )}
+                {mcpAddError && <span className="font-ui text-[10px] text-red-300">{mcpAddError}</span>}
+                <div className="flex gap-2">
+                  <button
+                    onClick={submit}
+                    className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+                  >
+                    Add & Test Connection
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMcpForm(null)
+                      setMcpAddError('')
+                    }}
+                    className="rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] text-dim transition-colors hover:text-body"
+                  >
+                    Cancel
+                  </button>
+                </div>
               </div>
-              {mcpForm.transport === 'stdio' ? (
-                <>
-                  <input
-                    className={inputCls}
-                    placeholder="command line, e.g. C:\\tools\\my-mcp.exe --stdio"
-                    value={mcpForm.command}
-                    onChange={(e) => setMcpForm({ ...mcpForm, command: e.target.value })}
-                  />
-                  <input
-                    className={inputCls}
-                    placeholder="working directory (optional) — needed when the exe resolves relative paths, e.g. C:\\tools\\my-mcp"
-                    value={mcpForm.cwd}
-                    onChange={(e) => setMcpForm({ ...mcpForm, cwd: e.target.value })}
-                  />
-                </>
-              ) : (
-                <input
-                  className={inputCls}
-                  placeholder="endpoint URL, e.g. http://127.0.0.1:8000/mcp"
-                  value={mcpForm.url}
-                  onChange={(e) => setMcpForm({ ...mcpForm, url: e.target.value })}
-                />
-              )}
-              {mcpAddError && <span className="font-ui text-[10px] text-red-300">{mcpAddError}</span>}
-              <div className="flex gap-2">
-                <button
-                  onClick={submit}
-                  className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
-                >
-                  Add & Test Connection
-                </button>
-                <button
-                  onClick={() => {
-                    setMcpForm(null)
-                    setMcpAddError('')
-                  }}
-                  className="rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] text-dim transition-colors hover:text-body"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
           )
         }
       },
