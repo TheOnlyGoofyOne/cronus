@@ -1064,9 +1064,9 @@ export function SettingsPanel(): React.JSX.Element {
                     className="rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] text-dim transition-colors hover:text-body"
                   >
                     Cancel
-                  </button>
-                </div>
+                </button>
               </div>
+            </div>
           )
         }
       },
@@ -1245,20 +1245,39 @@ export function SettingsPanel(): React.JSX.Element {
   // a live count per group for the sidebar (respects `when` gating)
   const countFor = (id: GroupId): number => rows.filter((r) => r.group === id && r.when !== false).length
 
-  const renderRow = (row: SettingRow): React.JSX.Element => (
-    <div
-      key={row.id}
-      className="flex items-center justify-between gap-4 border-b border-white/5 px-4 py-3.5 last:border-0"
-    >
-      <div className="min-w-0">
-        <span className="font-ui text-sm font-semibold text-body">{row.label}</span>
-        {row.hint && (
-          <p className="mt-0.5 font-ui text-[11px] leading-tight text-dim">{row.hint}</p>
-        )}
+  const renderRow = (row: SettingRow): React.JSX.Element => {
+    const content = row.render()
+    // The expanded Add MCP Peer form needs the full row width — the standard
+    // label|hint|shrink-0-control shell crushes it into a vertical ribbon.
+    if (row.id === 'mcp-add' && mcpForm) {
+      return (
+        <div
+          key={row.id}
+          className="flex flex-col gap-2 border-b border-white/5 px-4 py-3.5 last:border-0"
+        >
+          <span className="font-ui text-sm font-semibold text-body">{row.label}</span>
+          {row.hint && (
+            <p className="font-ui text-[11px] leading-tight text-dim">{row.hint}</p>
+          )}
+          {content}
+        </div>
+      )
+    }
+    return (
+      <div
+        key={row.id}
+        className="flex items-center justify-between gap-4 border-b border-white/5 px-4 py-3.5 last:border-0"
+      >
+        <div className="min-w-0">
+          <span className="font-ui text-sm font-semibold text-body">{row.label}</span>
+          {row.hint && (
+            <p className="mt-0.5 font-ui text-[11px] leading-tight text-dim">{row.hint}</p>
+          )}
+        </div>
+        <div className="shrink-0">{content}</div>
       </div>
-      <div className="shrink-0">{row.render()}</div>
-    </div>
-  )
+    )
+  }
 
   return (
     <AnimatePresence>
@@ -1364,8 +1383,12 @@ export function SettingsPanel(): React.JSX.Element {
                           </div>
                         </div>
                         <div className="rounded-2xl border border-white/5 bg-white/[0.02]">
-                          {groupRows.map(renderRow)}
+                          {groupRows
+                            .filter((r) => !(r.id === 'mcp-add' && mcpForm))
+                            .map(renderRow)}
                         </div>
+                        {groupRows.some((r) => r.id === 'mcp-add' && mcpForm) &&
+                          renderRow(groupRows.find((r) => r.id === 'mcp-add')!)}
                       </section>
                     )
                   })}
