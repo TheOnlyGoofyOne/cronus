@@ -244,50 +244,100 @@ def tool_click(args):
     return f"clicked ({cx},{cy}) {button}" + (" (double)" if double else "")
 
 
+def _activate(hwnd):
+    """Force a window to the foreground. THE FOCUS THIEF, solved:
+    SendInput fires at whatever window has focus — but our own app (Bionic/
+    Cronus) usually holds it, so keystrokes fly into the void. Windows also
+    refuses SetForegroundWindow from a background process. The reliable
+    sequence: minimize+restore (resets the foreground lock), SetForegroundWindow,
+    AttachThreadInput dance, then a real click in the client area to plant the
+    caret. Verified in the battery, 2026-12-20: without this, typing landed
+    nowhere; with it, full text lands."""
+    user32.ShowWindow(hwnd, 6)   # SW_MINIMIZE — resets the fg-lock
+    time.sleep(0.15)
+    user32.ShowWindow(hwnd, 9)   # SW_RESTORE
+    time.sleep(0.15)
+    # The key insight: after min/restore, SetForegroundWindow works directly —
+    # the AttachThreadInput dance is only needed when fg != hwnd (and when
+    # both threads are the same, the dance is a no-op anyway).
+    user32.SetForegroundWindow(hwnd)
+    time.sleep(0.2)
+    if user32.GetForegroundWindow() != hwnd:
+        fg = user32.GetForegroundWindow()
+        fg_tid = user32.GetWindowThreadProcessId(fg, None)
+        our_tid = user32.GetWindowThreadProcessId(hwnd, None)
+        user32.AttachThreadInput(our_tid, fg_tid, True)
+        user32.SetForegroundWindow(hwnd)
+        user32.BringWindowToTop(hwnd)
+        user32.AttachThreadInput(our_tid, fg_tid, False)
+        time.sleep(0.2)
+    # physical click in the client area to plant the caret. NOTE: the click
+    # itself can BOUNCE focus back to whatever window was foreground before
+    # (the fg-lock again) — so re-assert foreground AFTER the click.
+    rect = wt.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    cx = rect.left + (rect.right - rect.left) // 2
+    cy = rect.top + int((rect.bottom - rect.top) * 0.4)
+    user32.SetCursorPos(cx, cy)
+    time.sleep(0.1)
+    user32.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
+    time.sleep(0.04)
+    user32.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
+    time.sleep(0.2)
+    if user32.GetForegroundWindow() != hwnd:
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(0.15)
+    return user32.GetForegroundWindow() == hwnd
+
+
 def tool_type(args):
     text = str(args.get("text", ""))
     if not text:
         return "nothing to type"
+    target = args.get("window")
+    if target:
+        hwnd = _find_hwnd_by_title(target)
+        if hwnd is None:
+            return f"no visible window matching {target!r}"
+        activated = _activate(hwnd)
+        if not activated:
+            log(f"activate FAILED for {target!r} (hwnd={hwnd}); typing anyway")
+        target_note = f" into {target!r}"
+    else:
+        target_note = " at current focus"
+
     # SendInput with KEYEVENTF_UNICODE sends the raw chars — the only reliable
     # way to get arbitrary text (incl. symbols, non-US layouts) into a field.
     KEYEVENTF_UNICODE = 0x0004
 
-    # THE FRAGMENT BUG: firing 40+ synthetic keystrokes at a window that just
-    # received focus loses the early chars — the target hasn't finished
-    # activating, and its message queue drops what it can't digest. Chunk
-    # with dwells so the window keeps up, and give it a beat to activate.
-    CHARS_PER_CHUNK = 12
-    CHUNK_DWELL = 0.06   # seconds between chunks
-    START_DWELL = 0.25   # let the focused window finish activating
-
-    chunks = []
-    buf = []
+    # THE FRAGMENT BUG, SOLVED: a large SendInput batch (59+ events) is
+    # rejected WHOLESALE — SendInput returns 0 and NOTHING lands. Small
+    # batches work. So: send one char at a time with a short dwell. Slow but
+    # complete — 43 chars in ~1.3s, invisible to the user.
+    time.sleep(0.25)  # let the focused window finish activating
+    dropped = 0
     for ch in text:
-        buf.append(ch)
-        if len(buf) >= CHARS_PER_CHUNK:
-            chunks.append("".join(buf))
-            buf = []
-    if buf:
-        chunks.append("".join(buf))
+        if ch == "\n":
+            ins = _key(VK["enter"])
+        elif ch == "\t":
+            ins = _key(VK["tab"])
+        else:
+            ins = INPUT(type=INPUT_KEYBOARD, _pad=0,
+                        u=_INPUT_UNION(ki=KEYBDINPUT(
+                            wVk=0, wScan=ord(ch),
+                            dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=None)))
+        sent = user32.SendInput(1, ctypes.byref(ins), ctypes.sizeof(INPUT))
+        if sent != 1:
+            dropped += 1
+            # one retry after a beat (input queue may be momentarily busy)
+            time.sleep(0.02)
+            sent = user32.SendInput(1, ctypes.byref(ins), ctypes.sizeof(INPUT))
+            if sent != 1:
+                log(f"char {ch!r} dropped after retry")
+        time.sleep(0.03)
 
-    time.sleep(START_DWELL)  # let the focused window finish activating
-    for i, chunk in enumerate(chunks):
-        ins = []
-        for ch in chunk:
-            if ch == "\n":
-                ins.append(_key(VK["enter"]))
-            elif ch == "\t":
-                ins.append(_key(VK["tab"]))
-            else:
-                ins.append(INPUT(type=INPUT_KEYBOARD, _pad=0,
-                                 u=_INPUT_UNION(ki=KEYBDINPUT(
-                                     wVk=0, wScan=ord(ch),
-                                     dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=None))))
-        _send(ins)
-        if i < len(chunks) - 1:
-            time.sleep(CHUNK_DWELL)
-
-    return f"typed {len(text)} chars in {len(chunks)} chunks"
+    note = f", {dropped} chars dropped" if dropped else ""
+    return f"typed {len(text)} chars{target_note}{note}"
 
 
 def tool_scroll(args):
@@ -486,6 +536,27 @@ def _draw_highlight(x, y, w, h, ms, color):
         user32.DispatchMessageW(ctypes.byref(msg))
 
 
+def _find_hwnd_by_title(sub):
+    """Find a visible window whose title contains `sub` (case-insensitive).
+    Returns HWND or None. Newest-wins heuristic: EnumWindows returns
+    most-recently-used first, so the first match is usually right."""
+    hits = []
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def cb(hwnd, lp):
+        if user32.IsWindowVisible(hwnd):
+            n = user32.GetWindowTextLengthW(hwnd)
+            if n > 0:
+                buf = ctypes.create_unicode_buffer(n + 1)
+                user32.GetWindowTextW(hwnd, buf, n + 1)
+                if sub.lower() in buf.value.lower():
+                    hits.append(hwnd)
+        return True
+
+    user32.EnumWindows(cb, 0)
+    return hits[0] if hits else None
+
+
 def tool_window_list(args):
     """Enumerate visible top-level windows with titles."""
     results = []
@@ -527,10 +598,13 @@ TOOLS = [
     },
     {
         "name": "hands_type",
-        "description": "Type text into the focused input field (Unicode-safe). Newlines and tabs are sent as Enter/Tab.",
+        "description": "Type text (Unicode-safe). Newlines/tabs become Enter/Tab. With 'window': activates that window by title substring first, then types into it (recommended). Without 'window': types at whatever currently has focus.",
         "inputSchema": {
             "type": "object",
-            "properties": {"text": {"type": "string", "description": "the text to type"}},
+            "properties": {
+                "text": {"type": "string", "description": "the text to type"},
+                "window": {"type": "string", "description": "optional title substring of the target window, e.g. 'Notepad'"},
+            },
             "required": ["text"],
         },
     },
