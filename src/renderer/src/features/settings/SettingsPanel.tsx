@@ -931,7 +931,7 @@ export function SettingsPanel(): React.JSX.Element {
         id: 'mcp-add',
         label: 'Add MCP Peer',
         group: 'mcp',
-        hint: 'stdio peers are spawned as processes (Taskboard style); http peers are lazy-connected (UE5 style). Adding connects + counts tools immediately.',
+        hint: 'stdio peers are spawned as processes; http peers are lazy-connected. Adding connects + counts tools immediately.',
         keywords: 'mcp add peer connect test tools stdio http taskboard ue5 unreal',
         render: () => {
           if (!mcpForm) {
