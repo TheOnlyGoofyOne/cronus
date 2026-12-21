@@ -414,8 +414,8 @@ def _draw_highlight(x, y, w, h, ms, color):
             rect = wt.RECT()
             user32.GetClientRect(hwnd, ctypes.byref(rect))
             hbr = gdi32.CreateSolidBrush(bgr)
-            gdi32.FillRect(hdc, ctypes.byref(rect), hbr)
-            gdi32.DeleteObject(hbr)
+            user32.FillRect(hdc, ctypes.byref(rect), hbr)  # FillRect is user32, NOT gdi32 —
+            gdi32.DeleteObject(hbr)                        # the original ghost-box bug, found by debug print
             user32.EndPaint(hwnd, ctypes.byref(ps))
             return 0
         if msg == 0x0002:  # WM_DESTROY
@@ -440,7 +440,11 @@ def _draw_highlight(x, y, w, h, ms, color):
     if not hwnd:
         log("highlight: CreateWindowExW failed")
         return
-    # Semi-transparent so it reads as an overlay, not a wall of paint.
+    # Semi-transparent overlay. THE FINAL GHOST: alpha=0 meant the box painted
+    # perfectly (PrintWindow proved it) but DWM blended it into NOTHING.
+    # SetLayeredWindowAttributes' BYTE args need explicit argtypes or ctypes
+    # truncates/misorders them and alpha lands as 0.
+    user32.SetLayeredWindowAttributes.argtypes = [wt.HWND, wt.COLORREF, wt.BYTE, wt.DWORD]
     user32.SetLayeredWindowAttributes(hwnd, 0, 205, 0x01)  # LWA_ALPHA
     user32.ShowWindow(hwnd, SWP_SHOWNOACTIVATE)
     user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | 0x0001 | 0x0002)
