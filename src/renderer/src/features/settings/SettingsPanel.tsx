@@ -93,6 +93,8 @@ interface SettingRow {
   hint?: React.ReactNode
   /** hide the row when false (engine-specific rows) */
   when?: boolean
+  /** section sub-heading, e.g. "Core peers" / "Guest peers" — renders above the row */
+  sub?: string
   render: () => React.JSX.Element
 }
 
@@ -867,22 +869,23 @@ export function SettingsPanel(): React.JSX.Element {
           </button>
         )
       },
-      // ── MCP: one row per peer. CORE peers (body parts) pin on top with an
-      // on/off flag only — no Edit/Remove. Guests get the full button row.
-      // Core-first sort is stable, so guest order is untouched.
-      ...[...mcpPeers]
-        .sort((a, b) => Number(b.core ?? false) - Number(a.core ?? false))
+      // ── MCP: CORE peers first (body parts — hands, future eyes) in their
+      // own section under the MCP heading: Test + on/off flag only, no
+      // Edit/Remove. Guests follow, each with the full button row.
+      ...mcpPeers
+        .filter((p) => p.core)
         .map((p) => ({
         id: `mcp-${p.id}`,
         label: p.name,
         group: 'mcp' as const,
+        sub: 'CORE PEERS',
         hint:
           p.status === 'offline'
             ? p.error || 'offline — press Test to retry'
             : p.status === 'connected'
               ? `connected · ${p.toolCount ?? 0} tools · ${p.transport}`
               : 'connecting…',
-        keywords: `mcp ${p.id} ${p.name} ${p.transport}`,
+        keywords: `mcp core ${p.id} ${p.name} ${p.transport}`,
         render: () => (
           <div className="flex flex-wrap items-center gap-2">
             <span
@@ -925,34 +928,89 @@ export function SettingsPanel(): React.JSX.Element {
             >
               {p.enabled === false ? 'Enable' : 'Disable'}
             </button>
-            {!p.core && (
-              <button
-                onClick={() => {
-                  setMcpFormEditing(p.id)
-                  setMcpForm({
-                    id: p.id,
-                    name: p.name,
-                    transport: p.transport,
-                    command: p.command ?? '',
-                    url: p.url ?? '',
-                    cwd: p.cwd ?? ''
-                  })
-                }}
-                title="Edit this peer's settings — id, command, cwd, URL"
-                className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
-              >
-                Edit
-              </button>
+          </div>
+        )
+      })),
+      ...mcpPeers
+        .filter((p) => !p.core)
+        .map((p) => ({
+        id: `mcp-${p.id}`,
+        label: p.name,
+        group: 'mcp' as const,
+        sub: 'GUEST PEERS',
+        hint:
+          p.status === 'offline'
+            ? p.error || 'offline — press Test to retry'
+            : p.status === 'connected'
+              ? `connected · ${p.toolCount ?? 0} tools · ${p.transport}`
+              : 'connecting…',
+        keywords: `mcp guest ${p.id} ${p.name} ${p.transport}`,
+        render: () => (
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="font-mono text-[10px]"
+              style={{
+                color:
+                  p.status === 'connected'
+                    ? 'var(--accent-bright)'
+                    : p.status === 'offline'
+                      ? '#f87171'
+                      : '#facc15'
+              }}
+              title={p.status}
+            >
+              ● {p.id}
+            </span>
+            <span className="font-mono text-[10px] text-dim">{p.transport}</span>
+            {p.status === 'connected' && (
+              <span className="font-mono text-[10px] text-dim">{p.toolCount ?? 0} tools</span>
             )}
-            {!p.core && (
-              <button
-                onClick={() => void window.cronus.mcp.remove(p.id).then(() => setMcpPeers((prev) => prev.filter((x) => x.id !== p.id)))}
-                title="Remove this peer"
-                className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
-              >
-                Remove
-              </button>
-            )}
+            <button
+              onClick={() =>
+                void window.cronus.mcp.test(p.id).then((state) => {
+                  setMcpPeers((prev) => prev.map((x) => (x.id === state.id ? state : x)))
+                })
+              }
+              title="Reconnect and count its tools"
+              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+            >
+              Test
+            </button>
+            <button
+              onClick={() =>
+                void window.cronus.mcp.setEnabled(p.id, p.enabled === false).then(() => {
+                  void window.cronus.mcp.list().then(setMcpPeers)
+                })
+              }
+              title={p.enabled === false ? 'Expose this peer\'s tools to the model' : 'Hide this peer\'s tools from the model'}
+              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+            >
+              {p.enabled === false ? 'Enable' : 'Disable'}
+            </button>
+            <button
+              onClick={() => {
+                setMcpFormEditing(p.id)
+                setMcpForm({
+                  id: p.id,
+                  name: p.name,
+                  transport: p.transport,
+                  command: p.command ?? '',
+                  url: p.url ?? '',
+                  cwd: p.cwd ?? ''
+                })
+              }}
+              title="Edit this peer's settings — id, command, cwd, URL"
+              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+            >
+              Edit
+            </button>
+            <button
+              onClick={() => void window.cronus.mcp.remove(p.id).then(() => setMcpPeers((prev) => prev.filter((x) => x.id !== p.id)))}
+              title="Remove this peer"
+              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
+            >
+              Remove
+            </button>
           </div>
         )
       })),
@@ -1289,6 +1347,17 @@ export function SettingsPanel(): React.JSX.Element {
   // a live count per group for the sidebar (respects `when` gating)
   const countFor = (id: GroupId): number => rows.filter((r) => r.group === id && r.when !== false).length
 
+  /** sub-heading helper — paints a "CORE PEERS" / "GUEST PEERS" label above a
+   *  row the first time its `sub` group appears (rows within a group share the
+   *  same sub value, so only the first match renders the heading). */
+  const subHeadingFor = (groupRows: SettingRow[], idx: number): string | null => {
+    const row = groupRows[idx]
+    if (!row.sub) return null
+    // heading renders only on the first row of this sub-section
+    if (idx > 0 && groupRows[idx - 1].sub === row.sub) return null
+    return row.sub
+  }
+
   const renderRow = (row: SettingRow): React.JSX.Element => {
     const content = row.render()
     // The expanded Add/Edit MCP Peer form needs the full row width — the standard
@@ -1429,13 +1498,23 @@ export function SettingsPanel(): React.JSX.Element {
                           </div>
                         </div>
                         <div className="rounded-2xl border border-white/5 bg-white/[0.02]">
-                          {groupRows
-                            .filter(
+                          {(() => {
+                            const shownRows = groupRows.filter(
                               (r) =>
                                 !(r.id === 'mcp-add' && mcpFormOpen) &&
                                 !(r.id === `mcp-${mcpFormEditing}` && mcpFormOpen)
                             )
-                            .map(renderRow)}
+                            return shownRows.map((r, i) => (
+                              <div key={r.id}>
+                                {subHeadingFor(shownRows, i) && (
+                                  <p className="border-b border-white/5 px-4 pb-1.5 pt-3 font-ui text-[9px] font-bold uppercase tracking-[0.2em] text-dim">
+                                    {subHeadingFor(shownRows, i)}
+                                  </p>
+                                )}
+                                {renderRow(r)}
+                              </div>
+                            ))
+                          })()}
                         </div>
                         {groupRows.some((r) => r.id === 'mcp-add' && mcpFormOpen) &&
                           renderRow(groupRows.find((r) => r.id === 'mcp-add')!)}
