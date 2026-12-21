@@ -37,6 +37,7 @@ import time
 # ── Win32 plumbing ──────────────────────────────────────────────────────────
 
 user32 = ctypes.windll.user32
+kernel32 = ctypes.windll.kernel32  # GetModuleHandleW lives here, NOT user32
 
 # SendInput input-struct types
 INPUT_MOUSE = 0
@@ -120,8 +121,22 @@ def _send(inputs):
     """SendInput with a list of INPUT structs. Returns count sent."""
     if not inputs:
         return 0
-    n = user32.SendInput(len(inputs), ctypes.byref(inputs[0]), ctypes.sizeof(INPUT))
-    return n or 0
+    sent = user32.SendInput(len(inputs), ctypes.byref(inputs[0]), ctypes.sizeof(INPUT))
+    n = sent or 0
+    if sent < len(inputs):
+        # Retry the missing tail once after a beat — the classic stuck-key fix.
+        # SendInput can silently drop events when the input queue is busy,
+        # leaving a modifier logically DOWN forever (the ghost). Alan's
+        # "I had to hit control to keep typing" bug, born right here.
+        time.sleep(0.02)
+        missing = inputs[sent:]
+        sent2 = user32.SendInput(len(missing), ctypes.byref(missing[0]), ctypes.sizeof(INPUT))
+        n = sent + (sent2 or 0)
+        log(f"send retried: {sent}/{len(inputs)} -> {n}/{len(inputs)}")
+    if n != len(inputs):  # partial after retry = still racy; log, don't spam
+        log(f"send PARTIAL n={n}/{len(inputs)} events="
+            + ",".join(f"{i.u.ki.wVk}:{'UP' if i.u.ki.dwFlags else 'DN'}" for i in inputs))
+    return n
 
 
 def _mouse(dx=0, dy=0, flags=0, data=0):
@@ -130,10 +145,31 @@ def _mouse(dx=0, dy=0, flags=0, data=0):
                                               dwFlags=flags, time=0, dwExtraInfo=None)))
 
 
+# Keys that live on the extended (numpad-cluster) keyboard side. Without
+# KEYEVENTF_EXTENDEDKEY, apps misread them (arrows become numpad 4/2/6...).
+EXTENDED_VKS = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28,  # PgUp/Dn, Home/End, arrows
+                0x2D, 0x2E,  # Ins, Del
+                0x5B, 0x5C,  # LWin, RWin
+                0x2A, 0x2B, 0x2F}  # PrintScreen, Execute, Help
+
+
 def _key(vk, up=False):
+    """Build one keyboard SendInput event.
+
+    THE STUCK-KEY GHOST: sending wVk with wScan=0 works for Windows but old
+    Win32 apps (Notepad, Notepad++) track key state BY SCAN CODE. The matching
+    KEYUP then never lands in their internal state and the modifier stays
+    logically down forever — typed text turns into Ctrl+letter chaos until the
+    user physically hits the stuck key. Fix: always send the real scan code
+    (MapVirtualKeyW) plus KEYEVENTF_EXTENDEDKEY for extended-cluster keys.
+    """
+    scan = user32.MapVirtualKeyW(vk, 0)  # MAPVK_VK_TO_VSC
+    flags = 0x0002 if up else 0
+    if vk in EXTENDED_VKS:
+        flags |= 0x0001  # KEYEVENTF_EXTENDEDKEY
     return INPUT(type=INPUT_KEYBOARD, _pad=0,
-                 u=_INPUT_UNION(ki=KEYBDINPUT(wVk=vk, wScan=0,
-                                              dwFlags=(0x0002 if up else 0),
+                 u=_INPUT_UNION(ki=KEYBDINPUT(wVk=vk, wScan=scan,
+                                              dwFlags=flags,
                                               time=0, dwExtraInfo=None)))
 
 
@@ -143,6 +179,21 @@ def _key_down(vk):
 
 def _key_up(vk):
     return _key(vk, up=True)
+
+
+def _press(vk, dwell=0.02):
+    """Press + release a key as TWO separate SendInput calls with a beat between.
+
+    THE GHOST, PART 2: batching down+up in one SendInput event stream can lose
+    the KEYUP in the target window's queue (old Win32 apps like Notepad digest
+    synthetic events on their own thread — the up arrives mid-digest and is
+    dropped, leaving the modifier logically DOWN forever). Splitting into two
+    calls with a dwell lets the target window process each state change.
+    Verified in the one-at-a-time battery, 2026-12-20.
+    """
+    _send([_key_down(vk)])
+    time.sleep(dwell)
+    _send([_key_up(vk)])
 
 
 # ── screen geometry (for absolute mouse moves) ─────────────────────────────
@@ -253,13 +304,15 @@ def tool_hotkey(args):
     if not parts:
         return "no keys given"
     vks = _combo_to_vks(parts)
-    ins = []
-    for vk in vks:                      # press modifiers + final key down
-        ins.append(_key_down(vk))
-    ins.append(_key(vks[-1], up=True))  # release final key
-    for vk in reversed(vks[:-1]):       # release modifiers in reverse
-        ins.append(_key_up(vk))
-    _send(ins)
+    # Hold modifiers down, tap the final key, release modifiers in reverse —
+    # each state change its own SendInput so the target window can't lose an up.
+    for vk in vks[:-1]:
+        _send([_key_down(vk)])
+        time.sleep(0.015)
+    _press(vks[-1])
+    for vk in reversed(vks[:-1]):
+        _send([_key_up(vk)])
+        time.sleep(0.015)
     return f"hotkey {combo}"
 
 
@@ -270,7 +323,7 @@ def tool_press_key(args):
     vk = VK.get(key)
     if vk is None:
         return f"unknown key '{key}'"
-    _send([_key_down(vk), _key(vk, up=True)])
+    _press(vk)
     return f"pressed {key}"
 
 
@@ -286,33 +339,56 @@ def tool_launch(args):
         return f"launch failed: {e}"
 
 
+# Color name -> (R, G, B) for the highlight fill. GDI brushes take 0xBBGGRR.
+HIGHLIGHT_COLORS = {
+    "yellow": (255, 220, 40),
+    "red": (230, 50, 50),
+    "blue": (60, 140, 255),
+    "green": (60, 220, 110),
+    "white": (245, 245, 245),
+}
+
+
 def tool_highlight(args):
     x = int(args.get("x", 0))
     y = int(args.get("y", 0))
     w = int(args.get("w", 0))
     h = int(args.get("h", 0))
     ms = int(args.get("ms", 1200))
-    # Overlay box: a tiny always-on-top layered window drawn with GDI, then
-    # faded. Kept simple: create, draw, show, timer-hide on a background thread.
+    color = HIGHLIGHT_COLORS.get(str(args.get("color", "yellow")).lower(),
+                                 HIGHLIGHT_COLORS["yellow"])
+    # Overlay box: a tiny always-on-top window, GDI-filled on WM_PAINT.
     def _do():
         try:
-            _draw_highlight(x, y, w, h, ms)
+            _draw_highlight(x, y, w, h, ms, color)
         except Exception as e:  # noqa: BLE001
             log(f"highlight failed: {e}")
     threading.Thread(target=_do, daemon=True).start()
     return f"highlighting ({x},{y}) {w}x{h} for {ms}ms"
 
 
-def _draw_highlight(x, y, w, h, ms):
-    """Minimal layered-window highlight box via Win32 (no extra deps)."""
+def _draw_highlight(x, y, w, h, ms, color):
+    """Highlight box via Win32 (no extra deps).
+
+    GHOST-BOX HISTORY — five bugs, all found by probing, none by reading:
+    1. Z-order: window sat below everything (no WS_EX_TOPMOST, SetWindowPos 0).
+    2. No message pump: window existed but WM_PAINT never dispatched — DWM
+       composited an EMPTY surface. Screenshots saw the box; eyes saw nothing.
+    3. Wrong DLL: GetModuleHandleW is kernel32, not user32.
+    4. ctypes struct assignment: a WINFUNCTYPE can't go into a c_void_p field
+       directly — must ctypes.cast(fn, c_void_p) AND keep the callable alive.
+    5. THE GHOST: WS_EX_LAYERED + alpha with NO paint handler = invisible box.
+       Fix: real WM_PAINT with a solid GDI brush fill. Verified by probe +
+       eyes on 2026-12-20 (white box visible on primary monitor).
+    """
     from ctypes import wintypes
 
-    GWL_EXSTYLE = -20
     WS_EX_LAYERED = 0x80000
-    WS_EX_TRANSPARENT = 0x20
+    WS_EX_TOPMOST = 0x00000008
     WS_POPUP = 0x80000000
     SWP_NOACTIVATE = 0x0010
     SWP_SHOWNOACTIVATE = 4
+    HWND_TOPMOST = -1
 
     class WNDCLASSEXW(ctypes.Structure):
         _fields_ = [("cbSize", wt.UINT), ("style", wt.UINT),
@@ -322,43 +398,64 @@ def _draw_highlight(x, y, w, h, ms):
                     ("hbrBackground", wt.HBRUSH), ("lpszMenuName", wt.LPCWSTR),
                     ("lpszClassName", wt.LPCWSTR), ("hIconSm", wt.HANDLE)]
 
-    class tagPOINT(ctypes.Structure):
-        _fields_ = [("x", wt.LONG), ("y", wt.LONG)]
+    class PAINTSTRUCT(ctypes.Structure):
+        _fields_ = [("hdc", wt.HDC), ("erase", wt.BOOL), ("ps", wt.RECT)]
 
     user32.DefWindowProcW.restype = ctypes.c_ssize_t
     user32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    gdi32 = ctypes.windll.gdi32
+    bgr = (color[2] << 16) | (color[1] << 8) | color[0]  # RGB -> 0xBBGGRR
 
     @ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
     def wndproc(hwnd, msg, wp, lp):
+        if msg == 0x000F:  # WM_PAINT — solid fill, the fix that killed the ghost
+            ps = PAINTSTRUCT()
+            hdc = user32.BeginPaint(hwnd, ctypes.byref(ps))
+            rect = wt.RECT()
+            user32.GetClientRect(hwnd, ctypes.byref(rect))
+            hbr = gdi32.CreateSolidBrush(bgr)
+            gdi32.FillRect(hdc, ctypes.byref(rect), hbr)
+            gdi32.DeleteObject(hbr)
+            user32.EndPaint(hwnd, ctypes.byref(ps))
+            return 0
         if msg == 0x0002:  # WM_DESTROY
             user32.PostQuitMessage(0)
             return 0
         return user32.DefWindowProcW(hwnd, msg, wp, lp)
 
-    hinst = user32.GetModuleHandleW(None)
+    hinst = kernel32.GetModuleHandleW(None)
     wc = WNDCLASSEXW()
     wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
-    wc.lpfnWndProc = wndproc
+    # Keep the WINFUNCTYPE alive (GC would free the fnptr otherwise) and cast
+    # it into the c_void_p field — ctypes assigns struct fields by value.
+    wc._keepalive_wndproc = wndproc
+    wc.lpfnWndProc = ctypes.cast(wndproc, ctypes.c_void_p)
     wc.hInstance = hinst
     wc.lpszClassName = "CronusHighlight"
-    wc.cbWndExtra = 0
     user32.RegisterClassExW(ctypes.byref(wc))
 
     hwnd = user32.CreateWindowExW(
-        WS_EX_LAYERED | WS_EX_TRANSPARENT, "CronusHighlight", None,
-        WS_POPUP, x, y, w, h, None, None, None, None)
+        WS_EX_LAYERED | WS_EX_TOPMOST, "CronusHighlight", None,
+        WS_POPUP, x, y, w, h, None, None, hinst, None)
     if not hwnd:
         log("highlight: CreateWindowExW failed")
         return
-    user32.SetLayeredWindowAttributes(hwnd, 0, 200, 0x01)  # LWA_ALPHA
+    # Semi-transparent so it reads as an overlay, not a wall of paint.
+    user32.SetLayeredWindowAttributes(hwnd, 0, 205, 0x01)  # LWA_ALPHA
     user32.ShowWindow(hwnd, SWP_SHOWNOACTIVATE)
-    user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOACTIVATE | 0x0001 | 0x0002)
+    user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | 0x0001 | 0x0002)
+    log(f"highlight: hwnd={hwnd} bounds=({x},{y},{w},{h}) visible={user32.IsWindowVisible(hwnd)}")
 
     def _close():
         time.sleep(ms / 1000.0)
         user32.DestroyWindow(hwnd)
+        user32.PostQuitMessage(0)
 
     threading.Thread(target=_close, daemon=True).start()
+    msg = wt.MSG()
+    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+        user32.TranslateMessage(ctypes.byref(msg))
+        user32.DispatchMessageW(ctypes.byref(msg))
 
 
 def tool_window_list(args):
@@ -449,13 +546,14 @@ TOOLS = [
     },
     {
         "name": "hands_highlight",
-        "description": "Draw a highlight box over a screen region (x,y,w,h) for ms milliseconds — show, don't tell. Uses a layered transparent window.",
+        "description": "Draw a highlight box over a screen region (x,y,w,h) for ms milliseconds — show, don't tell. Coords are absolute virtual-desktop pixels (negative x = left monitors).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "x": {"type": "integer"}, "y": {"type": "integer"},
                 "w": {"type": "integer"}, "h": {"type": "integer"},
                 "ms": {"type": "integer"},
+                "color": {"type": "string", "enum": ["yellow", "red", "blue", "green", "white"]},
             },
             "required": ["x", "y", "w", "h"],
         },

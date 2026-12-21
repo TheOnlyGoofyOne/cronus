@@ -73,7 +73,11 @@ export class McpClientService {
   private nextId = 1
   private sessions = new Map<string, string>() // peerId -> Mcp-Session-Id (http)
   private procs = new Map<string, ReturnType<typeof spawn>>()
-  private buffer = ''
+  // THE SHARED-BUFFER BUG: one instance-level buffer fed EVERY stdio peer's
+  // stdout into one soup — a chunk that landed between two peers' newline
+  // scans could be dispatched to the wrong peer, dropping lines (hands lost
+  // tools/list's 8th tool this way). Per-peer buffers, no shared state.
+  private buffers = new Map<string, string>()
   private win: BrowserWindow | null = null
 
   constructor() {
@@ -476,13 +480,15 @@ export class McpClientService {
     }, 9000)
     proc.stdout.setEncoding('utf8')
     proc.stdout.on('data', (chunk: string) => {
-      this.buffer += chunk
+      this.buffers.set(peer.id, (this.buffers.get(peer.id) ?? '') + chunk)
+      let buf = this.buffers.get(peer.id) ?? ''
       let nl: number
-      while ((nl = this.buffer.indexOf('\n')) >= 0) {
-        const line = this.buffer.slice(0, nl)
-        this.buffer = this.buffer.slice(nl + 1)
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl)
+        buf = buf.slice(nl + 1)
         if (line.trim()) this.dispatchMessage(peer.id, line)
       }
+      this.buffers.set(peer.id, buf)
     })
     proc.on('exit', (code, signal) => {
       clearTimeout(zombieNet)

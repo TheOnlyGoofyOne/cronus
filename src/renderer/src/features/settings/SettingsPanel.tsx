@@ -880,11 +880,13 @@ export function SettingsPanel(): React.JSX.Element {
         group: 'mcp' as const,
         sub: 'CORE PEERS',
         hint:
-          p.status === 'offline'
-            ? p.error || 'offline — press Test to retry'
-            : p.status === 'connected'
-              ? `connected · ${p.toolCount ?? 0} tools · ${p.transport}`
-              : 'connecting…',
+          p.enabled === false
+            ? 'disabled — tools hidden from the model (Enable to restore)'
+            : p.status === 'offline'
+              ? p.error || 'offline — press Test to retry'
+              : p.status === 'connected'
+                ? `connected · ${p.toolCount ?? 0} tools · ${p.transport}`
+                : 'connecting…',
         keywords: `mcp core ${p.id} ${p.name} ${p.transport}`,
         render: () => (
           <div className="flex flex-wrap items-center gap-2">
@@ -892,31 +894,35 @@ export function SettingsPanel(): React.JSX.Element {
               className="font-mono text-[10px]"
               style={{
                 color:
-                  p.status === 'connected'
-                    ? 'var(--accent-bright)'
-                    : p.status === 'offline'
-                      ? '#f87171'
-                      : '#facc15'
+                  p.enabled === false
+                    ? '#6b7280'
+                    : p.status === 'connected'
+                      ? 'var(--accent-bright)'
+                      : p.status === 'offline'
+                        ? '#f87171'
+                        : '#facc15'
               }}
-              title={p.status}
+              title={p.enabled === false ? 'disabled' : p.status}
             >
               ● {p.id}
             </span>
             <span className="font-mono text-[10px] text-dim">{p.transport}</span>
-            {p.status === 'connected' && (
+            {p.enabled !== false && p.status === 'connected' && (
               <span className="font-mono text-[10px] text-dim">{p.toolCount ?? 0} tools</span>
             )}
-            <button
-              onClick={() =>
-                void window.cronus.mcp.test(p.id).then((state) => {
-                  setMcpPeers((prev) => prev.map((x) => (x.id === state.id ? state : x)))
-                })
-              }
-              title="Reconnect and count its tools"
-              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
-            >
-              Test
-            </button>
+            {p.enabled !== false && (
+              <button
+                onClick={() =>
+                  void window.cronus.mcp.test(p.id).then((state) => {
+                    setMcpPeers((prev) => prev.map((x) => (x.id === state.id ? state : x)))
+                  })
+                }
+                title="Reconnect and count its tools"
+                className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+              >
+                Test
+              </button>
+            )}
             <button
               onClick={() =>
                 void window.cronus.mcp.setEnabled(p.id, p.enabled === false).then(() => {
@@ -939,11 +945,13 @@ export function SettingsPanel(): React.JSX.Element {
         group: 'mcp' as const,
         sub: 'GUEST PEERS',
         hint:
-          p.status === 'offline'
-            ? p.error || 'offline — press Test to retry'
-            : p.status === 'connected'
-              ? `connected · ${p.toolCount ?? 0} tools · ${p.transport}`
-              : 'connecting…',
+          p.enabled === false
+            ? 'disabled — tools hidden from the model (Enable to restore)'
+            : p.status === 'offline'
+              ? p.error || 'offline — press Test to retry'
+              : p.status === 'connected'
+                ? `connected · ${p.toolCount ?? 0} tools · ${p.transport}`
+                : 'connecting…',
         keywords: `mcp guest ${p.id} ${p.name} ${p.transport}`,
         render: () => (
           <div className="flex flex-wrap items-center gap-2">
@@ -951,31 +959,35 @@ export function SettingsPanel(): React.JSX.Element {
               className="font-mono text-[10px]"
               style={{
                 color:
-                  p.status === 'connected'
-                    ? 'var(--accent-bright)'
-                    : p.status === 'offline'
-                      ? '#f87171'
-                      : '#facc15'
+                  p.enabled === false
+                    ? '#6b7280'
+                    : p.status === 'connected'
+                      ? 'var(--accent-bright)'
+                      : p.status === 'offline'
+                        ? '#f87171'
+                        : '#facc15'
               }}
-              title={p.status}
+              title={p.enabled === false ? 'disabled' : p.status}
             >
               ● {p.id}
             </span>
             <span className="font-mono text-[10px] text-dim">{p.transport}</span>
-            {p.status === 'connected' && (
+            {p.enabled !== false && p.status === 'connected' && (
               <span className="font-mono text-[10px] text-dim">{p.toolCount ?? 0} tools</span>
             )}
-            <button
-              onClick={() =>
-                void window.cronus.mcp.test(p.id).then((state) => {
-                  setMcpPeers((prev) => prev.map((x) => (x.id === state.id ? state : x)))
-                })
-              }
-              title="Reconnect and count its tools"
-              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
-            >
-              Test
-            </button>
+            {p.enabled !== false && (
+              <button
+                onClick={() =>
+                  void window.cronus.mcp.test(p.id).then((state) => {
+                    setMcpPeers((prev) => prev.map((x) => (x.id === state.id ? state : x)))
+                  })
+                }
+                title="Reconnect and count its tools"
+                className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+              >
+                Test
+              </button>
+            )}
             <button
               onClick={() =>
                 void window.cronus.mcp.setEnabled(p.id, p.enabled === false).then(() => {
