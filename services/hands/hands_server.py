@@ -251,19 +251,43 @@ def tool_type(args):
     # SendInput with KEYEVENTF_UNICODE sends the raw chars — the only reliable
     # way to get arbitrary text (incl. symbols, non-US layouts) into a field.
     KEYEVENTF_UNICODE = 0x0004
-    ins = []
+
+    # THE FRAGMENT BUG: firing 40+ synthetic keystrokes at a window that just
+    # received focus loses the early chars — the target hasn't finished
+    # activating, and its message queue drops what it can't digest. Chunk
+    # with dwells so the window keeps up, and give it a beat to activate.
+    CHARS_PER_CHUNK = 12
+    CHUNK_DWELL = 0.06   # seconds between chunks
+    START_DWELL = 0.25   # let the focused window finish activating
+
+    chunks = []
+    buf = []
     for ch in text:
-        if ch == "\n":
-            ins.append(_key(VK["enter"]))
-        elif ch == "\t":
-            ins.append(_key(VK["tab"]))
-        else:
-            ins.append(INPUT(type=INPUT_KEYBOARD, _pad=0,
-                             u=_INPUT_UNION(ki=KEYBDINPUT(
-                                 wVk=0, wScan=ord(ch),
-                                 dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=None))))
-    _send(ins)
-    return f"typed {len(text)} chars"
+        buf.append(ch)
+        if len(buf) >= CHARS_PER_CHUNK:
+            chunks.append("".join(buf))
+            buf = []
+    if buf:
+        chunks.append("".join(buf))
+
+    time.sleep(START_DWELL)  # let the focused window finish activating
+    for i, chunk in enumerate(chunks):
+        ins = []
+        for ch in chunk:
+            if ch == "\n":
+                ins.append(_key(VK["enter"]))
+            elif ch == "\t":
+                ins.append(_key(VK["tab"]))
+            else:
+                ins.append(INPUT(type=INPUT_KEYBOARD, _pad=0,
+                                 u=_INPUT_UNION(ki=KEYBDINPUT(
+                                     wVk=0, wScan=ord(ch),
+                                     dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=None))))
+        _send(ins)
+        if i < len(chunks) - 1:
+            time.sleep(CHUNK_DWELL)
+
+    return f"typed {len(text)} chars in {len(chunks)} chunks"
 
 
 def tool_scroll(args):
