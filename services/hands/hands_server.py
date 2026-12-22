@@ -377,6 +377,15 @@ def tool_hotkey(args):
     parts = _parse_combo(combo)
     if not parts:
         return "no keys given"
+    # THE FOCUS WAR (2026-12-22, battery test 6): Ctrl+A fired into the Cronus
+    # HUD because hotkey had no target — only hands_type got a window param.
+    # Same gap class as click/press_key; window param now on hotkey + press_key.
+    target = args.get("window")
+    if target:
+        hwnd = _find_hwnd_by_title(target)
+        if hwnd is None:
+            return f"no visible window matching {target!r}"
+        _activate(hwnd)
     vks = [v for v in _combo_to_vks(parts) if v]
     if not vks:
         return f"hotkey '{combo}': no recognized keys in combo"
@@ -405,8 +414,14 @@ def tool_press_key(args):
     vk = VK.get(key)
     if vk is None:
         return f"unknown key '{key}'"
+    target = args.get("window")
+    if target:
+        hwnd = _find_hwnd_by_title(target)
+        if hwnd is None:
+            return f"no visible window matching {target!r}"
+        _activate(hwnd)
     _press(vk)
-    return f"pressed {key}"
+    return f"pressed {key}" + (f" into {target!r}" if target else "")
 
 
 def tool_launch(args):
@@ -641,19 +656,25 @@ TOOLS = [
     },
     {
         "name": "hands_hotkey",
-        "description": "Press a modifier combo, e.g. 'Ctrl+S', 'Alt+Tab', 'Ctrl+Shift+Esc'.",
+        "description": "Press a modifier combo, e.g. 'Ctrl+S', 'Ctrl+Shift+Esc'. With 'window': activates that window by title substring first, then sends the combo (recommended — without it the combo lands wherever focus currently is, which is often Cronus's own HUD).",
         "inputSchema": {
             "type": "object",
-            "properties": {"keys": {"type": "string", "description": "combo like 'Ctrl+S'"}},
+            "properties": {
+                "keys": {"type": "string", "description": "combo like 'Ctrl+S'"},
+                "window": {"type": "string", "description": "optional title substring of the target window"},
+            },
             "required": ["keys"],
         },
     },
     {
         "name": "hands_press_key",
-        "description": "Press a single key: Escape, Enter, Tab, arrows (left/right/up/down), F1-F12, letters, digits, etc.",
+        "description": "Press a single key: Escape, Enter, Tab, arrows (left/right/up/down), F1-F12, letters, digits, etc. With 'window': activates that window by title substring first (recommended — without it the key lands wherever focus currently is).",
         "inputSchema": {
             "type": "object",
-            "properties": {"key": {"type": "string", "description": "key name, e.g. 'Escape'"}},
+            "properties": {
+                "key": {"type": "string", "description": "key name, e.g. 'Escape'"},
+                "window": {"type": "string", "description": "optional title substring of the target window"},
+            },
             "required": ["key"],
         },
     },
