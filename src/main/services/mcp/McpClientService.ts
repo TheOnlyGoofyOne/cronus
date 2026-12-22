@@ -220,7 +220,11 @@ export class McpClientService {
         // we never end up with two hands servers (2026-12-22: two PIDs, one
         // ghost). Kill-orphans-then-spawn-fresh is the Kokoro "is it already
         // up?" check, inverted: scripts here are ours alone, no shared service.
-        sweepOrphans(peer)
+        // THE RACE (2026-12-22, caught same night): the sweep is a PowerShell
+        // subprocess that takes 1-2s to get going — fire-and-forget meant it
+        // landed AFTER the fresh spawn and killed the new child instead of the
+        // orphan. It must AWAIT completion before we spawn.
+        await sweepOrphans(peer)
         // bare spawn — kill() now actually kills the peer (no cmd.exe in between)
         void this.connect(peer.id)
       }
@@ -641,19 +645,25 @@ export class McpClientService {
  * the board UI too) are never swept. Best-effort: fires and forgets, never
  * blocks boot. Only called at init(), before this instance spawns anything.
  */
-function sweepOrphans(peer: McpPeer): void {
+function sweepOrphans(peer: McpPeer): Promise<void> {
   const script = /([\w.-]+\.(?:py|js|cjs|mjs))\b/i.exec(peer.command ?? '')?.[1]
-  if (!script) return
+  if (!script) return Promise.resolve()
   const ps =
     `Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' OR Name='node.exe'" | ` +
     `Where-Object { $_.CommandLine -like '*${script}*' } | ` +
     `ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
-  try {
-    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
-      windowsHide: true,
-      stdio: 'ignore'
-    })
-  } catch {
-    // sweep is best-effort; a failed sweep just means we spawn next to an orphan
-  }
+  // Resolves when PowerShell exits (or instantly on spawn failure) — the
+  // caller MUST await before spawning, or the sweep kills the fresh child.
+  return new Promise((resolve) => {
+    try {
+      const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+        windowsHide: true,
+        stdio: 'ignore'
+      })
+      p.on('close', () => resolve())
+      p.on('error', () => resolve())
+    } catch {
+      resolve()
+    }
+  })
 }
