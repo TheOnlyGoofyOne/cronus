@@ -377,16 +377,24 @@ def tool_hotkey(args):
     parts = _parse_combo(combo)
     if not parts:
         return "no keys given"
-    vks = _combo_to_vks(parts)
+    vks = [v for v in _combo_to_vks(parts) if v]
+    if not vks:
+        return f"hotkey '{combo}': no recognized keys in combo"
+    mods = vks[:-1]
     # Hold modifiers down, tap the final key, release modifiers in reverse —
     # each state change its own SendInput so the target window can't lose an up.
-    for vk in vks[:-1]:
-        _send([_key_down(vk)])
-        time.sleep(0.015)
-    _press(vks[-1])
-    for vk in reversed(vks[:-1]):
-        _send([_key_up(vk)])
-        time.sleep(0.015)
+    # The finally block is GHOST INSURANCE: whatever happens (exception mid-
+    # combo, partial send), every modifier goes back UP before we return —
+    # a logically-down Ctrl is how the 2026-12-20 jam started.
+    try:
+        for vk in mods:
+            _send([_key_down(vk)])
+            time.sleep(0.015)
+        _press(vks[-1])
+    finally:
+        for vk in reversed(mods):
+            _send([_key_up(vk)])
+            time.sleep(0.015)
     return f"hotkey {combo}"
 
 

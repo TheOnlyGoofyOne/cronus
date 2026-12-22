@@ -215,10 +215,27 @@ export class McpClientService {
         continue
       }
       if (peer.transport === 'stdio') {
+        // THE ORPHAN SWEEP: a previous Cronus life (crash, //F, kill) leaks its
+        // stdio children — before-quit never runs. Sweeping BEFORE spawn means
+        // we never end up with two hands servers (2026-12-22: two PIDs, one
+        // ghost). Kill-orphans-then-spawn-fresh is the Kokoro "is it already
+        // up?" check, inverted: scripts here are ours alone, no shared service.
+        sweepOrphans(peer)
         // bare spawn — kill() now actually kills the peer (no cmd.exe in between)
         void this.connect(peer.id)
       }
       // http peers stay lazy — connect() fires on first tool use
+    }
+  }
+
+  /**
+   * Called from app 'before-quit': kill every stdio child we spawned so a clean
+   * quit leaves ZERO orphans. (Kokoro is deliberately NOT here — it's a
+   * separately-managed persistent service, not an MCP child.)
+   */
+  shutdown(): void {
+    for (const id of [...this.procs.keys()]) {
+      this.killProc(id)
     }
   }
 
@@ -614,5 +631,29 @@ export class McpClientService {
         .join('\n')
     }
     return JSON.stringify(result).slice(0, 2000)
+  }
+}
+
+/**
+ * Kill OS-level orphans of a stdio peer's script (left by a previous Cronus
+ * life). ONLY touches python/node processes whose command line names the
+ * peer's script — exes that double as shared services (taskboard.exe serves
+ * the board UI too) are never swept. Best-effort: fires and forgets, never
+ * blocks boot. Only called at init(), before this instance spawns anything.
+ */
+function sweepOrphans(peer: McpPeer): void {
+  const script = /([\w.-]+\.(?:py|js|cjs|mjs))\b/i.exec(peer.command ?? '')?.[1]
+  if (!script) return
+  const ps =
+    `Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' OR Name='node.exe'" | ` +
+    `Where-Object { $_.CommandLine -like '*${script}*' } | ` +
+    `ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+  try {
+    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+      windowsHide: true,
+      stdio: 'ignore'
+    })
+  } catch {
+    // sweep is best-effort; a failed sweep just means we spawn next to an orphan
   }
 }

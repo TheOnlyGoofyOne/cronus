@@ -57,7 +57,9 @@ try {
 if (!app.isPackaged && process.env.CRONUS_USER_DATA) app.setPath('userData', process.env.CRONUS_USER_DATA)
 
 // dev only: expose CDP so tooling can inspect the running renderer
-if (!app.isPackaged) app.commandLine.appendSwitch('remote-debugging-port', '9223')
+// 9224, not 9223: a zombie kernel socket on 9223 (dead-PID listener leak,
+// 2026-12-22) blocks rebinding until reboot — bind() fails with 0x2740.
+if (!app.isPackaged) app.commandLine.appendSwitch('remote-debugging-port', '9224')
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -504,6 +506,7 @@ if (!gotLock) {
     stats.stop()
     workspace.dispose() // kills the persistent terminal + file watcher
     preview.dispose() // stops the static preview server
+    mcp.shutdown() // kills every stdio MCP child — zero orphans on clean quit
     void browser.close() // also closes the media tab
   })
 
