@@ -413,12 +413,24 @@ def tool_launch(args):
     app = str(args.get("app", "")).strip()
     if not app:
         return "no app given"
-    # resolve through cmd start so paths with spaces + .exe names both work
+    # THE FALSE-POSITIVE LAUNCH (2026-12-22, hands battery test 2): `start "" "x"`
+    # via cmd.exe returns instantly whether or not the target exists, so the
+    # tool said "launched" twice with zero windows to show. Now: os.startfile
+    # (ShellExecute) — resolves PATH names, full paths, URLs, and RAISES
+    # synchronously on failure. Fallback to cmd start only if startfile balks.
+    # And the return text itself demands window-list verification, because
+    # spawn-success != window-exists.
     try:
-        subprocess.Popen(f'start "" "{app}"', shell=True)
-        return f"launched {app}"
+        os.startfile(app)
+    except OSError:
+        try:
+            subprocess.Popen(f'start "" "{app}"', shell=True)
+        except Exception as e:  # noqa: BLE001
+            return f"launch failed: {e}"
     except Exception as e:  # noqa: BLE001
         return f"launch failed: {e}"
+    return (f"launched {app} — VERIFICATION REQUIRED: call hands_window_list and "
+            f"confirm the app's window title actually appears before claiming success")
 
 
 # Color name -> (R, G, B) for the highlight fill. GDI brushes take 0xBBGGRR.
