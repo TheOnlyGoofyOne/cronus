@@ -315,26 +315,32 @@ def tool_type(args):
     # batches work. So: send one char at a time with a short dwell. Slow but
     # complete — 43 chars in ~1.3s, invisible to the user.
     time.sleep(0.25)  # let the focused window finish activating
-    dropped = 0
+    # THE BLOCKING-TYPE BUG (2026-12-22, battery test 7b): char-per-call at
+    # 30ms dwell made 720 chars take ~22s — over the client's 8s timeout — and
+    # the server is single-threaded, so every OTHER hands call queued behind
+    # the type and timed out too ("hands unresponsive"). Whole batches >59
+    # events get rejected wholesale (fragment bug), but small chunks are fine:
+    # 12 events/call with a short dwell types 720 chars in ~0.6s.
+    events = []
     for ch in text:
         if ch == "\n":
-            ins = _key(VK["enter"])
+            events.append(_key(VK["enter"]))
         elif ch == "\t":
-            ins = _key(VK["tab"])
+            events.append(_key(VK["tab"]))
         else:
-            ins = INPUT(type=INPUT_KEYBOARD, _pad=0,
+            events.append(INPUT(type=INPUT_KEYBOARD, _pad=0,
                         u=_INPUT_UNION(ki=KEYBDINPUT(
                             wVk=0, wScan=ord(ch),
-                            dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=None)))
-        sent = user32.SendInput(1, ctypes.byref(ins), ctypes.sizeof(INPUT))
-        if sent != 1:
-            dropped += 1
-            # one retry after a beat (input queue may be momentarily busy)
-            time.sleep(0.02)
-            sent = user32.SendInput(1, ctypes.byref(ins), ctypes.sizeof(INPUT))
-            if sent != 1:
-                log(f"char {ch!r} dropped after retry")
-        time.sleep(0.03)
+                            dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=None))))
+    dropped = 0
+    CHUNK = 12
+    for i in range(0, len(events), CHUNK):
+        chunk = events[i:i + CHUNK]
+        sent = _send(chunk)  # helper retries the missing tail once
+        if sent < len(chunk):
+            dropped += len(chunk) - sent
+            log(f"type chunk {i}: {sent}/{len(chunk)}")
+        time.sleep(0.01)
 
     note = f", {dropped} chars dropped" if dropped else ""
     return f"typed {len(text)} chars{target_note}{note}"
