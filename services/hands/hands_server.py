@@ -520,7 +520,45 @@ def _draw_highlight(x, y, w, h, ms, color):
 
     user32.DefWindowProcW.restype = ctypes.c_ssize_t
     user32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    # 64-BIT HYGIENE (2026-12-22 crash hunt, bisected old-vs-new: the OLD code
+    # segfaulted 1-in-3 runs, this is pre-existing, not the stuck-box edit).
+    # Without argtypes/restype, ctypes assumes 32-bit C ints — every HWND and
+    # HINSTANCE got truncated, then sign-extended back to 64 bits on the NEXT
+    # call. Any handle above 0x7FFFFFFF became garbage -> intermittent AV
+    # (exit 0xC0000409 / SIGSEGV) that killed the whole server mid-highlight.
+    # That is why the box sometimes rendered and sometimes took the process
+    # down with it. Every call in this path now declares its true types.
+    kernel32.GetModuleHandleW.restype = wt.HINSTANCE
+    user32.RegisterClassExW.argtypes = [ctypes.POINTER(WNDCLASSEXW)]
+    user32.RegisterClassExW.restype = wt.WORD  # ATOM = c_ushort
+    user32.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD,
+                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                       wt.HWND, wt.HANDLE, wt.HINSTANCE, ctypes.c_void_p]  # lpParam: None allowed
+    user32.CreateWindowExW.restype = wt.HWND
+    user32.IsWindow.argtypes = [wt.HWND]; user32.IsWindow.restype = wt.BOOL
+    user32.IsWindowVisible.argtypes = [wt.HWND]; user32.IsWindowVisible.restype = wt.BOOL
+    user32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]; user32.ShowWindow.restype = wt.BOOL
+    user32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, ctypes.c_int, wt.UINT]
+    user32.SetWindowPos.restype = wt.BOOL
+    user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    user32.PostMessageW.restype = wt.BOOL
+    user32.DestroyWindow.argtypes = [wt.HWND]; user32.DestroyWindow.restype = wt.BOOL
+    user32.GetMessageW.argtypes = [ctypes.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT]
+    user32.TranslateMessage.argtypes = [ctypes.POINTER(wt.MSG)]
+    user32.DispatchMessageW.argtypes = [ctypes.POINTER(wt.MSG)]  # real API takes const MSG* — byref, NOT by-value
+    user32.DispatchMessageW.restype = ctypes.c_ssize_t  # LRESULT; not in wintypes
+    # paint path (called from wndproc, same truncation hazard)
+    user32.BeginPaint.argtypes = [wt.HWND, ctypes.POINTER(PAINTSTRUCT)]
+    user32.BeginPaint.restype = wt.HDC
+    user32.GetClientRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
+    user32.GetClientRect.restype = wt.BOOL
+    user32.EndPaint.argtypes = [wt.HWND, ctypes.POINTER(PAINTSTRUCT)]
+    user32.EndPaint.restype = wt.BOOL
+    user32.FillRect.argtypes = [wt.HDC, ctypes.POINTER(wt.RECT), wt.HBRUSH]
     gdi32 = ctypes.windll.gdi32
+    gdi32.CreateSolidBrush.argtypes = [wt.COLORREF]; gdi32.CreateSolidBrush.restype = wt.HBRUSH
+    gdi32.DeleteObject.argtypes = [wt.HANDLE]; gdi32.DeleteObject.restype = wt.BOOL
     bgr = (color[2] << 16) | (color[1] << 8) | color[0]  # RGB -> 0xBBGGRR
 
     @ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
