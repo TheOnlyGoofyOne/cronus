@@ -241,12 +241,152 @@ def _get_cursor():
     return p.x, p.y
 
 
+# ── Own-window target guard (BUILD 1, CRN-1) ─────────────────────────────
+# Never aim hands at our own harness windows. Injecting clicks/keys into our
+# own HUD is self-sabotage - the Cronus HUD ate focus and clicks all through
+# the 2026-12-22/23 battery nights. Titles matching these patterns are refused
+# BEFORE injection; force=true is the documented override for the rare legit
+# case (e.g. deliberately testing the HUD itself).
+PROTECTED_TITLE_PATTERNS = ("cronus", "cosmos")
+
+GA_ROOT = 2
+
+
+def _title_of(hwnd):
+    if not hwnd:
+        return ""
+    n = user32.GetWindowTextLengthW(hwnd)
+    buf = ctypes.create_unicode_buffer(n + 1)
+    user32.GetWindowTextW(hwnd, buf, n + 1)
+    return buf.value
+
+
+def _is_protected_title(title):
+    t = (title or "").lower()
+    return any(p in t for p in PROTECTED_TITLE_PATTERNS)
+
+
+def _window_under_point(x, y):
+    """Top-level window owning screen point (x,y), or None."""
+    try:
+        user32.WindowFromPoint.restype = ctypes.c_void_p
+        user32.WindowFromPoint.argtypes = [wt.POINT]
+        hwnd = user32.WindowFromPoint(wt.POINT(int(x), int(y)))
+        if not hwnd:
+            return None
+        user32.GetAncestor.restype = ctypes.c_void_p
+        top = user32.GetAncestor(hwnd, GA_ROOT)
+        return top or hwnd
+    except Exception as e:  # noqa: BLE001
+        log(f"window-under-point failed: {e}")
+        return None
+
+
+def _protected_at(x, y, args):
+    """Guard refusal message if (x,y) sits on a protected window, else None."""
+    if bool(args.get("force", False)):
+        return None
+    title = _title_of(_window_under_point(x, y))
+    if _is_protected_title(title):
+        return (f"refused: ({x},{y}) lands on {title!r} - our own harness window. "
+                f"Hands never target the HUD. Use force=true to override.")
+    return None
+
+
+def _protected_window(target, hwnd, args):
+    """Guard refusal message if the named window is protected, else None."""
+    if bool(args.get("force", False)):
+        return None
+    title = _title_of(hwnd)
+    if _is_protected_title(title):
+        return (f"refused: {target!r} ({title!r}) is our own harness window - "
+                f"hands never target the HUD. Use force=true to override.")
+    return None
+
+
 # ── tool implementations ────────────────────────────────────────────────────
+
+
+# --- Clipboard helpers (OURS, not OpenSkydive's — they SendInput everything;
+# this is our fix for the 720-char payload ceiling: paste long text in one
+# Ctrl+V instead of chunking keystrokes). 64-bit handle hygiene per commit
+# 2465a6b's lesson: EVERY handle-crossing call gets true argtypes/restypes.
+CF_UNICODETEXT = 13
+GMEM_MOVEABLE = 0x0042
+
+
+def _clipboard_get_text():
+    """Current clipboard text, or None. Best effort — never raises."""
+    try:
+        kernel32 = ctypes.windll.kernel32
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        user32.GetClipboardData.restype = ctypes.c_void_p
+        user32.GetClipboardData.argtypes = [ctypes.c_uint]
+        user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+        if not user32.OpenClipboard(None):
+            return None
+        try:
+            if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
+                return None
+            h = user32.GetClipboardData(CF_UNICODETEXT)
+            if not h:
+                return None
+            p = kernel32.GlobalLock(h)
+            if not p:
+                return None
+            try:
+                return ctypes.c_wchar_p(p).value
+            finally:
+                kernel32.GlobalUnlock(h)
+        finally:
+            user32.CloseClipboard()
+    except Exception as e:  # noqa: BLE001
+        log(f"clipboard get failed: {e}")
+        return None
+
+
+def _clipboard_set_text(text):
+    """Put text on the clipboard. True on success. Never raises."""
+    try:
+        kernel32 = ctypes.windll.kernel32
+        kernel32.GlobalAlloc.restype = ctypes.c_void_p
+        kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+        user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+        if not user32.OpenClipboard(None):
+            return False
+        try:
+            user32.EmptyClipboard()
+            data = text.encode("utf-16-le") + b"\x00\x00"
+            h = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+            if not h:
+                return False
+            p = kernel32.GlobalLock(h)
+            if not p:
+                return False
+            try:
+                ctypes.memmove(p, data, len(data))
+            finally:
+                kernel32.GlobalUnlock(h)
+            return bool(user32.SetClipboardData(CF_UNICODETEXT, h))
+        finally:
+            user32.CloseClipboard()
+    except Exception as e:  # noqa: BLE001
+        log(f"clipboard set failed: {e}")
+        return False
 
 
 def tool_click(args):
     x = int(args.get("x", 0))
     y = int(args.get("y", 0))
+    prot = _protected_at(x, y, args)
+    if prot:
+        return prot
     button = str(args.get("button", "left")).lower()
     double = bool(args.get("double", False))
     _move_cursor(x, y)
@@ -325,6 +465,9 @@ def tool_type(args):
         hwnd = _find_hwnd_by_title(target)
         if hwnd is None:
             return f"no visible window matching {target!r}"
+        prot = _protected_window(target, hwnd, args)
+        if prot:
+            return prot
         activated = _activate(hwnd)
         if not activated:
             log(f"activate FAILED for {target!r} (hwnd={hwnd}); typing anyway")
@@ -341,6 +484,31 @@ def tool_type(args):
     # batches work. So: send one char at a time with a short dwell. Slow but
     # complete — 43 chars in ~1.3s, invisible to the user.
     time.sleep(0.25)  # let the focused window finish activating
+
+    # LONG TEXT → CLIPBOARD PASTE (our 720-char-ceiling fix): one Ctrl+V
+    # instead of chunked keystrokes. Previous clipboard contents are saved
+    # and restored around the paste. Fall through to SendInput if the
+    # clipboard is unavailable (locked by another app, etc.).
+    PASTE_THRESHOLD = 200
+    if len(text) >= PASTE_THRESHOLD and str(args.get("method", "auto")) != "sendinput":
+        prev = _clipboard_get_text()
+        if _clipboard_set_text(text):
+            _send([_key_down(VK["ctrl"]), _key_down(VK["v"]),
+                   _key_up(VK["v"]), _key_up(VK["ctrl"])])
+            time.sleep(0.5)  # let the target digest the paste before restore
+            if prev is not None:
+                _clipboard_set_text(prev)
+            log(f"pasted {len(text)} chars via clipboard")
+            return (f"pasted {len(text)} chars{target_note} via clipboard"
+                    + (" — previous clipboard restored" if prev is not None else ""))
+        log("clipboard paste unavailable — falling back to chunked SendInput")
+
+    # FOREGROUND GUARD (scavenged from OpenSkydive's _type_win): if the focus
+    # window changes mid-type, STOP — the remaining chars would land in the
+    # wrong app. Checked per chunk (~12 chars of granularity, near-free).
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    start_hwnd = user32.GetForegroundWindow()
+
     # THE BLOCKING-TYPE BUG (2026-12-22, battery test 7b): char-per-call at
     # 30ms dwell made 720 chars take ~22s — over the client's 8s timeout — and
     # the server is single-threaded, so every OTHER hands call queued behind
@@ -361,6 +529,10 @@ def tool_type(args):
     dropped = 0
     CHUNK = 12
     for i in range(0, len(events), CHUNK):
+        if i > 0 and start_hwnd and user32.GetForegroundWindow() != start_hwnd:
+            return (f"input interrupted after ~{i} chars — the foreground "
+                    f"window changed mid-type. Check the destination "
+                    f"before retrying.")
         chunk = events[i:i + CHUNK]
         sent = _send(chunk)  # helper retries the missing tail once
         if sent < len(chunk):
@@ -375,6 +547,23 @@ def tool_type(args):
 def tool_scroll(args):
     dx = int(args.get("dx", 0))
     dy = int(args.get("dy", 0))
+    x = args.get("x")
+    y = args.get("y")
+    # POINT SCROLL (scavenged from OpenSkydive's real.py): with x,y the cursor
+    # moves to the target FIRST so the wheel lands on the intended window,
+    # then placement is verified — if something moved the cursor mid-move the
+    # wheel would scroll the wrong pane, so abort honestly instead.
+    if x is not None and y is not None:
+        x, y = int(x), int(y)
+        prot = _protected_at(x, y, args)
+        if prot:
+            return prot.replace("lands on", "scroll target lands on")
+        _move_cursor(x, y)
+        time.sleep(0.05)
+        cx, cy = _get_cursor()
+        if abs(cx - x) > 8 or abs(cy - y) > 8:
+            return (f"scroll aborted: cursor landed at ({cx},{cy}), not ({x},{y}) "
+                    f"— something moved it. Check the target before retrying.")
     WHEEL_DELTA = 120
     ins = []
     if dy:
@@ -383,8 +572,8 @@ def tool_scroll(args):
         ins.append(_mouse(flags=MOUSEEVENTF_WHEEL | 0x00010000, data=-dx * WHEEL_DELTA))
     n = _send(ins) if ins else 0
     if bool(args.get("ping", True)):
-        cx, cy = _get_cursor()
-        _auto_ping({"shape": "circle", "x": cx, "y": cy, "w": 0, "h": 0,
+        px, py = (x, y) if (x is not None and y is not None) else _get_cursor()
+        _auto_ping({"shape": "circle", "x": px, "y": py, "w": 0, "h": 0,
                     "color_hex": PING_ACCENT, "ping": True,
                     "label": f"scroll dx={dx} dy={dy}"})
     return f"scrolled dx={dx} dy={dy}"
@@ -422,6 +611,9 @@ def tool_hotkey(args):
         hwnd = _find_hwnd_by_title(target)
         if hwnd is None:
             return f"no visible window matching {target!r}"
+        prot = _protected_window(target, hwnd, args)
+        if prot:
+            return prot
         _activate(hwnd)
     vks = [v for v in _combo_to_vks(parts) if v]
     if not vks:
@@ -456,6 +648,9 @@ def tool_press_key(args):
         hwnd = _find_hwnd_by_title(target)
         if hwnd is None:
             return f"no visible window matching {target!r}"
+        prot = _protected_window(target, hwnd, args)
+        if prot:
+            return prot
         _activate(hwnd)
     _press(vk)
     return f"pressed {key}" + (f" into {target!r}" if target else "")
@@ -838,16 +1033,33 @@ def tool_drag(args):
         pts = [(x, y), (int(to_x), int(to_y))]
     else:
         return "drag needs to_x/to_y or a 'path' list of [x,y] points"
+    prot = _protected_at(pts[0][0], pts[0][1], args)
+    if prot:
+        return prot.replace("lands on", "drag origin lands on")
     _move_cursor(*pts[0])
     time.sleep(0.05)
     _send([_mouse(flags=down_f)])
     time.sleep(0.08)  # let the target see the press before we move
     STEPS = 12
+    guard = bool(args.get("guard", True))
     for (ax, ay), (bx, by) in zip(pts, pts[1:]):
         for i in range(1, STEPS + 1):
-            _move_cursor(int(ax + (bx - ax) * i / STEPS),
-                         int(ay + (by - ay) * i / STEPS))
+            ex = int(ax + (bx - ax) * i / STEPS)
+            ey = int(ay + (by - ay) * i / STEPS)
+            _move_cursor(ex, ey)
             time.sleep(0.008)
+            # TAKEOVER GUARD (scavenged from OpenSkydive, their 16px
+            # threshold): if the cursor drifts from our planned path, a human
+            # grabbed the mouse mid-drag — release the button safely and
+            # abort instead of yanking their pointer or dropping the item
+            # somewhere dumb.
+            if guard:
+                cx2, cy2 = _get_cursor()
+                if abs(cx2 - ex) > 16 or abs(cy2 - ey) > 16:
+                    _send([_mouse(flags=up_f)])
+                    return (f"drag cancelled at ({cx2},{cy2}): the mouse was "
+                            f"taken over mid-drag (expected ~({ex},{ey})). "
+                            f"Button released — nothing was dropped.")
     time.sleep(0.05)
     _send([_mouse(flags=up_f)])
     cx, cy = _get_cursor()
@@ -927,7 +1139,7 @@ TOOLS = [
     },
     {
         "name": "hands_type",
-        "description": "Type text (Unicode-safe). Newlines/tabs become Enter/Tab. With 'window': activates that window by title substring first, then types into it (recommended). Without 'window': types at whatever currently has focus.",
+        "description": "Type text (Unicode-safe). Newlines/tabs become Enter/Tab. Text of 200+ chars is pasted via clipboard instead (previous clipboard contents restored after). With 'window': activates that window by title substring first, then types into it (recommended). Without 'window': types at whatever currently has focus. Aborts honestly if the foreground window changes mid-type.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -939,13 +1151,15 @@ TOOLS = [
     },
     {
         "name": "hands_scroll",
-        "description": "Scroll the wheel. dy positive = scroll down, dx positive = scroll right.",
+        "description": "Scroll the wheel. dy positive = scroll down, dx positive = scroll right. Optional x,y: move the cursor to that point first (point-scroll a specific window/pane), verified before the wheel fires.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "dx": {"type": "integer"},
                 "dy": {"type": "integer"},
-                "ping": {"type": "boolean", "description": "flash an amber halo at the cursor (default true)"},
+                "x": {"type": "integer", "description": "optional: scroll AT this point (cursor moves there first)"},
+                "y": {"type": "integer"},
+                "ping": {"type": "boolean", "description": "flash an amber halo at the scroll point (default true)"},
             },
         },
     },
@@ -1025,6 +1239,7 @@ TOOLS = [
                 "path": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}},
                          "description": "optional list of [x,y] waypoints (overrides to_x/to_y)"},
                 "button": {"type": "string", "enum": ["left", "right"]},
+                "guard": {"type": "boolean", "description": "abort safely if the user grabs the mouse mid-drag (default true)"},
                 "ping": {"type": "boolean", "description": "flash an amber arrow start->end after the drag (default true)"},
             },
             "required": ["x", "y"],
