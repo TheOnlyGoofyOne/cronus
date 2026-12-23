@@ -252,6 +252,14 @@ export const cronusApi = {
     onNotify: (cb: (n: NotificationPayload) => void): Unsubscribe => subscribe(IPC.NOTIFY, cb),
     windowControl: (action: WindowControlAction): Promise<void> =>
       ipcRenderer.invoke(IPC.WINDOW_CONTROL, action),
+    // frameless window has no native resize border on Windows — the renderer
+    // detects edge hovers and streams cursor deltas here (same manual-drag
+    // pattern the orb uses for moving)
+    resizeEdge: (edge: string, dx: number, dy: number): void =>
+      ipcRenderer.send(IPC.WINDOW_RESIZE_EDGE, edge, dx, dy),
+    // live maximize/restore state + bounds (titlebar icon, resize debug)
+    windowState: (): Promise<{ maximized: boolean; bounds: Electron.Rectangle | null }> =>
+      ipcRenderer.invoke(IPC.WINDOW_STATE),
     openExternal: (url: string): Promise<void> =>
       ipcRenderer.invoke(IPC.APP_OPEN_EXTERNAL, url),
     setMode: (mode: WindowMode): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_SET_MODE, mode),

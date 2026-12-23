@@ -326,4 +326,50 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
         break
     }
   })
+
+  // Live window state for the renderer: the titlebar maximize icon needs to
+  // know maximize vs restore, and the edge-resize debug probes check whether
+  // isMaximized() is stuck true (which would make the resize guard eat drags).
+  ipcMain.handle(IPC.WINDOW_STATE, () => {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return { maximized: false, bounds: null }
+    return { maximized: win.isMaximized(), bounds: win.getBounds() }
+  })
+
+  // Frameless windows lose their native resize border on Windows, so the
+  // renderer streams edge-drag cursor deltas here and we re-bound the window
+  // ourselves. Minimum sizes match createWindow()'s 1100x700 floor; when a
+  // clamp bites on a west/north edge the origin shifts so the opposite edge
+  // stays put.
+  ipcMain.on(IPC.WINDOW_RESIZE_EDGE, (_e, edge: string, dx: number, dy: number) => {
+    const win = getWindow()
+    if (!win || win.isDestroyed() || win.isMaximized()) return
+    const MIN_W = 1100
+    const MIN_H = 700
+    let { x, y, width, height } = win.getBounds()
+    if (edge.includes('e')) width += dx
+    if (edge.includes('w')) {
+      x += dx
+      width -= dx
+    }
+    if (edge.includes('s')) height += dy
+    if (edge.includes('n')) {
+      y += dy
+      height -= dy
+    }
+    if (width < MIN_W) {
+      if (edge.includes('w')) x -= MIN_W - width
+      width = MIN_W
+    }
+    if (height < MIN_H) {
+      if (edge.includes('n')) y -= MIN_H - height
+      height = MIN_H
+    }
+    win.setBounds({
+      x: Math.round(x),
+      y: Math.round(y),
+      width: Math.round(width),
+      height: Math.round(height)
+    })
+  })
 }

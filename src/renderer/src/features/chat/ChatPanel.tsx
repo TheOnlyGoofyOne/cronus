@@ -62,6 +62,9 @@ export function ChatPanel(): React.JSX.Element {
   const sessions = useAssistantStore((s) => s.sessions)
   const currentSessionId = useAssistantStore((s) => s.currentSessionId)
   const [sessionsOpen, setSessionsOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  /** floating "↓ Latest" pill — shown when the user scrolls away from the bottom */
+  const [showLatest, setShowLatest] = useState(false)
   const { settings, update } = useSettingsStore()
   const voiceError = useVoiceStore((s) => s.error)
   const micMode = useVoiceStore((s) => s.micMode)
@@ -82,6 +85,17 @@ export function ChatPanel(): React.JSX.Element {
     if (!el) return
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
     stickToBottom.current = distanceFromBottom < 60
+    // pill appears once we're meaningfully scrolled up (more than a wheel-nudge)
+    setShowLatest(distanceFromBottom > 160)
+  }
+
+  /** jump back to the newest message and re-arm auto-stick */
+  const scrollToLatest = (): void => {
+    const el = scrollRef.current
+    if (!el) return
+    stickToBottom.current = true
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    setShowLatest(false)
   }
 
   // the avatar can walk over and press "New" herself
@@ -108,6 +122,7 @@ export function ChatPanel(): React.JSX.Element {
   const submit = (): void => {
     if (!canSend) return
     stickToBottom.current = true // a fresh message always scrolls into view
+    setShowLatest(false)
     void send(input, attachments)
     setInput('')
     setAttachments([])
@@ -150,15 +165,35 @@ export function ChatPanel(): React.JSX.Element {
     void update({ provider: id, model })
   }
 
+  // Esc shrinks the center-stage chat back to the side dock
+  useEffect(() => {
+    if (!expanded) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setExpanded(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [expanded])
+
   return (
     <motion.div
-      className="absolute inset-y-0 right-0 z-20 flex w-[380px] flex-col justify-center py-8 pr-6"
-      initial={{ opacity: 0, x: 40 }}
+      className={
+        expanded
+          ? // pointer-events-none: the empty space around the panel lets clicks
+            // fall through to the top bar / HUD underneath (they stay visible)
+            'pointer-events-none absolute inset-0 z-30 flex items-center justify-center px-10 py-12'
+          : 'absolute inset-y-0 right-0 z-20 flex w-[380px] flex-col justify-center py-8 pr-6'
+      }
+      initial={{ opacity: 0, x: expanded ? 0 : 40 }}
       animate={{ opacity: 1, x: 0 }}
-      transition={{ delay: 0.3, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ delay: expanded ? 0 : 0.3, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
     >
       <Glass
-        className="relative flex max-h-full min-h-[70%] flex-col overflow-hidden"
+        className={
+          expanded
+            ? 'pointer-events-auto relative flex h-full w-[min(1080px,92vw)] flex-col overflow-hidden !bg-black/30'
+            : 'relative flex max-h-full min-h-[70%] flex-col overflow-hidden'
+        }
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes('Files')) {
             e.preventDefault()
@@ -179,6 +214,13 @@ export function ChatPanel(): React.JSX.Element {
         )}
         {/* sessions bar */}
         <div className="relative flex items-center gap-2 border-b border-white/5 px-4 py-2">
+          <button
+            onClick={() => setExpanded((v) => !v)}
+            title={expanded ? 'Shrink chat (Esc)' : 'Expand chat — center stage'}
+            className="stage-press flex shrink-0 items-center rounded-md px-2 py-1 font-ui text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
+          >
+            <span className="text-sm leading-none">{expanded ? '⤡' : '⤢'}</span>
+          </button>
           <button
             onClick={() => setSessionsOpen((o) => !o)}
             title="Chats — switch, rename, delete"
@@ -230,6 +272,7 @@ export function ChatPanel(): React.JSX.Element {
         </div>
 
         {/* transcript */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scrollRef}
           onScroll={onScroll}
@@ -338,6 +381,29 @@ export function ChatPanel(): React.JSX.Element {
               </motion.div>
                 )
               )}
+          </AnimatePresence>
+        </div>
+          {/* floating jump-to-latest pill (Bionic-style). mx-auto + w-fit
+              instead of left-1/2/-translate-x-1/2 so framer-motion's
+              translateY doesn't clobber the centering transform. */}
+          <AnimatePresence>
+            {showLatest && (
+              <motion.button
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                transition={{ duration: 0.2 }}
+                onClick={scrollToLatest}
+                title="Jump to the newest message"
+                className="absolute bottom-3 left-0 right-0 z-10 mx-auto flex w-fit items-center gap-1 rounded-full border border-[var(--accent-dim)] px-3 py-1.5 font-ui text-[11px] font-bold uppercase tracking-widest backdrop-blur-md"
+                style={{
+                  background: 'color-mix(in srgb, var(--accent) 20%, rgba(0,0,0,0.6))',
+                  color: 'var(--accent-bright)'
+                }}
+              >
+                ↓ Latest
+              </motion.button>
+            )}
           </AnimatePresence>
         </div>
 

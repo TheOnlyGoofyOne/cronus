@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { useAssistantStore } from '@/core/stores/useAssistantStore'
 import { useUIStore } from '@/core/stores/useUIStore'
@@ -19,6 +20,28 @@ export function StatusBar(): React.JSX.Element {
   const toggleCompact = useUIStore((s) => s.toggleCompact)
   const unread = useNotificationStore((s) => s.items.filter((i) => !i.read).length)
   const toggleCenter = useNotificationStore((s) => s.toggleCenter)
+
+  // Track the window's real maximize state so the control icon flips between
+  // maximize (☐) and restore (⧉) instead of being hardcoded. Main owns the
+  // truth; we refresh on mount and on every viewport resize.
+  const [maximized, setMaximized] = useState(false)
+  useEffect(() => {
+    let live = true
+    const refresh = (): void => {
+      void window.cronus.app
+        .windowState()
+        .then((s) => {
+          if (live) setMaximized(s.maximized)
+        })
+        .catch(() => {})
+    }
+    refresh()
+    window.addEventListener('resize', refresh)
+    return () => {
+      live = false
+      window.removeEventListener('resize', refresh)
+    }
+  }, [])
 
   return (
     <motion.header
@@ -129,8 +152,9 @@ export function StatusBar(): React.JSX.Element {
         <button
           onClick={() => void window.cronus.app.windowControl('maximize')}
           className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
+          title={maximized ? 'Restore window' : 'Maximize window'}
         >
-          ☐
+          {maximized ? '⧉' : '☐'}
         </button>
         <button
           onClick={() => void window.cronus.app.windowControl('close')}

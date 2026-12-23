@@ -30,6 +30,7 @@ import { Toasts } from '@/features/notifications/Toasts'
 import { NotificationCenter } from '@/features/notifications/NotificationCenter'
 import { MiniView } from '@/features/compact/MiniView'
 import { OrbWidget } from '@/features/compact/OrbWidget'
+import { EdgeResize } from '@/features/window/EdgeResize'
 import { useNotificationStore } from '@/core/stores/useNotificationStore'
 import { personaGreeting } from '@shared/personality'
 
@@ -129,6 +130,7 @@ export default function App(): React.JSX.Element {
           animate={{ opacity: 1 }}
           transition={{ duration: 0.9 }}
         >
+          <EdgeResize />
           {/* ambient vignette + rotating aura behind the orb */}
           <div
             className="pointer-events-none absolute inset-0"

@@ -59,6 +59,8 @@ export const IPC = {
   WEATHER_GET: 'weather:get',
   COMMAND_RUN: 'command:run',
   WINDOW_CONTROL: 'window:control',
+  WINDOW_RESIZE_EDGE: 'window:resize-edge',
+  WINDOW_STATE: 'window:state',
   STT_TRANSCRIBE: 'voice:transcribe',
   MICROPHONE_SETTINGS: 'voice:microphone-settings',
   TTS_SYNTHESIZE: 'voice:synthesize',

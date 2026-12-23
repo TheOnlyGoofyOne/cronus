@@ -169,6 +169,7 @@ function createWindow(): void {
   const notifyShown = (): void => {
     if (!mainWindow?.isDestroyed()) mainWindow?.webContents.send(IPC.WINDOW_SHOWN)
     stats.resume()
+    refreshTrayMenu() // tray label flips with visibility (Hide/Open)
   }
   mainWindow.on('restore', notifyShown)
   mainWindow.on('show', notifyShown)
@@ -181,6 +182,7 @@ function createWindow(): void {
   const notifyHidden = (): void => {
     if (!mainWindow?.isDestroyed()) mainWindow?.webContents.send(IPC.WINDOW_HIDDEN)
     stats.pause()
+    refreshTrayMenu() // tray label flips with visibility (Hide/Open)
   }
   mainWindow.on('hide', notifyHidden)
   mainWindow.on('minimize', notifyHidden)
@@ -192,19 +194,15 @@ function createWindow(): void {
   })
 
   // closing the window hides CRONUS to the tray — it keeps running in the
-  // background until the user explicitly quits from the tray menu.
-  // In DEV, closing fully quits instead: otherwise a hidden dev instance keeps
-  // holding the single-instance lock, and the next `npm run dev` bounces off it
-  // and surfaces the OLD, stale instance's window (in whatever mode it was in)
-  // rather than the freshly built code — which reads as the app "looking
-  // different"/inconsistent between runs. Packaged builds keep hide-to-tray.
+  // background until the user explicitly quits from the tray menu. X hides in
+  // ALL modes (dev included): Alan's expectation is tray-resident, and the
+  // minimize button keeps the taskbar window while X parks it in the tray.
+  // Historical trade-off retired: a hidden DEV instance holds the
+  // single-instance lock, so a bare `npm run dev` over it surfaces the old
+  // instance's window — but the standard restart procedure taskkills electron
+  // first (nuclear restart), so the stale-window trap doesn't apply.
   mainWindow.on('close', (e) => {
     if (isQuitting) return
-    if (!app.isPackaged) {
-      isQuitting = true
-      app.quit()
-      return
-    }
     e.preventDefault()
     hideToTray()
   })
@@ -304,16 +302,33 @@ function createTray(): void {
   tray = new Tray(icon)
   tray.setToolTip('CRONUS')
   tray.on('double-click', () => showMainWindow('full'))
-  tray.on('click', () => showMainWindow(windowMode === 'full' ? 'full' : windowMode))
+  // Left-click TOGGLES, matching the menu label: visible -> hide to tray,
+  // hidden/minimized -> bring it back.
+  tray.on('click', () => {
+    if (
+      mainWindow &&
+      !mainWindow.isDestroyed() &&
+      mainWindow.isVisible() &&
+      !mainWindow.isMinimized()
+    ) {
+      hideToTray()
+    } else {
+      showMainWindow(windowMode === 'full' ? 'full' : windowMode)
+    }
+  })
   refreshTrayMenu()
 }
 
 function refreshTrayMenu(): void {
   if (!tray) return
   const handsFree = settings.get().voice.handsFree
+  const visible =
+    !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Open CRONUS', click: () => showMainWindow('full') },
+      visible
+        ? { label: 'Hide CRONUS', click: () => hideToTray() }
+        : { label: 'Open CRONUS', click: () => showMainWindow('full') },
       { label: 'Orb widget', click: () => showMainWindow('orb') },
       { type: 'separator' },
       {

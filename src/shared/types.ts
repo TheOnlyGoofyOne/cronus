@@ -325,6 +325,10 @@ export interface Settings {
    *  last model for that provider instead of resetting to a default */
   providerModels: Record<ProviderId, string>
   apiKeys: { anthropic: string; openai: string; gemini: string }
+  /** Optional custom base URL for the OpenAI provider — point it at any
+   *  OpenAI-compatible local server (e.g. Basalt: http://127.0.0.1:8080).
+   *  Empty = api.openai.com. Local servers need no API key. */
+  openaiBaseUrl: string
   ollamaUrl: string
   /** Ollama context window in tokens — larger = more room for agentic
    *  tool use (needs more VRAM). Acts as a baseline: the Ollama provider
@@ -586,6 +590,7 @@ export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODELS.anthropic,
   providerModels: { ...DEFAULT_MODELS },
   apiKeys: { anthropic: '', openai: '', gemini: '' },
+  openaiBaseUrl: '',
   ollamaUrl: 'http://localhost:11434',
   ollamaNumCtx: 8192,
   theme: 'cyber-blue',

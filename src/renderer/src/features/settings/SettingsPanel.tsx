@@ -415,6 +415,20 @@ export function SettingsPanel(): React.JSX.Element {
           )
       },
       {
+        id: 'openai-url',
+        label: 'OpenAI Base URL',
+        group: 'intelligence',
+        hint: 'Leave empty for cloud OpenAI. For local OpenAI-compatible servers (Basalt, LM Studio, vLLM): http://127.0.0.1:8080 — no API key needed.',
+        keywords: 'openai base url endpoint local basalt vllm lmstudio compatible',
+        when: settings.provider === 'openai',
+        render: () =>
+          textInput(
+            settings.openaiBaseUrl,
+            (v) => void update({ openaiBaseUrl: v }),
+            'https://api.openai.com (empty = default)'
+          )
+      },
+      {
         id: 'ollama-url',
         label: 'Ollama URL',
         group: 'intelligence',
