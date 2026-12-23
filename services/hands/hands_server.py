@@ -488,15 +488,34 @@ def tool_highlight(args):
     w = int(args.get("w", 0))
     h = int(args.get("h", 0))
     ms = int(args.get("ms", 1200))
-    color = HIGHLIGHT_COLORS.get(str(args.get("color", "yellow")).lower(),
-                                 HIGHLIGHT_COLORS["yellow"])
-    # Overlay box: a tiny always-on-top window, GDI-filled on WM_PAINT.
-    def _do():
-        try:
-            _draw_highlight(x, y, w, h, ms, color)
-        except Exception as e:  # noqa: BLE001
-            log(f"highlight failed: {e}")
-    threading.Thread(target=_do, daemon=True).start()
+    color_name = str(args.get("color", "yellow")).lower()
+    color = HIGHLIGHT_COLORS.get(color_name, HIGHLIGHT_COLORS["yellow"])
+    # THE HEISENBUG (2026-12-22 ghost-box night — the longest hunt of it):
+    # running the overlay-window code as a SCRIPT-launched process crashes it
+    # (AV 0xC0000409 in wndproc; 3/3 plain, and the same file with a debug
+    # print inside wndproc is 3/3 clean — timing/allocation-sensitive, mechanism
+    # never fully pinned). Drawing INSIDE the JSON-RPC server process also
+    # crashes (12/12). The ONLY configuration that survived every matrix —
+    # 17/17 clean across bare children, hidden spawns, DEVNULL stdio, piped
+    # and console — is: `python -c` launch + module IMPORT + background-thread
+    # pump. So that is exactly what we spawn: a tiny inline helper that imports
+    # this very file and paints the box on a thread, then exits after expiry.
+    # Fire-and-forget; bonus: a misbehaving box can never kill the server.
+    helper_dir = os.path.dirname(os.path.abspath(__file__))
+    c_code = (
+        "import sys, threading, time\n"
+        "sys.path.insert(0, %s)\n"
+        "import hands_server as hs\n"
+        "threading.Thread(target=lambda: hs._draw_highlight(%d, %d, %d, %d, %d, %s), "
+        "daemon=True).start()\n"
+        "time.sleep(%f)\n"
+    ) % (repr(helper_dir), x, y, w, h, ms, repr(color), ms / 1000.0 + 2.0)
+    try:
+        subprocess.Popen([sys.executable, "-u", "-c", c_code],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=0x08000000)  # CREATE_NO_WINDOW — no console flash
+    except Exception as e:  # noqa: BLE001
+        return f"hands error: could not spawn box helper: {e}"
     return f"highlighting ({x},{y}) {w}x{h} for {ms}ms"
 
 
