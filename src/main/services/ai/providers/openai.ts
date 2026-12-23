@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AIProvider } from '../types'
+import type { AIProvider, TurnResult } from '../types'
 import { sseEvents, raiseForStatus, splitAttachments, withDocuments } from '../types'
 import type { AgentMessage, ToolCall } from '@shared/tools'
 
@@ -14,7 +14,12 @@ interface OpenAIStreamChunk {
       }[]
     }
   }[]
+  /** final chunk (empty choices) carries exact counts when include_usage */
+  usage?: { prompt_tokens?: number; completion_tokens?: number }
 }
+
+/** context window of the configured local server (from GET /health), cached */
+let cachedContextWindow: number | null = null
 
 type OpenAIContentPart =
   | { type: 'text'; text: string }
@@ -80,19 +85,41 @@ export const openaiProvider: AIProvider = {
   supportsTools: true,
 
   async streamChat(req, ctx, emit, signal) {
-    if (!ctx.apiKey) throw new Error('OpenAI API key is not set (Settings → AI Providers)')
+    // Custom base URL lets this provider talk to any OpenAI-compatible
+    // server (Basalt on :8080, LM Studio, vLLM, ...). Local servers need
+    // no API key; cloud OpenAI still needs one.
+    const base = (ctx.baseUrl || 'https://api.openai.com').replace(/\/+$/, '')
+    const url = `${base}/v1/chat/completions`
+    if (!ctx.apiKey && !ctx.baseUrl) {
+      throw new Error('OpenAI API key is not set (Settings → AI Providers)')
+    }
 
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    // local server: learn its real context window once (for the 📐 gauge)
+    if (ctx.baseUrl && cachedContextWindow === null) {
+      try {
+        const h = await fetch(`${base}/health`, { signal: AbortSignal.timeout(1500) })
+        if (h.ok) {
+          const hj = (await h.json()) as { max_context?: number }
+          if (typeof hj.max_context === 'number') cachedContextWindow = hj.max_context
+        }
+      } catch {
+        /* health not reachable — gauge simply stays hidden */
+      }
+    }
+
+    const t0 = Date.now()
+    const res = await fetch(url, {
       method: 'POST',
       signal,
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${ctx.apiKey}`
+        ...(ctx.apiKey ? { authorization: `Bearer ${ctx.apiKey}` } : {})
       },
       body: JSON.stringify({
         model: req.model,
         stream: true,
         messages: toWire(req.system, req.messages),
+        stream_options: { include_usage: true },
         tools: req.tools?.map((t) => ({
           type: 'function',
           function: { name: t.name, description: t.description, parameters: t.inputSchema }
@@ -104,9 +131,18 @@ export const openaiProvider: AIProvider = {
 
     const pending = new Map<number, { id: string; name: string; json: string }>()
 
+    let usage: TurnResult['usage']
     for await (const data of sseEvents(res.body, signal)) {
       if (data === '[DONE]') break
       const chunk = JSON.parse(data) as OpenAIStreamChunk
+      if (chunk.usage) {
+        usage = {
+          promptTokens: chunk.usage.prompt_tokens ?? 0,
+          completionTokens: chunk.usage.completion_tokens ?? 0,
+          durationNs: Math.round((Date.now() - t0) * 1e6),
+          contextWindow: cachedContextWindow ?? 0
+        }
+      }
       const delta = chunk.choices?.[0]?.delta
       if (!delta) continue
       if (delta.content) emit(delta.content)
@@ -130,6 +166,6 @@ export const openaiProvider: AIProvider = {
         }
         return { id: e.id || randomUUID(), name: e.name, args }
       })
-    return { calls }
+    return { calls, usage }
   }
 }

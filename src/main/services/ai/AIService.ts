@@ -48,6 +48,22 @@ const MAX_SUBAGENT_ROUNDS = 10
 const KEEP_GOING_CAP = 3
 const APPROVAL_TIMEOUT_MS = 120_000
 
+/** Phantom-call detector — qwen4/Basalt sometimes NARRATES a tool result
+ * without ever emitting the call (7 witnesses, 2026-12-22 night; the MCP
+ * audit log showed zero RPCs while the reply claimed success). Phantoms copy
+ * the tool's RETURN SHAPE: coordinate tuples, 'waited Nms', 'N chars'.
+ * Deliberately narrow — a false positive costs one bounded nudge, but we'd
+ * rather not nudge ordinary chat. A confession ('I did not call the tool')
+ * matches neither half, so it passes clean. */
+function looksLikeToolResultClaim(text: string): boolean {
+  if (!text) return false
+  const action =
+    /\b(moved|dragged|clicked|double-clicked|typed|scrolled|highlighted|launched|glided|fired|pressed)\b/i
+  const shape =
+    /\(\s*-?\d+\s*,\s*-?\d+\s*\)|\bwaited\s+\d+\s*ms\b|\b\d+\s+chars\b/i
+  return action.test(text) && shape.test(text)
+}
+
 /**
  * The coding/build tools that Autonomous Builder mode auto-approves — the ones
  * an agent fires repeatedly while building a project. Deliberately excludes
@@ -207,7 +223,7 @@ export class AIService {
     // regardless of the voice-language setting), and a Hindi query gets Hindi.
     const hindiMode = /[ऀ-ॿ]/.test(lastUser?.content ?? '')
     const mode: AssistantMode = req.mode ?? 'chat'
-    const system =
+    let system =
       this.buildSystemPrompt(
         s.userName,
         provider.supportsTools,
@@ -246,6 +262,14 @@ export class AIService {
         })
       }
     }
+    // Tool discipline, stated RECENCY-FRESH: the standing "never claim an
+    // action you didn't take" rule lives at the top of a huge system prompt
+    // and gets buried at 200k+ tokens of context (phantom #5-#7 happened at
+    // depth). Repeat it at the end of every request when tools are offered.
+    if (toolDefs && toolDefs.length > 0) {
+      system +=
+        '\n\n[TOOL DISCIPLINE: if your reply says you did something (moved, clicked, typed, dragged, scrolled, highlighted, launched, fired a tool), the tool call must have ACTUALLY executed this turn. If you did not call a tool, say exactly: "I did not call the tool." Never describe results you did not receive.]'
+    }
     // Small local models drift to the other language when a tool returns text
     // in it, or when the conversation history is in it. Re-assert the reply
     // language right after tool results (recency) so it stays consistent.
@@ -278,6 +302,8 @@ export class AIService {
     let researchUsed = false
     let lastRoundFailed = false
     let keepGoing = 0
+    let turnToolRan = false
+    let phantomNudged = false
     // receipt telemetry — summed across all tool rounds of this turn
     let promptTokens = 0
     let completionTokens = 0
@@ -301,6 +327,21 @@ export class AIService {
           contextWindow = usage.contextWindow
         }
         if (calls.length === 0) {
+          // PHANTOM GUARD: turn ended with zero tool calls. If no tool ran
+          // this turn AND the narration mimics a tool result, it's a
+          // fabrication — nudge ONCE with the honest-exit clause (proven
+          // 23:43 tonight: the clause extracted a full confession and the
+          // real call from a two-phantom-deep session).
+          if (!turnToolRan && !phantomNudged && looksLikeToolResultClaim(fullText)) {
+            phantomNudged = true
+            emit('\n\n')
+            messages.push({
+              role: 'user',
+              content:
+                '\n\n[HARNESS CHECK: your reply describes a tool result, but NO tool call executed this turn — the MCP servers received nothing (verified against the audit log). This is your known failure mode. Either make the REAL tool call now, or reply exactly: "I did not call the tool." Describing results you did not receive is a violation.]'
+            })
+            continue
+          }
           if (agentic && lastRoundFailed && keepGoing < KEEP_GOING_CAP && !controller.signal.aborted) {
             keepGoing++
             messages.push({ role: 'user', content: keepGoingNudge })
@@ -316,6 +357,7 @@ export class AIService {
           text: fullText.slice(textBefore.length),
           calls
         })
+        turnToolRan = true
         const results = await this.executeCalls(calls, execCtx)
         // A failure is a tool exception OR a command that exited non-zero —
         // run_command/terminal_run return a failed command's output as a
@@ -547,7 +589,8 @@ export class AIService {
     const s = this.settings.get()
     return {
       apiKey: provider === 'ollama' ? '' : s.apiKeys[provider as keyof typeof s.apiKeys] ?? '',
-      baseUrl: provider === 'ollama' ? s.ollamaUrl : undefined,
+      baseUrl:
+        provider === 'ollama' ? s.ollamaUrl : provider === 'openai' ? s.openaiBaseUrl || undefined : undefined,
       numCtx: provider === 'ollama' ? s.ollamaNumCtx : undefined
     }
   }
