@@ -772,6 +772,16 @@ def handle(line):
 
 
 def main():
+    # THE MOJIBAKE BUG (2026-12-22, battery test 6 pixel-read): Python on
+    # Windows decodes stdin/stdout in the LOCALE encoding (cp1252), so Cronus's
+    # UTF-8 JSON arrived mangled — an em-dash (E2 80 94) became 'â€"' (3 chars,
+    # status bar said 36 for a 34-char string). The wire protocol is UTF-8 by
+    # spec; force it regardless of locale.
+    try:
+        sys.stdin.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):  # pragma: no cover — exotic embedders
+        pass
     log(f"cronus-hands v{SERVER_INFO['version']} ready "
         f"({len(TOOLS)} tools) — stdin/stdout JSON-RPC")
     for raw in sys.stdin:
