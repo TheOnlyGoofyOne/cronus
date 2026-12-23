@@ -39,6 +39,24 @@ import time
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32  # GetModuleHandleW lives here, NOT user32
 
+# DPI AWARENESS (2026-12-22, solved by Alan's eyes: "it lands bottom right").
+# Python defaults to DPI-UNAWARE: Windows virtualizes our whole coordinate
+# space to 1707x960 LOGICAL pixels while the screen is physically 2560x1440
+# at 150%. Cronus measures and Alan thinks in PHYSICAL pixels, so a box aimed
+# at physical center (1280,720) got scaled 1.5x by DWM and landed toward the
+# bottom-right. Declare PER_MONITOR_AWARE_V2 at import so every coordinate
+# every tool uses is physical — the docstring contract, finally true.
+def _enable_dpi_awareness():
+    try:
+        user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+    except Exception:  # pre-Win10-1703 or locked-down: fall back to system-aware
+        try:
+            user32.SetProcessDPIAware()
+        except Exception:
+            pass  # worst case: stay unaware, coords virtualize as before
+
+_enable_dpi_awareness()
+
 # SendInput input-struct types
 INPUT_MOUSE = 0
 INPUT_KEYBOARD = 1
