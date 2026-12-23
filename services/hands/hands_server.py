@@ -139,10 +139,96 @@ class INPUT(ctypes.Structure):
     _fields_ = [("type", wt.UINT), ("_pad", wt.ULONG), ("u", _INPUT_UNION)]
 
 
+# SESSION-LOCK GUARD (2026-12-23, watchdog night): the Win key is never
+# legitimate for any hands tool, and Win+L is the one combo in our reach that
+# can lock the session (Alan saw a black-screen->login blip mid-test and asked
+# for guard rails). A stray/mis-parsed combo containing LWin/RWin refuses the
+# WHOLE batch and logs it — an honest refusal beats a locked screen.
+FORBIDDEN_VKS = {0x5B: "LWin", 0x5C: "RWin"}
+
+# STUCK-MODIFIER SWEEP (2026-12-23, Alan's typing-jam night): a hotkey
+# interrupted mid-sequence (stop button / kill between the modifier DOWN
+# and its UP) can leave Ctrl logically held — Alan couldn't type anywhere
+# and 'o' opened a new session (Ctrl+O). The sweep force-releases every
+# modifier; it runs at server start (clears any stuck state inherited from
+# a previous life) and after every injection tool that can press mods.
+# VK_CONTROL L/R, VK_MENU L/R, VK_SHIFT L/R, LWin/RWin.
+_MOD_SWEEP_VKS = (0x11, 0xA2, 0x12, 0xA3, 0x10, 0xA0, 0xA1, 0x5B, 0x5C)
+
+
+def _sweep_modifiers(reason=""):
+    freed = []
+    for vk in _MOD_SWEEP_VKS:
+        if user32.GetAsyncKeyState(vk) & 0x8000:
+            try:
+                user32.keybd_event(vk, 0, 0x0002, 0)  # KEYEVENTF_KEYUP
+                freed.append(hex(vk))
+            except Exception:
+                pass
+    if freed:
+        log(f"sweep: force-released stuck modifiers {freed} ({reason})")
+    return freed
+
+
+# KEEP-AWAKE FOR INJECTION (2026-12-23, black-screen night): the box kept
+# dropping into S0 Modern Standby "Idle Timeout" mid-test — 1.4s later the
+# lock screen painted itself (Kernel-Power 506/507 + watchdog FG audit,
+# 10:32:33-34; proven by slow_isolate v2 with the exemption held: zero
+# blackouts across the full battery). Synthetic SendInput activity does NOT
+# hold off the idle timer, so a testing pause = standby = lock-on-wake.
+# Fix: every _send bumps a dedicated keep-awake thread that holds
+# ES_CONTINUOUS|ES_SYSTEM_REQUIRED|ES_DISPLAY_REQUIRED and retires itself
+# AWAKE_HOLD seconds after the last injection. Thread exit clears the
+# requirement — the machine sleeps normally once the hands go quiet.
+ES_CONTINUOUS = 0x80000000
+ES_SYSTEM_REQUIRED = 0x00000001
+ES_DISPLAY_REQUIRED = 0x00000002
+AWAKE_HOLD = 10.0
+_awake_state = {"thread": None, "stop": None, "last": 0.0,
+                "lock": threading.Lock()}
+
+
+def _touch_awake():
+    """Hold S0 standby off while hands are active; retire AWAKE_HOLD s idle."""
+    now = time.monotonic()
+    with _awake_state["lock"]:
+        _awake_state["last"] = now
+        t = _awake_state["thread"]
+        if t is not None and t.is_alive():
+            return
+        stop = threading.Event()
+        _awake_state["stop"] = stop
+
+        def _hold():
+            try:
+                kernel32.SetThreadExecutionState(
+                    ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
+                while not stop.wait(0.5):
+                    if time.monotonic() - _awake_state["last"] > AWAKE_HOLD:
+                        break
+            finally:
+                with _awake_state["lock"]:
+                    # only clear if we're still the designated holder —
+                    # a successor thread may already be re-arming
+                    if _awake_state["stop"] is stop:
+                        _awake_state["thread"] = None
+                        kernel32.SetThreadExecutionState(ES_CONTINUOUS)
+
+        th = threading.Thread(target=_hold, name="hands-keep-awake", daemon=True)
+        _awake_state["thread"] = th
+        th.start()
+
+
 def _send(inputs):
     """SendInput with a list of INPUT structs. Returns count sent."""
     if not inputs:
         return 0
+    for _i in inputs:
+        if _i.type == INPUT_KEYBOARD and _i.u.ki.wVk in FORBIDDEN_VKS:
+            log(f"REFUSED batch containing {FORBIDDEN_VKS[_i.u.ki.wVk]} "
+                f"(0x{_i.u.ki.wVk:02X}) - Win key is never allowed")
+            return 0
+    _touch_awake()
     sent = user32.SendInput(len(inputs), ctypes.byref(inputs[0]), ctypes.sizeof(INPUT))
     n = sent or 0
     if sent < len(inputs):
@@ -411,31 +497,50 @@ def tool_click(args):
 
 
 def _activate(hwnd):
-    """Force a window to the foreground. THE FOCUS THIEF, solved:
-    SendInput fires at whatever window has focus — but our own app (Bionic/
-    Cronus) usually holds it, so keystrokes fly into the void. Windows also
-    refuses SetForegroundWindow from a background process. The reliable
-    sequence: minimize+restore (resets the foreground lock), SetForegroundWindow,
-    AttachThreadInput dance, then a real click in the client area to plant the
-    caret. Verified in the battery, 2026-12-20: without this, typing landed
-    nowhere; with it, full text lands."""
-    user32.ShowWindow(hwnd, 6)   # SW_MINIMIZE — resets the fg-lock
-    time.sleep(0.15)
-    user32.ShowWindow(hwnd, 9)   # SW_RESTORE
-    time.sleep(0.15)
-    # The key insight: after min/restore, SetForegroundWindow works directly —
-    # the AttachThreadInput dance is only needed when fg != hwnd (and when
-    # both threads are the same, the dance is a no-op anyway).
-    user32.SetForegroundWindow(hwnd)
-    time.sleep(0.2)
-    if user32.GetForegroundWindow() != hwnd:
-        fg = user32.GetForegroundWindow()
+    """Force a window to the foreground — FLICKER-FREE (2026-12-23 rewrite).
+
+    THE OLD SEQUENCE WAS THE FLICKER: it SW_MINIMIZE'd the target, waited,
+    then SW_RESTORE'd it to 'reset the fg-lock' — Alan watched Notepad
+    vanish-and-pop on EVERY hands call ('in and out of focus, like it was
+    minimizing it'). It WAS minimizing it. And every min dropped foreground
+    onto the next z-order window — which is why the 'thief' kept changing
+    identity (Task Manager, RimWorld, Bionic...): it was never stealing,
+    we were discarding the window and Windows handed focus to whoever was
+    next in line. One root cause, three 'ghosts'.
+
+    New order of operations:
+      1. already foreground -> return True instantly (no click, no motion)
+      2. AttachThreadInput dance + SetForegroundWindow — the documented
+         fg-lock bypass; touches NO window state, zero flicker
+      3. only if the dance fails: the old min/restore hack as fallback
+      4. caret click in the client area, then re-assert fg (existing logic)
+    Verified: dropfix 6/6 clipboard round-trip + battery, flicker-free run
+    watched by Alan's eyes + 20Hz fg witness, 2026-12-23."""
+    if user32.GetForegroundWindow() == hwnd:
+        return True
+    fg = user32.GetForegroundWindow()
+    if fg:
         fg_tid = user32.GetWindowThreadProcessId(fg, None)
         our_tid = user32.GetWindowThreadProcessId(hwnd, None)
-        user32.AttachThreadInput(our_tid, fg_tid, True)
+        if fg_tid and our_tid and fg_tid != our_tid:
+            user32.AttachThreadInput(our_tid, fg_tid, True)
+            user32.SetForegroundWindow(hwnd)
+            user32.BringWindowToTop(hwnd)
+            user32.AttachThreadInput(our_tid, fg_tid, False)
+        else:
+            user32.SetForegroundWindow(hwnd)
+        time.sleep(0.12)
+        if user32.GetForegroundWindow() != hwnd:
+            # dance failed — fall back to the old flickery min/restore hack.
+            # Flicker beats confetti: reliability first, dignity second.
+            user32.ShowWindow(hwnd, 6)   # SW_MINIMIZE — resets the fg-lock
+            time.sleep(0.15)
+            user32.ShowWindow(hwnd, 9)   # SW_RESTORE
+            time.sleep(0.15)
+            user32.SetForegroundWindow(hwnd)
+            time.sleep(0.2)
+    else:
         user32.SetForegroundWindow(hwnd)
-        user32.BringWindowToTop(hwnd)
-        user32.AttachThreadInput(our_tid, fg_tid, False)
         time.sleep(0.2)
     # physical click in the client area to plant the caret. NOTE: the click
     # itself can BOUNCE focus back to whatever window was foreground before
@@ -456,6 +561,234 @@ def _activate(hwnd):
     return user32.GetForegroundWindow() == hwnd
 
 
+def _fg_recheck(hwnd, target, delay=0.3):
+    """THE VOID-TYPE FIX (2026-12-23): activation failed AND a re-check confirms
+    the window is NOT foreground -> refuse instead of scattering keys. RimWorld
+    borderless-fullscreen stole the fg mid-battery; 'typing anyway' turned a
+    warning into 300 chars of confetti. Honest abort is always cheaper."""
+    time.sleep(delay)
+    if user32.GetForegroundWindow() != hwnd:
+        fg = user32.GetForegroundWindow()
+        return (f"aborted: activation failed for {target!r} and the foreground "
+                f"belongs to {_title_of(fg)!r} - refusing to type/hotkey into the "
+                f"void. Minimize the covering window (a fullscreen game steals "
+                f"foreground aggressively), or drop the window param to target "
+                f"current focus deliberately.")
+    return None
+
+
+# ── BUILD 3: CARET/FOCUS INSPECTION (2026-12-23) ─────────────────────────────
+# Scavenged from OpenSkydive backends/windows_text.py (99 lines). The idea:
+# typing "succeeded" at the SendInput level has NEVER proven the text landed
+# in the RIGHT field. UIA gives us evidence: pin the caret before typing,
+# measure the document extent around it, re-check after, and read back ONLY
+# the inserted range. Verdict appended to the tool result: verified /
+# MISMATCH / not verified. NEVER guess — no evidence means "unknown".
+#
+# Recon-verified facts (probe3 series, D:\SashasFolder\COSMOS\WORKSPACE\
+# voidtype_test\uia_probe3*.py, 2026-12-23):
+#   - package has NO RuntimeId attr → identity = (pid, handle, ct, autoId, name)
+#   - GetCachedPattern returns None (not an exception) when unavailable
+#   - GetSelection returns None when the control is unfocused
+#   - TextRange has Clone/MoveEndpointByUnit/CompareEndpoints/GetText/
+#     GetAttributeValue; Endpoint.Start=0/End=1; TextUnit.Character=0
+#   - WebView GetText can contain \ufffc (object replacement) → never a
+#     mismatch verdict on those; "unknown" instead.
+# Guarded import: no uiautomation package → everything degrades to
+# "not verified", typing itself is unaffected.
+
+try:
+    import uiautomation as _uia
+    _UIA_IMPORT_ERR = None
+except Exception as _e:  # pragma: no cover - degraded mode
+    _uia = None
+    _UIA_IMPORT_ERR = repr(_e)
+
+import re as _re
+import unicodedata as _ud
+
+_UIA_TEXT_PATTERN_ID = 10014   # verified vs comtypes UIAutomationClient
+_UIA_EP_START = 0              # TextPatternRangeEndpoint.Start
+_UIA_EP_END = 1                # TextPatternRangeEndpoint.End
+_UIA_UNIT_CHARACTER = 0        # TextUnit.Character
+_UIA_CAP = 4096                # caret_extent cap (OpenSkydive _MAX_UNITS)
+_UIA_MAX_INSERTION = 256
+_UIA_EDIT_CT = 50004
+_UIA_DOC_CT = 50030
+_UIA_CUSTOM_CT = 50025
+_UIA_PANE_CT = 50033
+_UIA_WINDOW_CT = 50032
+_UIA_IS_READONLY_ATTR = 40015
+_UIA_AUX = _re.compile(
+    r"\b(search|find|replace|terminal|command|filter|go to|file name|address|password)"
+    r"(?:box|input|edit|field|bar|what)?\b", _re.I)
+
+
+def _uia_identity(ctrl):
+    """Stable identity tuple for a UIA control (package has no RuntimeId)."""
+    return (ctrl.ProcessId, ctrl.NativeWindowHandle, ctrl.ControlType,
+            ctrl.AutomationId or "", ctrl.Name or "")
+
+
+def _uia_caret_extent(rng):
+    """Measure both sides WITHOUT moving the real caret (Clone first).
+    Returns (chars_left, chars_right) or None when unmeasurable."""
+    try:
+        span = rng.Clone()
+        left = -span.MoveEndpointByUnit(_UIA_EP_START, _UIA_UNIT_CHARACTER,
+                                        -(_UIA_CAP + 1))
+        right = span.MoveEndpointByUnit(_UIA_EP_END, _UIA_UNIT_CHARACTER,
+                                        _UIA_CAP + 1)
+        if 0 <= left <= _UIA_CAP and 0 <= right <= _UIA_CAP:
+            return (left, right)
+    except Exception:
+        pass
+    return None
+
+
+def _uia_focus_snapshot(hwnd):
+    """Evidence pin for where the caret IS. Returns dict or None. NEVER raises.
+    None = no evidence (wrong pid, no focus, password box, search field,
+    selection that typing would overwrite, read-only, non-editor control).
+    A dict with verdict='unknown' = custom-rendered editor: keep the pin but
+    never read its text."""
+    if _uia is None or not hwnd:
+        return None
+    try:
+        pid = wt.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        fc = _uia.GetFocusedControl()
+        if fc is None or fc.ProcessId != pid.value or not fc.HasKeyboardFocus:
+            return None
+        if fc.IsPassword or not fc.IsEnabled or fc.IsOffscreen:
+            return None
+        if _UIA_AUX.search(fc.Name or "") or _UIA_AUX.search(fc.AutomationId or ""):
+            return None  # search/find/address box — not an editor
+        ct = fc.ControlType
+        ident = _uia_identity(fc)
+        if ct in (_UIA_CUSTOM_CT, _UIA_PANE_CT, _UIA_WINDOW_CT):
+            return {"identity": ident, "extent": None, "verdict": "unknown"}
+        if ct not in (_UIA_EDIT_CT, _UIA_DOC_CT):
+            return None
+        tp = fc.GetCachedPattern(_UIA_TEXT_PATTERN_ID, True)
+        if tp is None:
+            return {"identity": ident, "extent": None, "verdict": "unknown"}
+        sel = tp.GetSelection()
+        # Recon (probe3e, 2026-12-23): the package's GetSelection returns a
+        # plain LIST of TextRange wrappers (not a COM selection object), and
+        # TextRange.CompareEndpoints passes its range argument STRAIGHT to
+        # COM — it must receive the unwrapped .textRange, not the wrapper.
+        if not sel:
+            return None
+        ranges = list(sel) if isinstance(sel, (list, tuple)) else [sel]
+        if len(ranges) != 1:
+            return None  # multi-range selection — no guessing
+        wr = ranges[0]
+        rng = getattr(wr, "textRange", wr)  # raw COM for the attribute calls
+        if rng.CompareEndpoints(_UIA_EP_START, rng, _UIA_EP_END) != 0:
+            return None  # caret not collapsed — typing would overwrite
+        if rng.GetAttributeValue(_UIA_IS_READONLY_ATTR) is True:
+            return None
+        return {"identity": ident, "extent": _uia_caret_extent(wr),
+                "range": wr, "verdict": None}
+    except Exception:
+        return None
+
+
+def _uia_compare_insertion(before, after, expected):
+    """Read back ONLY the inserted range. Returns matched/mismatch/unknown.
+    A pre-existing suffix can never count as a write (OpenSkydive's rule).
+    Variable-width chars (surrogate pairs, combining marks) make the extent
+    delta unreliable → unknown, never mismatch."""
+    if not expected or len(expected) > _UIA_MAX_INSERTION:
+        return "unknown"
+    # \n and \t are legitimate tool_type payloads (they ride the Enter/Tab
+    # path) — the isprintable guard must not reject them, or every multiline
+    # insert verdicts "unknown" no matter how healthy the read-back is
+    # (2026-12-23: '\n'.isprintable() is False — caught after the
+    # newline-normalization fix, proven by gate probe passing post-type).
+    if any((not c.isprintable()) and c not in "\n\t" for c in expected):
+        return "unknown"
+    if not before or not after or "range" not in after:
+        return "unknown"
+    if before.get("verdict") == "unknown" or after.get("verdict") == "unknown":
+        return "unknown"  # custom-rendered host — never read its text
+    if before["identity"] != after["identity"]:
+        return "unknown"  # focus moved to a different control mid-type
+    b_ext, a_ext = before.get("extent"), after.get("extent")
+    if b_ext is None or a_ext is None:
+        return "unknown"
+    length = len(expected)
+    variable_units = any(ord(c) > 0xFFFF or _ud.category(c).startswith("M")
+                         for c in expected)
+    if a_ext != (b_ext[0] + length, b_ext[1]):
+        return "unknown" if variable_units else "mismatch"
+    # Extent delta is right — now read back ONLY the inserted chars.
+    try:
+        span = after["range"].Clone()
+        moved = span.MoveEndpointByUnit(_UIA_EP_START, _UIA_UNIT_CHARACTER,
+                                        -length)
+        if moved != -length:
+            return "unknown"
+        limit = len(expected.encode("utf-16-le")) // 2
+        text = span.GetText(limit + 1)
+        if text is None or "\ufffc" in text:
+            return "unknown"  # WebView object-replacement — cannot read back
+        # NEWLINE NORMALIZATION (2026-12-23, live-Notepad forensics): we
+        # type \n but Notepad's UIA read-back returns \r (some editors
+        # return \r\n). Un-normalized, a multiline insert can NEVER match
+        # — and worse, gets falsely accused as MISMATCH. Normalize both
+        # sides to \n before comparing.
+        def _nl(t):
+            return t.replace("\r\n", "\n").replace("\r", "\n")
+        return "matched" if _nl(text) == _nl(expected) else "mismatch"
+    except Exception:
+        return "unknown"
+
+
+def _insertion_verdict_note(target_hwnd, target, before_focus, text):
+    """BUILD 3 verdict: re-pin the caret and read back ONLY the inserted
+    range. Shared by the SendInput path and the clipboard-paste path
+    (2026-12-23 guards-test hardening — paste used to verify NOTHING)."""
+    try:
+        # FG-DRIFT-HOLE FIX (2026-12-23, probe3f): fg can change AFTER the
+        # last char lands (accidental Win+D / minimize-all, a real thief).
+        # One re-activation + settle so the verdict measures the RIGHT
+        # window; if it won't stick, report honestly.
+        time.sleep(0.15)  # let the editor finish laying out the text
+        if user32.GetForegroundWindow() != target_hwnd:
+            log("verdict: fg drifted after input — re-activating for "
+                "verdict snapshot")
+            if _activate(target_hwnd) and \
+                    user32.GetForegroundWindow() == target_hwnd:
+                time.sleep(0.2)  # let the target finish taking focus
+            else:
+                log("verdict: re-activation failed — no evidence")
+        after_focus = _uia_focus_snapshot(target_hwnd)
+        if after_focus is None:
+            # Transient UIA busyness right after input is common — one
+            # retry before declaring "no evidence" (2026-12-23).
+            time.sleep(0.3)
+            after_focus = _uia_focus_snapshot(target_hwnd)
+            if after_focus is not None:
+                log("verdict: after snapshot recovered on retry")
+        verdict = _uia_compare_insertion(before_focus, after_focus, text)
+        if verdict == "matched":
+            note = (f" — insertion verified "
+                    f"({len(text)} chars read back via UIA)")
+        elif verdict == "mismatch":
+            note = (" — VERDICT: MISMATCH — the UIA read-back "
+                    "does not match what was sent; check the "
+                    "destination before trusting this input")
+        else:
+            note = " — insertion not verified (no UIA evidence)"
+        log(f"verdict={verdict} for {target!r} ({len(text)} chars)")
+        return note
+    except Exception as _e:
+        log(f"verdict check raised {_e!r}")
+        return " — insertion not verified"
+
+
 def tool_type(args):
     text = str(args.get("text", ""))
     if not text:
@@ -470,10 +803,15 @@ def tool_type(args):
             return prot
         activated = _activate(hwnd)
         if not activated:
-            log(f"activate FAILED for {target!r} (hwnd={hwnd}); typing anyway")
+            refuse = _fg_recheck(hwnd, target)
+            if refuse:
+                return refuse
+            log(f"activate check raced for {target!r} (hwnd={hwnd}); recheck passed, typing")
         target_note = f" into {target!r}"
+        target_hwnd = hwnd
     else:
         target_note = " at current focus"
+        target_hwnd = None
 
     # SendInput with KEYEVENTF_UNICODE sends the raw chars — the only reliable
     # way to get arbitrary text (incl. symbols, non-US layouts) into a field.
@@ -485,6 +823,13 @@ def tool_type(args):
     # complete — 43 chars in ~1.3s, invisible to the user.
     time.sleep(0.25)  # let the focused window finish activating
 
+    # BUILD 3: pin the caret evidence BEFORE the first char lands (window
+    # param only — at current focus there is no target to verify against).
+    before_focus = _uia_focus_snapshot(target_hwnd) if target_hwnd else None
+    if target_hwnd:
+        log(f"type: caret snapshot before = "
+            f"{'none' if before_focus is None else before_focus.get('extent')}")
+
     # LONG TEXT → CLIPBOARD PASTE (our 720-char-ceiling fix): one Ctrl+V
     # instead of chunked keystrokes. Previous clipboard contents are saved
     # and restored around the paste. Fall through to SendInput if the
@@ -493,55 +838,158 @@ def tool_type(args):
     if len(text) >= PASTE_THRESHOLD and str(args.get("method", "auto")) != "sendinput":
         prev = _clipboard_get_text()
         if _clipboard_set_text(text):
-            _send([_key_down(VK["ctrl"]), _key_down(VK["v"]),
-                   _key_up(VK["v"]), _key_up(VK["ctrl"])])
+            # PASTE COMBO ATOMICITY (2026-12-23, typing-jam night): the old
+            # single 4-event batch left Ctrl logically DOWN sometimes (the
+            # batch's ups got lost — same lesson the hotkey path learned:
+            # each state change its own SendInput). Alan's keyboard jammed
+            # ('o' became Ctrl+O). Now: separate sends + try/finally sweep.
+            try:
+                _send([_key_down(VK["ctrl"])])
+                time.sleep(0.015)
+                _send([_key_down(VK["v"]), _key_up(VK["v"])])
+                time.sleep(0.015)
+            finally:
+                _send([_key_up(VK["ctrl"])])
+                time.sleep(0.015)
             time.sleep(0.5)  # let the target digest the paste before restore
             if prev is not None:
                 _clipboard_set_text(prev)
+            # PASTE VERDICT GATE (2026-12-23, guards test): the paste path
+            # used to claim success with NO read-back — a 263-char paste
+            # reported 'pasted via clipboard' while the text landed nowhere
+            # (fg stolen mid-Ctrl+V). Same BUILD-3 verdict machinery as the
+            # SendInput path: read back the inserted range or say so.
+            if target_hwnd:
+                verdict_note = _insertion_verdict_note(
+                    target_hwnd, target, before_focus, text)
+            else:
+                verdict_note = " — insertion not verified (no window target)"
+                log("paste: no window param — unverified by design")
             log(f"pasted {len(text)} chars via clipboard")
             return (f"pasted {len(text)} chars{target_note} via clipboard"
+                    + verdict_note
                     + (" — previous clipboard restored" if prev is not None else ""))
         log("clipboard paste unavailable — falling back to chunked SendInput")
 
     # FOREGROUND GUARD (scavenged from OpenSkydive's _type_win): if the focus
     # window changes mid-type, STOP — the remaining chars would land in the
-    # wrong app. Checked per chunk (~12 chars of granularity, near-free).
+    # wrong app. NOW CHECKED PER CHAR (near-free): the old per-chunk check
+    # was theater whenever the string fit one chunk — a 12-char string =
+    # one chunk = ZERO mid-type checks, exactly when Bionic/RimWorld stole
+    # the fg mid-batch (watchdog FG audit, 2026-12-23).
+
+    # THE CHAR-DROP BUG, SOLVED (2026-12-23, watchdog night): unicode events
+    # sent DOWN-ONLY in 12-event batches landed as confetti — a 12-char batch
+    # typed into Notepad landed as 'Rx' (status bar: 2 characters; the
+    # slow_isolate audit, 10:35:58). MSDN contract: KEYEVENTF_UNICODE is a
+    # DOWN+UP pair — down-only leaves keys logically held and the queue
+    # coalesces them away. New shape: ONE char per SendInput as [DOWN, UP],
+    # fg re-checked before EVERY char, small dwell. Proven-perfect path from
+    # drop_probe, now with the missing UP. Cost ~0.015s/char — the
+    # blocking-type worry (2026-12-22) can't bite because >=200 chars ride
+    # the clipboard paste path above; SendInput path caps at 199 chars ~3s.
+    # FG-THEFT AUTO-RECOVERY (2026-12-23): RimWorld/Borderless Gaming steal
+    # the foreground mid-type on this box (watchdog FG audit). Dying on the
+    # first theft is honest but useless — with a known target window we
+    # re-activate and CONTINUE; only a failed re-activation aborts. Without
+    # a window param there is nothing to re-activate: honest stop.
+    KEYEVENTF_KEYUP = 0x0002
+    MAX_CHAR_ATTEMPTS = 4
+    # THEFT BUDGET (2026-12-23, Alan's eyes): each re-activation STEALS the
+    # fg back from the thief — against an actively-running game that is a
+    # visible alt-tab tug-of-war (Alan: "going between my game and the
+    # notepad almost instantly"). Recover a few times, then STOP fighting
+    # and report honestly. A quiet desktop never hits this budget.
+    THEFT_BUDGET = 8
+    thefts = 0
     user32.GetForegroundWindow.restype = ctypes.c_void_p
     start_hwnd = user32.GetForegroundWindow()
+    landed = 0
+    for idx, ch in enumerate(text):
+        thief = "?"
+        sent = False
+        for attempt in range(MAX_CHAR_ATTEMPTS):
+            cur = user32.GetForegroundWindow()
+            want = target_hwnd if target_hwnd else start_hwnd
+            if want and cur != want:
+                thief = _title_of(cur) or str(cur)
+                if not target_hwnd:
+                    return (f"input interrupted after {landed}/{len(text)} "
+                            f"chars — {thief!r} took the foreground mid-type "
+                            f"(typing at current focus — no target window to "
+                            f"re-activate). Check the destination.")
+                recovered = False
+                for _a in range(3):
+                    time.sleep(0.15)
+                    if _activate(target_hwnd) and \
+                            user32.GetForegroundWindow() == target_hwnd:
+                        recovered = True
+                        break
+                if not recovered:
+                    return (f"input interrupted after {landed}/{len(text)} "
+                            f"chars — {thief!r} kept stealing the foreground "
+                            f"and re-activation failed. Check the "
+                            f"destination before retrying.")
+                thefts += 1
+                if thefts > THEFT_BUDGET:
+                    return (f"input stopped after {landed}/{len(text)} chars "
+                            f"— foreground is actively contested by {thief!r} "
+                            f"(stopped after {THEFT_BUDGET} re-activations "
+                            f"to avoid an alt-tab fight). Pause the game or "
+                            f"run this when the desktop is quiet.")
+                log(f"type: recovered from fg theft by {thief!r} "
+                    f"before char {idx}/{len(text)} (theft {thefts}/{THEFT_BUDGET})")
+                continue  # same char, fresh fg, try again
+            if ch == "\n":
+                _press(VK["enter"], dwell=0.01)  # two calls: UP-never-loses
+            elif ch == "\t":
+                _press(VK["tab"], dwell=0.01)
+            else:
+                pair = [
+                    INPUT(type=INPUT_KEYBOARD, _pad=0,
+                          u=_INPUT_UNION(ki=KEYBDINPUT(
+                              wVk=0, wScan=ord(ch),
+                              dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=None))),
+                    INPUT(type=INPUT_KEYBOARD, _pad=0,
+                          u=_INPUT_UNION(ki=KEYBDINPUT(
+                              wVk=0, wScan=ord(ch),
+                              dwFlags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                              time=0, dwExtraInfo=None))),
+                ]
+                if _send(pair) < 2:
+                    _send(pair[1:])  # corrective release: never leave a key held
+            time.sleep(0.015)
+            # POST-SEND VERIFICATION: fg must STILL be the target, or the
+            # thief stole it mid-pair and this char likely never landed —
+            # retry the SAME char instead of counting confetti as success.
+            # (Retry-duplication window is microseconds wide; dropped chars
+            # were the observed failure mode, so retry is the right bet.)
+            if want and user32.GetForegroundWindow() != want \
+                    and attempt + 1 < MAX_CHAR_ATTEMPTS:
+                thefts += 1
+                if thefts > THEFT_BUDGET:
+                    return (f"input stopped after {landed}/{len(text)} chars "
+                            f"— foreground is actively contested "
+                            f"(stopped after {THEFT_BUDGET} re-activations "
+                            f"to avoid an alt-tab fight). Pause the game or "
+                            f"run this when the desktop is quiet.")
+                log(f"type: fg stolen right after char {idx} — retrying "
+                    f"char (theft {thefts}/{THEFT_BUDGET})")
+                continue
+            sent = True
+            break
+        if not sent:
+            return (f"input interrupted after {landed}/{len(text)} chars — "
+                    f"{thief!r} out-stole {MAX_CHAR_ATTEMPTS} attempts on "
+                    f"this char. Close/pause the thief app and retry.")
+        landed += 1
 
-    # THE BLOCKING-TYPE BUG (2026-12-22, battery test 7b): char-per-call at
-    # 30ms dwell made 720 chars take ~22s — over the client's 8s timeout — and
-    # the server is single-threaded, so every OTHER hands call queued behind
-    # the type and timed out too ("hands unresponsive"). Whole batches >59
-    # events get rejected wholesale (fragment bug), but small chunks are fine:
-    # 12 events/call with a short dwell types 720 chars in ~0.6s.
-    events = []
-    for ch in text:
-        if ch == "\n":
-            events.append(_key(VK["enter"]))
-        elif ch == "\t":
-            events.append(_key(VK["tab"]))
-        else:
-            events.append(INPUT(type=INPUT_KEYBOARD, _pad=0,
-                        u=_INPUT_UNION(ki=KEYBDINPUT(
-                            wVk=0, wScan=ord(ch),
-                            dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=None))))
-    dropped = 0
-    CHUNK = 12
-    for i in range(0, len(events), CHUNK):
-        if i > 0 and start_hwnd and user32.GetForegroundWindow() != start_hwnd:
-            return (f"input interrupted after ~{i} chars — the foreground "
-                    f"window changed mid-type. Check the destination "
-                    f"before retrying.")
-        chunk = events[i:i + CHUNK]
-        sent = _send(chunk)  # helper retries the missing tail once
-        if sent < len(chunk):
-            dropped += len(chunk) - sent
-            log(f"type chunk {i}: {sent}/{len(chunk)}")
-        time.sleep(0.01)
-
-    note = f", {dropped} chars dropped" if dropped else ""
-    return f"typed {len(text)} chars{target_note}{note}"
+    # BUILD 3 verdict: re-pin the caret and read back ONLY the inserted range.
+    verdict_note = ""
+    if target_hwnd and landed == len(text):
+        verdict_note = _insertion_verdict_note(
+            target_hwnd, target, before_focus, text)
+    return f"typed {landed} chars{target_note}{verdict_note}"
 
 
 def tool_scroll(args):
@@ -614,7 +1062,10 @@ def tool_hotkey(args):
         prot = _protected_window(target, hwnd, args)
         if prot:
             return prot
-        _activate(hwnd)
+        if not _activate(hwnd):
+            refuse = _fg_recheck(hwnd, target)
+            if refuse:
+                return refuse.replace('type/hotkey', 'hotkey')
     vks = [v for v in _combo_to_vks(parts) if v]
     if not vks:
         return f"hotkey '{combo}': no recognized keys in combo"
@@ -633,6 +1084,10 @@ def tool_hotkey(args):
         for vk in reversed(mods):
             _send([_key_up(vk)])
             time.sleep(0.015)
+        # Full sweep on top of the targeted release: a kill/abort between
+        # events must never leave a modifier logically down (Alan's
+        # typing-jam night, 2026-12-23).
+        _sweep_modifiers(f"hotkey {combo} complete")
     return f"hotkey {combo}"
 
 
@@ -651,7 +1106,10 @@ def tool_press_key(args):
         prot = _protected_window(target, hwnd, args)
         if prot:
             return prot
-        _activate(hwnd)
+        if not _activate(hwnd):
+            refuse = _fg_recheck(hwnd, target)
+            if refuse:
+                return refuse.replace('type/hotkey', 'press_key')
     _press(vk)
     return f"pressed {key}" + (f" into {target!r}" if target else "")
 
@@ -1119,6 +1577,320 @@ def tool_window_list(args):
     return json.dumps({"windows": results[:40], "count": len(results)})
 
 
+# ── BUILD 4: UIA ELEMENT READING (2026-12-23) ─────────────────────────────
+# Scavenged from OpenSkydive backends/windows_uia.py (385 lines). Their
+# reader: interactive roles ONLY (no document text/static), offscreen and
+# password filtered, screen-bounds checked, name <=120, 256-item cap,
+# per-role pattern availability. Their COM worker-thread/asyncio machinery
+# is theirs — we are a sync stdio server, and probe4 proved a plain BFS
+# walk reads Notepad's whole control tree in 0.07s on the main thread.
+# READ-ONLY: no injection, no activation, password fields never returned.
+# Recon (uia_probe4.py, 2026-12-23): the package has NO condition factories,
+# NO FindAll, NO GetCachedChildren — manual BFS with GetChildren is the way.
+# BUILD 5 layers pattern availability + click-by-element on this walk.
+
+_UIA_ROLES = {
+    50000: "Button", 50002: "CheckBox", 50003: "ComboBox", 50004: "Edit",
+    50005: "Hyperlink", 50007: "ListItem", 50011: "MenuItem",
+    50013: "RadioButton", 50019: "TabItem", 50024: "TreeItem",
+    50029: "DataItem", 50031: "SplitButton",
+}
+_UIA_READ_LIMIT = 256   # OpenSkydive _LIMIT
+_UIA_NAME_MAX = 120     # OpenSkydive name cap
+_UIA_DEPTH_DEFAULT = 12
+_UIA_VISIT_CAP = 3000   # walk safety valve (probe4: Notepad = 67 nodes)
+
+
+def _uia_virtual_screen():
+    """Virtual screen bounds (x, y, w, h) — Alan runs multi-monitor with
+    NEGATIVE coordinates (overlay origin -1080 proved it), so primary-only
+    metrics would reject controls on the second screen."""
+    return (user32.GetSystemMetrics(76), user32.GetSystemMetrics(77),
+            user32.GetSystemMetrics(78), user32.GetSystemMetrics(79))
+
+
+def _uia_walk_interactive(root_ctrl, depth_cap, limit):
+    """BFS the control tree collecting interactive-role elements.
+    Returns (items, truncated); items = (role, name, (cx, cy))."""
+    vx, vy, vw, vh = _uia_virtual_screen()
+    items = []
+    truncated = False
+    visited = 0
+    stack = [(root_ctrl, 0)]
+    while stack:
+        ctrl, depth = stack.pop()
+        visited += 1
+        if visited > _UIA_VISIT_CAP or len(items) >= limit:
+            truncated = bool(stack)
+            break
+        try:
+            if ctrl.ControlType in _UIA_ROLES:
+                name = " ".join((ctrl.Name or "").split())
+                if name and len(name) <= _UIA_NAME_MAX \
+                        and not ctrl.IsPassword and not ctrl.IsOffscreen \
+                        and ctrl.IsEnabled:
+                    r = ctrl.BoundingRectangle
+                    # OpenSkydive bounds rule: fully inside the virtual
+                    # screen or the rect can't be trusted.
+                    if vx <= r.left < r.right <= vx + vw \
+                            and vy <= r.top < r.bottom <= vy + vh:
+                        items.append((
+                            _UIA_ROLES[ctrl.ControlType], name[:60],
+                            ((r.left + r.right) // 2,
+                             (r.top + r.bottom) // 2)))
+            if depth < depth_cap:
+                for child in ctrl.GetChildren():
+                    stack.append((child, depth + 1))
+        except Exception:
+            continue  # one bad branch never kills the read
+    return items, truncated
+
+
+def tool_uia_read(args):
+    """READ-ONLY walk of a window's UIA control tree. Never injects."""
+    if _uia is None:
+        return "uiautomation package unavailable — cannot read"
+    target = str(args.get("window", "")).strip()
+    if not target:
+        return "no window given — pass 'window' (title substring)"
+    try:
+        limit = max(1, min(int(args.get("limit", 64)), _UIA_READ_LIMIT))
+    except (TypeError, ValueError):
+        limit = 64
+    try:
+        depth = max(1, min(int(args.get("depth", _UIA_DEPTH_DEFAULT)), 30))
+    except (TypeError, ValueError):
+        depth = _UIA_DEPTH_DEFAULT
+
+    hwnd = _find_hwnd_by_title(target)
+    if hwnd is None:
+        return f"no visible window matching {target!r}"
+
+    root = None
+    try:
+        root = _uia.ControlFromHandle(hwnd)
+    except Exception:
+        root = None
+    if root is None:
+        # proven fallback (probe4 shape): walk root children for the hwnd
+        try:
+            for w in _uia.GetRootControl().GetChildren():
+                try:
+                    if int(w.NativeWindowHandle) == hwnd:
+                        root = w
+                        break
+                except Exception:
+                    continue
+        except Exception:
+            root = None
+    if root is None:
+        return f"could not attach to {target!r}"
+
+    items, truncated = _uia_walk_interactive(root, depth, limit)
+    log(f"uia_read: window={target!r} hwnd={hwnd} found={len(items)} "
+        f"truncated={truncated}")
+    if not items:
+        return (f"no interactive controls found in {target!r} "
+                f"(depth {depth}, limit {limit}) — it may render its own UI")
+    lines = [f"{len(items)} actionable control(s) in {target!r}"
+             + (" (TRUNCATED — raise limit)" if truncated else "")
+             + f" (limit {limit}, depth {depth}):"]
+    for i, (role, name, center) in enumerate(items, 1):
+        lines.append(f" {i:2d}. {role} {name!r} center=({center[0]},{center[1]})")
+    return "\n".join(lines)
+
+
+# ── BUILD 5: UIA ELEMENT INTERACTION (tool #13, 2026-12-23) ────────────────
+# Scavenged from OpenSkydive windows_uia.py activate()/resolve()/read_effect().
+# Their doctrine, verbatim: "A timeout or a failed readback must never turn
+# into a second input." One action, never retried. Verify the target at the
+# moment of acting (point-lookup + parent walk); if it moved or vanished —
+# cancel honestly. Ambiguous names → list candidates, never guess.
+# Recon (probe6/7, 2026-12-23): package Control has NO Invoke/Toggle/Select
+# methods — GetPattern(10000/10002/10005) returns pattern objects with the
+# right methods. Win11 Notepad tabs LACK SelectionItem (live AND cached None)
+# — coordinate click is the only way there. UIA names embed shortcuts
+# ('Bold (Ctrl+B)') → match exact-first, then case-insensitive substring.
+
+_UIA_INVOKE_PT = 10000
+_UIA_TOGGLE_PT = 10002
+_UIA_SELITEM_PT = 10005
+_UIA_ACTIONS = ("click", "invoke", "toggle", "select")
+
+
+def _uia_find_controls(root_ctrl, depth_cap=12):
+    """Walk collecting (ctrl, role, name) for interactive roles."""
+    out = []
+    stack = [(root_ctrl, 0)]
+    while stack:
+        c, d = stack.pop()
+        try:
+            nm = " ".join((c.Name or "").split())
+            if nm and c.ControlType in _UIA_ROLES:
+                out.append((c, _UIA_ROLES[c.ControlType], nm))
+            if d < depth_cap:
+                for ch in c.GetChildren():
+                    stack.append((ch, d + 1))
+        except Exception:
+            pass
+    return out
+
+
+def _uia_match(ctrls, name, role):
+    """Exact-normalized first, then case-insensitive substring.
+    Returns (matches, mode: 'exact'|'substring'|None)."""
+    target = " ".join(name.split())
+    exact = [(c, r, n) for c, r, n in ctrls
+             if n == target and (not role or r.lower() == role.lower())]
+    if exact:
+        return exact, "exact"
+    sub = [(c, r, n) for c, r, n in ctrls
+           if target.lower() in n.lower()
+           and (not role or r.lower() == role.lower())]
+    return sub, ("substring" if sub else None)
+
+
+def _uia_resolve(ctrl, name):
+    """Point-lookup + parent walk (OpenSkydive resolve pattern): confirm the
+    named control is really under its own center. Returns live node or None."""
+    try:
+        r = ctrl.BoundingRectangle
+        cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+        node = _uia.ControlFromPoint(cx, cy)
+    except Exception:
+        return None
+    hops = 0
+    while node is not None and hops < 5:
+        try:
+            if " ".join((node.Name or "").split()) == name:
+                return node
+            node = node.GetParentControl()
+            hops += 1
+        except Exception:
+            break
+    return None
+
+
+def _uia_pat_state(pattern, attr):
+    """Read a pattern state attr from the wrapper, else the raw COM object."""
+    v = getattr(pattern, attr, None)
+    if v is None:
+        raw = getattr(pattern, "pattern", None)
+        if raw is not None:
+            try:
+                v = getattr(raw, attr, None)
+            except Exception:
+                v = None
+    return v
+
+
+def tool_uia_act(args):
+    """Act on a named UIA control. One action, never retried, never guessed."""
+    if _uia is None:
+        return "uiautomation package unavailable"
+    target = str(args.get("window", "")).strip()
+    name = str(args.get("name", "")).strip()
+    if not target or not name:
+        return "need 'window' and 'name' (the control's visible name)"
+    role = str(args.get("role", "")).strip() or None
+    action = str(args.get("action", "click")).strip().lower()
+    if action not in _UIA_ACTIONS:
+        return f"unknown action {action!r} — use one of {_UIA_ACTIONS}"
+
+    hwnd = _find_hwnd_by_title(target)
+    if hwnd is None:
+        return f"no visible window matching {target!r}"
+    prot = _protected_window(target, hwnd, args)
+    if prot:
+        return prot
+    if not _activate(hwnd):
+        return f"could not bring {target!r} to the foreground — not acting"
+    time.sleep(0.25)
+
+    try:
+        root = _uia.ControlFromHandle(hwnd)
+    except Exception:
+        root = None
+    if root is None:
+        return f"could not attach to {target!r}"
+
+    ctrls = _uia_find_controls(root)
+    matches, mode = _uia_match(ctrls, name, role)
+    if not matches:
+        log(f"uia_act: window={target!r} name={name!r} action={action} "
+            f"matches=0 — refused")
+        return (f"no control matching {name!r}"
+                + (f" as {role}" if role else "")
+                + f" in {target!r} — run hands_uia_read to see what's there")
+    if len(matches) > 1:
+        listing = ", ".join(f"{r} {n!r}" for _, r, n in matches[:6])
+        log(f"uia_act: window={target!r} name={name!r} "
+            f"ambiguous={len(matches)} — asked")
+        return (f"{len(matches)} controls match {name!r} — which one? "
+                f"(add 'role' to disambiguate): {listing}")
+
+    ctrl, crule, cname = matches[0]
+    if _uia_resolve(ctrl, cname) is None:
+        log(f"uia_act: window={target!r} name={cname!r} resolve=FAILED "
+            f"— refused")
+        return (f"{cname!r} is not where its rect says (moved or vanished) "
+                f"— not acting. Re-read the window first.")
+
+    if action == "click":
+        try:
+            r = ctrl.BoundingRectangle
+            cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+        except Exception:
+            return "could not read the control's rect — not acting"
+        res = tool_click({"x": cx, "y": cy,
+                          "ping": bool(args.get("ping", True))})
+        log(f"uia_act: window={target!r} name={cname!r} action=click "
+            f"center=({cx},{cy}) result={res}")
+        return f"{res} — clicked by name ({cname!r}, {mode} match)"
+
+    pt_id = {"invoke": _UIA_INVOKE_PT, "toggle": _UIA_TOGGLE_PT,
+             "select": _UIA_SELITEM_PT}[action]
+    try:
+        pattern = _uia_resolve(ctrl, cname).GetPattern(pt_id)
+    except Exception:
+        pattern = None
+    if pattern is None:
+        log(f"uia_act: window={target!r} name={cname!r} action={action} "
+            f"pattern=absent — refused")
+        return (f"{cname!r} has no {action} pattern — use action='click' "
+                f"(coordinate click works on everything)")
+
+    try:
+        if action == "invoke":
+            pattern.Invoke()
+            res = "UIA Invoke dispatched. Effect unverified."
+        elif action == "toggle":
+            before = _uia_pat_state(pattern, "CurrentToggleState")
+            pattern.Toggle()
+            after = _uia_pat_state(pattern, "CurrentToggleState")
+            if before is not None and after is not None and before != after:
+                res = f"toggle state changed {before} -> {after}"
+            else:
+                res = "toggle fired; state read-back unavailable"
+        else:  # select
+            before = _uia_pat_state(pattern, "CurrentIsSelected")
+            pattern.Select()
+            after = _uia_pat_state(pattern, "CurrentIsSelected")
+            if before is not None and after is not None:
+                res = (f"selected (IsSelected {before} -> {after})" if after
+                       else "select fired but IsSelected reads False")
+            else:
+                res = "select fired; state read-back unavailable"
+    except Exception as e:
+        log(f"uia_act: window={target!r} name={cname!r} action={action} "
+            f"raised {e!r} — NOT retried")
+        return (f"{action} on {cname!r} raised {e!r} — NOT retried "
+                f"(one action, never two). Verify the control state.")
+    log(f"uia_act: window={target!r} name={cname!r} action={action} "
+        f"result={res}")
+    return f"{action} on {cname!r}: {res}"
+
+
 # ── tool registry ───────────────────────────────────────────────────────────
 
 TOOLS = [
@@ -1258,6 +2030,34 @@ TOOLS = [
         "description": "List visible top-level windows (titles). Situational awareness before acting.",
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "hands_uia_read",
+        "description": "READ-ONLY: walk a window's UI Automation control tree and list its interactive controls (buttons, checkboxes, edit fields, list items...) with names and center coordinates. Password fields are never returned. Use it to find WHERE to click/type instead of guessing pixels.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "window": {"type": "string", "description": "title substring of the target window, e.g. 'Notepad'"},
+                "limit": {"type": "integer", "description": "max controls to return (default 64, cap 256)"},
+                "depth": {"type": "integer", "description": "tree depth cap (default 12, cap 30)"},
+            },
+            "required": ["window"],
+        },
+    },
+    {
+        "name": "hands_uia_act",
+        "description": "Act on a named UIA control inside a window — click its center, or fire its Invoke/Toggle/Select pattern. Name matching: exact first, then case-insensitive substring (UIA names often embed shortcuts, e.g. 'Bold (Ctrl+B)'). If several controls match, it lists them and asks for a 'role' filter instead of guessing. Verifies the control is really under its own center before acting; ONE action, never retried.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "window": {"type": "string", "description": "title substring, e.g. 'Notepad'"},
+                "name": {"type": "string", "description": "the control's visible name, or a unique substring of it"},
+                "role": {"type": "string", "description": "optional role filter: Button, CheckBox, ComboBox, Edit, Hyperlink, ListItem, MenuItem, RadioButton, TabItem, TreeItem, DataItem, SplitButton"},
+                "action": {"type": "string", "enum": ["click", "invoke", "toggle", "select"], "description": "default 'click' (coordinate click at the control's center)"},
+                "ping": {"type": "boolean", "description": "flash the amber click ping (default true)"},
+            },
+            "required": ["window", "name"],
+        },
+    },
 ]
 
 HANDLERS = {
@@ -1272,6 +2072,8 @@ HANDLERS = {
     "hands_drag": tool_drag,
     "hands_wait": tool_wait,
     "hands_window_list": tool_window_list,
+    "hands_uia_read": tool_uia_read,
+    "hands_uia_act": tool_uia_act,
 }
 
 
@@ -1345,6 +2147,12 @@ def handle(line):
             text = handler(args)
         except Exception as e:  # noqa: BLE001
             text = f"hands error: {e}"
+        finally:
+            # STUCK-MODIFIER SWEEP at dispatch: injection tools that can
+            # press modifiers must never leave a key logically down, even
+            # if the call was aborted mid-sequence.
+            if name in ("hands_hotkey", "hands_press_key", "hands_type"):
+                _sweep_modifiers(f"after {name}")
         return {"jsonrpc": "2.0", "id": req_id,
                 "result": {"content": [{"type": "text", "text": str(text)}]}}
     if method == "notifications/initialized":
@@ -1368,6 +2176,9 @@ def main():
         pass
     log(f"cronus-hands v{SERVER_INFO['version']} ready "
         f"({len(TOOLS)} tools) — stdin/stdout JSON-RPC")
+    # Clear any modifier stuck DOWN by a previous server life that died
+    # mid-hotkey (2026-12-23 typing-jam night).
+    _sweep_modifiers("server start")
     for raw in sys.stdin:
         raw = raw.strip()
         if not raw:
