@@ -500,10 +500,12 @@ def _draw_highlight(x, y, w, h, ms, color):
 
     WS_EX_LAYERED = 0x80000
     WS_EX_TOPMOST = 0x00000008
+    WS_EX_TOOLWINDOW = 0x00000080  # NO taskbar button — an overlay is not an app
     WS_POPUP = 0x80000000
     SWP_NOACTIVATE = 0x0010
     SWP_SHOWNOACTIVATE = 4
     HWND_TOPMOST = -1
+    WM_HIGHLIGHT_CLOSE = 0x8001  # WM_APP+1 — same-thread close request
 
     class WNDCLASSEXW(ctypes.Structure):
         _fields_ = [("cbSize", wt.UINT), ("style", wt.UINT),
@@ -533,6 +535,10 @@ def _draw_highlight(x, y, w, h, ms, color):
             gdi32.DeleteObject(hbr)                        # the original ghost-box bug, found by debug print
             user32.EndPaint(hwnd, ctypes.byref(ps))
             return 0
+        if msg == 0x8001:  # WM_HIGHLIGHT_CLOSE — destroy ON OUR OWN THREAD
+            user32.DestroyWindow(hwnd)  # same-thread: immediate, no marshaling
+            user32.PostQuitMessage(0)
+            return 0
         if msg == 0x0002:  # WM_DESTROY
             user32.PostQuitMessage(0)
             return 0
@@ -550,7 +556,7 @@ def _draw_highlight(x, y, w, h, ms, color):
     user32.RegisterClassExW(ctypes.byref(wc))
 
     hwnd = user32.CreateWindowExW(
-        WS_EX_LAYERED | WS_EX_TOPMOST, "CronusHighlight", None,
+        WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, "CronusHighlight", None,
         WS_POPUP, x, y, w, h, None, None, hinst, None)
     if not hwnd:
         log("highlight: CreateWindowExW failed")
@@ -566,9 +572,26 @@ def _draw_highlight(x, y, w, h, ms, color):
     log(f"highlight: hwnd={hwnd} bounds=({x},{y},{w},{h}) visible={user32.IsWindowVisible(hwnd)}")
 
     def _close():
+        # THE STUCK-BOX BUG (2026-12-22, battery test 3 through Cronus): the old
+        # cross-thread DestroyWindow marshaled WM_DESTROY into a pumping window
+        # thread and could wedge it "not responding" (Alan's spinner + taskbar
+        # buttons he had to kill manually), and this thread had NO error
+        # handling — any throw killed it silently and the box lived forever.
+        # Now: PostMessage a close request the window handles on its OWN thread,
+        # verify it's gone, force-destroy as fallback, and LOG everything.
         time.sleep(ms / 1000.0)
-        user32.DestroyWindow(hwnd)
-        user32.PostQuitMessage(0)
+        try:
+            if not user32.IsWindow(hwnd):
+                log("highlight: already gone at expiry")
+                return
+            user32.PostMessageW(hwnd, 0x8001, 0, 0)  # WM_HIGHLIGHT_CLOSE
+            time.sleep(0.5)
+            if user32.IsWindow(hwnd):
+                log("highlight: survived close message — forcing destroy")
+                user32.DestroyWindow(hwnd)
+            log(f"highlight: expired, gone={not user32.IsWindow(hwnd)}")
+        except Exception as e:  # noqa: BLE001
+            log(f"highlight close failed: {e}")
 
     threading.Thread(target=_close, daemon=True).start()
     msg = wt.MSG()
