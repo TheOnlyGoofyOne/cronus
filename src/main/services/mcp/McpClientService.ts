@@ -519,7 +519,6 @@ export class McpClientService {
         s.status = 'offline'
         s.error = `process exited (${code ?? signal ?? '?'})`
         this.refreshTools()
-        this.win?.webContents.send('mcp:peer-status', this.list())
       }
     })
     proc.on('error', (err) => {
@@ -529,7 +528,6 @@ export class McpClientService {
         s.status = 'offline'
         s.error = err.message
         this.refreshTools()
-        this.win?.webContents.send('mcp:peer-status', this.list())
       }
     })
     await this.request(peer, 'initialize', {
@@ -556,7 +554,18 @@ export class McpClientService {
   }
 
   private refreshTools(): void {
-    this.win?.webContents.send('mcp:peer-status', this.list())
+    // THE QUIT-TIME JS ERROR (2026-12-22, Alan saw the dialog twice): shutdown
+    // kills the stdio children, their exit handlers fire DURING window
+    // teardown, and webContents.send on a destroyed window throws
+    // "Object has been destroyed". Guard the send — a dying app has nobody
+    // left to notify anyway.
+    try {
+      if (this.win && !this.win.isDestroyed()) {
+        this.win.webContents.send('mcp:peer-status', this.list())
+      }
+    } catch {
+      // window mid-teardown — nothing to notify
+    }
     this.onToolsChanged?.()
   }
 
