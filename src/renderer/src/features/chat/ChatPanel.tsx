@@ -80,6 +80,18 @@ export function ChatPanel(): React.JSX.Element {
   const stickToBottom = useRef(true)
   const notify = useNotificationStore((s) => s.push)
 
+  /** Auto-grow the composer: fit all typed text up to the 192px (max-h-48)
+   *  ceiling, then scroll internally. Alan, 2026-12-23: 'chat window expands
+   *  when needed so all the text fits' — rows=1 + fixed height never grew.
+   *  Ceiling raised 128->192 same day: at narrow window widths 5 lines cap
+   *  clipped the bottom line mid-glyph (Alan's eyes caught it). */
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 192)}px`
+  }, [input])
+
   const onScroll = (): void => {
     const el = scrollRef.current
     if (!el) return
@@ -482,7 +494,7 @@ export function ChatPanel(): React.JSX.Element {
               }}
               rows={1}
               placeholder={`Message ${PROVIDERS.find((p) => p.id === settings.provider)?.label}…`}
-              className="max-h-32 min-h-[42px] flex-1 resize-none rounded-lg border border-white/10 bg-black/30 px-3 py-2.5 font-body text-sm text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
+              className="max-h-48 min-h-[42px] flex-1 resize-none overflow-y-auto rounded-lg border border-white/10 bg-black/30 px-3 py-2.5 font-body text-sm text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
             />
             {busy ? (
               <button
