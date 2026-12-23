@@ -985,9 +985,23 @@ HANDLERS = {
 }
 
 
+# Forensic log file: the client may swallow stderr, so the audit trail also
+# lands on disk where we can always read it. (2026-12-23, canary night.)
+AUDIT_LOG = r"D:\SashasFolder\COSMOS\WORKSPACE\hands_audit.log"
+
+
 def log(msg):
-    sys.stderr.write(f"[hands] {msg}\n")
-    sys.stderr.flush()
+    line = f"[hands] {msg}\n"
+    try:
+        sys.stderr.write(line)
+        sys.stderr.flush()
+    except Exception:  # noqa: BLE001 — stderr may be a dead pipe
+        pass
+    try:
+        with open(AUDIT_LOG, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}")
+    except Exception:  # noqa: BLE001 — never break the server for a log
+        pass
 
 
 # ── JSON-RPC loop ───────────────────────────────────────────────────────────
@@ -1006,6 +1020,21 @@ def handle(line):
     method = msg.get("method")
     req_id = msg.get("id")
     params = msg.get("params") or {}
+
+    # THE AUDIT TRAIL (2026-12-23, the canary night): every inbound RPC gets a
+    # timestamped stderr line. When Cronus's model confabulated four
+    # 'hands_window_list' calls (identical phantom lists, canary window
+    # missing, cursor watcher saw zero movement), there was NO server-side
+    # record of what actually arrived. Now there always is: if a call this
+    # server never saw is 'reported', the lie is provable from this log alone.
+    try:
+        if method == "tools/call":
+            log(f"RPC tools/call #{req_id}: {params.get('name')} "
+                f"args={json.dumps(params.get('arguments') or {})[:200]}")
+        else:
+            log(f"RPC {method} #{req_id}")
+    except Exception:  # noqa: BLE001 — logging must never break the loop
+        pass
 
     if method == "initialize":
         return {"jsonrpc": "2.0", "id": req_id,
