@@ -14,7 +14,11 @@ Tools (all coords are SCREEN pixels, primary-monitor space):
   hands_hotkey(keys)                 modifier combo, e.g. "Ctrl+S", "Alt+Tab"
   hands_press_key(key)               a single key: Escape, Enter, Tab, arrows…
   hands_launch(app)                  start an app/window by name or path
-  hands_highlight(x, y, w, h)        draw an overlay box, fade it out
+  hands_highlight(x, y, w, h[, shape, ms, color, text, to_x, to_y])
+                                     draw an overlay annotation, expire it
+  hands_move(x, y[, steps])          move the cursor (no click)
+  hands_drag(x, y, to_x, to_y)       press-move-release drag (or 'path')
+  hands_wait(ms)                     pause the hand (bounded, 0-10s)
   hands_window_list()                enumerate visible top-level windows
 
 Design rule (learned from the orb + CRN-1 subtask #1):
@@ -472,14 +476,223 @@ def tool_launch(args):
             f"confirm the app's window title actually appears before claiming success")
 
 
-# Color name -> (R, G, B) for the highlight fill. GDI brushes take 0xBBGGRR.
-HIGHLIGHT_COLORS = {
-    "yellow": (255, 220, 40),
-    "red": (230, 50, 50),
-    "blue": (60, 140, 255),
-    "green": (60, 220, 110),
-    "white": (245, 245, 245),
+# ── resident overlay (scavenged 2026-12-23 from openskydive backends/overlay.py) ──
+#
+# THE HEISENBUG, RETIRED: the old design hand-rolled a Win32 layered window
+# with a custom WNDPROC per highlight, spawned via `python -c` helper (the
+# only config that survived the 17/17 bisect — but still: per-call process
+# spawn, 1-2s cold start, WM_HIGHLIGHT_CLOSE dance, stuck-box guards).
+# OpenSkydive solved the same problem with ZERO hand-rolled Win32: one
+# RESIDENT Tk window on a daemon thread, annotations as expiry-stamped list
+# entries, a 50ms tick that drains a queue, filters expired items and
+# redraws the canvas. A box CANNOT stick when expiry is a list filter —
+# no WNDPROC, no message pump of ours, no helper processes, ~0ms paint.
+# Adapted for us: virtual-desktop geometry (multi-monitor, negative coords),
+# our 5-color palette, backward-compatible solid-ish "box" shape, plus the
+# shapes stolen from theirs (rect / circle / arrow / text).
+#
+# Stays true: screenshots CANNOT see layered overlays (tonight's proof) —
+# verify with eyes, hands_window_list (title "CronusOverlay"), or the log.
+
+OVERLAY_COLORS = {
+    "yellow": "#ffdc28",
+    "red": "#e63232",
+    "blue": "#3c8cff",
+    "green": "#3cdc6e",
+    "white": "#f5f5f5",
 }
+OVERLAY_KEY = "#010102"          # color-key transparent bg (theirs)
+OVERLAY_TITLE = "CronusOverlay"  # enumerable window title for watchers
+
+
+class _Overlay:
+    """Resident Tk overlay window. One instance per server process, lazy-built
+    on first use, owned by a daemon thread. Public API is queue-only, so it is
+    safe to call from the JSON-RPC thread."""
+
+    def __init__(self):
+        import queue as _queue
+        self._queue = _queue.Queue()
+        self._ready = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="cronus-overlay", daemon=True)
+        self._thread.start()
+        if not self._ready.wait(3.0):
+            raise RuntimeError("overlay window did not come up in 3s")
+
+    # -- public (thread-safe: queue only) -------------------------------------
+    def show(self, ann, ttl_ms):
+        item = dict(ann)
+        item["_expires"] = time.monotonic() + max(0.3, ttl_ms / 1000.0)
+        self._queue.put(("show", item))
+
+    def clear(self):
+        self._queue.put(("clear", None))
+
+    # -- overlay thread --------------------------------------------------------
+    def _run(self):
+        try:
+            import tkinter as tk
+            root = tk.Tk()
+            # NO withdraw() here — it hides the toplevel and the overlay never
+            # shows (caught 2026-12-23 by the EnumWindows watcher: 0 visible
+            # CronusOverlay windows). Tk's own default window is replaced by
+            # overrideredirect + color-key anyway; no flash worth hiding for.
+            root.overrideredirect(True)
+            root.attributes("-topmost", True)
+            root.title(OVERLAY_TITLE)
+            # Virtual-desktop geometry — keeps multi-monitor negatives real.
+            vx = user32.GetSystemMetrics(76)   # SM_XVIRTUALSCREEN
+            vy = user32.GetSystemMetrics(77)   # SM_YVIRTUALSCREEN
+            vw = user32.GetSystemMetrics(78)   # SM_CXVIRTUALSCREEN
+            vh = user32.GetSystemMetrics(79)   # SM_CYVIRTUALSCREEN
+            self._origin = (vx, vy)
+            root.geometry(f"{vw}x{vh}+{vx}+{vy}")
+            root.configure(bg=OVERLAY_KEY)
+            root.attributes("-transparentcolor", OVERLAY_KEY)
+            self._canvas = tk.Canvas(root, width=vw, height=vh, bg=OVERLAY_KEY,
+                                     highlightthickness=0, bd=0)
+            self._canvas.pack(fill="both", expand=True)
+            root.update_idletasks()
+            self._apply_ex_styles(root)
+            self._ann = []
+            self._shown = False
+            root.withdraw()  # start hidden; deiconified on first annotation
+            log(f"overlay: up, hwnd={root.winfo_id()} origin={self._origin} size={vw}x{vh}")
+            self._ready.set()
+            root.after(50, self._tick)
+            root.mainloop()
+        except Exception as e:  # noqa: BLE001
+            import traceback
+            log(f"overlay thread died: {e!r}\n{traceback.format_exc()}")
+        finally:
+            self._ready.set()
+
+    def _tick(self):
+        """Drain the queue, drop expired annotations, redraw. THE ANTI-STUCK
+        mechanism: expiry is a list filter, not a window lifecycle."""
+        import queue as _queue
+        try:
+            root = self._canvas.master
+            # THE EMPTY-QUEUE TICK DEATH (2026-12-23): the drain loop MUST have
+            # its own try/except queue.Empty — collapsed into one outer try, the
+            # very first empty-queue tick raised, killed the tick without
+            # rescheduling, and froze the overlay hidden forever (empty-message
+            # 'tick died' in the log was the clue; queue.Empty str() is "").
+            try:
+                while True:
+                    cmd, payload = self._queue.get_nowait()
+                    if cmd == "show":
+                        self._ann.append(payload)
+                    elif cmd == "clear":
+                        self._ann.clear()
+            except _queue.Empty:
+                pass
+            now = time.monotonic()
+            self._ann = [a for a in self._ann if a.get("_expires", 0) > now]
+            # Lifecycle made OBSERVABLE: window hidden when the annotation list
+            # is empty, shown while anything is live. Expiry is then verifiable
+            # from outside via IsWindowVisible (and no permanently-hidden
+            # full-screen window ever sits in the window list).
+            if self._ann and not self._shown:
+                root.deiconify()
+                root.attributes("-topmost", True)
+                self._shown = True
+            elif not self._ann and self._shown:
+                root.withdraw()
+                self._shown = False
+            if self._shown:
+                self._redraw()
+                root.attributes("-topmost", True)
+            root.after(50, self._tick)
+        except Exception as e:  # noqa: BLE001
+            import traceback
+            log(f"overlay tick died: {e!r}\n{traceback.format_exc()}")
+
+    def _apply_ex_styles(self, root):
+        """Click-through + no-activate + no-taskbar-button — OpenSkydive's
+        exact flag set (validates our own d0e5f0b TOOLWINDOW finding)."""
+        try:
+            raw = int(root.winfo_id())
+            GA_ROOT = 2
+            user32.GetAncestor.argtypes = [wt.HWND, wt.UINT]
+            user32.GetAncestor.restype = wt.HWND
+            hwnd = user32.GetAncestor(wt.HWND(raw), GA_ROOT) or raw
+            GWL_EXSTYLE = -20
+            flags = 0x00080000 | 0x00000020 | 0x08000000 | 0x00000080
+            # LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW
+            user32.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
+            user32.GetWindowLongW.restype = wt.LONG
+            user32.SetWindowLongW.argtypes = [wt.HWND, ctypes.c_int, wt.LONG]
+            user32.SetWindowLongW.restype = wt.LONG
+            ex = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex | flags)
+            log(f"overlay: ex-styles applied hwnd={hwnd} ex={ex | flags:#x}")
+        except Exception as e:  # noqa: BLE001
+            log(f"overlay ex-styles failed (cosmetic only): {e}")
+
+    def _redraw(self):
+        import math
+        c = self._canvas
+        ox, oy = self._origin
+        c.delete("all")
+        for a in self._ann:
+            shape = a.get("shape", "box")
+            color = a.get("color_hex", OVERLAY_COLORS["yellow"])
+            x = int(a.get("x", 0)) - ox
+            y = int(a.get("y", 0)) - oy
+            w = int(a.get("w", 0))
+            h = int(a.get("h", 0))
+            tx = a.get("to_x")
+            ty = a.get("to_y")
+            if shape == "box":
+                # the backward-compatible solid-ish highlight: stippled fill +
+                # outline (Tk canvas has no per-shape alpha; stipple reads as
+                # translucency and never blocks the desktop visually)
+                c.create_rectangle(x, y, x + max(w, 1), y + max(h, 1),
+                                   fill=color, outline=color, stipple="gray50", width=2)
+            elif shape == "rect":
+                c.create_rectangle(x, y, x + max(w, 1), y + max(h, 1),
+                                   outline=color, width=3)
+            elif shape == "circle":
+                if tx is not None and ty is not None:
+                    r = max(24, int(math.hypot(int(tx) - x, int(ty) - y)))
+                else:
+                    r = max(w, h) // 2 or 68
+                c.create_oval(x - r, y - r, x + r, y + r, outline=color, width=3)
+            elif shape == "arrow":
+                ex = int(tx) if tx is not None else x + 140
+                ey = int(ty) if ty is not None else y + 70
+                c.create_line(x, y, ex, ey, fill=color, width=4, arrow="last")
+            elif shape == "text":
+                label = str(a.get("text", ""))
+                tid = c.create_text(x, y - 12, text=label, anchor="w",
+                                    fill=color, font=("Segoe UI", 13, "bold"))
+                bbox = c.bbox(tid)
+                if bbox:
+                    panel = c.create_rectangle(bbox[0] - 8, bbox[1] - 5,
+                                               bbox[2] + 8, bbox[3] + 5,
+                                               fill="#020617", outline=color)
+                    c.tag_lower(panel, tid)
+
+
+_overlay = None
+_overlay_lock = threading.Lock()
+
+
+def _get_overlay():
+    """Lazy singleton. Returns None (never raises) when the overlay is down —
+    callers report an honest failure instead of pretending."""
+    global _overlay
+    if _overlay is not None:
+        return _overlay
+    with _overlay_lock:
+        if _overlay is None:
+            try:
+                _overlay = _Overlay()
+            except Exception as e:  # noqa: BLE001
+                log(f"overlay unavailable: {e}")
+                return None
+    return _overlay
 
 
 def tool_highlight(args):
@@ -487,192 +700,97 @@ def tool_highlight(args):
     y = int(args.get("y", 0))
     w = int(args.get("w", 0))
     h = int(args.get("h", 0))
-    ms = int(args.get("ms", 1200))
+    ms = max(300, min(int(args.get("ms", 1200)), 60000))
     color_name = str(args.get("color", "yellow")).lower()
-    color = HIGHLIGHT_COLORS.get(color_name, HIGHLIGHT_COLORS["yellow"])
-    # THE HEISENBUG (2026-12-22 ghost-box night — the longest hunt of it):
-    # running the overlay-window code as a SCRIPT-launched process crashes it
-    # (AV 0xC0000409 in wndproc; 3/3 plain, and the same file with a debug
-    # print inside wndproc is 3/3 clean — timing/allocation-sensitive, mechanism
-    # never fully pinned). Drawing INSIDE the JSON-RPC server process also
-    # crashes (12/12). The ONLY configuration that survived every matrix —
-    # 17/17 clean across bare children, hidden spawns, DEVNULL stdio, piped
-    # and console — is: `python -c` launch + module IMPORT + background-thread
-    # pump. So that is exactly what we spawn: a tiny inline helper that imports
-    # this very file and paints the box on a thread, then exits after expiry.
-    # Fire-and-forget; bonus: a misbehaving box can never kill the server.
-    helper_dir = os.path.dirname(os.path.abspath(__file__))
-    c_code = (
-        "import sys, threading, time\n"
-        "sys.path.insert(0, %s)\n"
-        "import hands_server as hs\n"
-        "threading.Thread(target=lambda: hs._draw_highlight(%d, %d, %d, %d, %d, %s), "
-        "daemon=True).start()\n"
-        "time.sleep(%f)\n"
-    ) % (repr(helper_dir), x, y, w, h, ms, repr(color), ms / 1000.0 + 2.0)
-    try:
-        subprocess.Popen([sys.executable, "-u", "-c", c_code],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=0x08000000)  # CREATE_NO_WINDOW — no console flash
-    except Exception as e:  # noqa: BLE001
-        return f"hands error: could not spawn box helper: {e}"
-    return f"highlighting ({x},{y}) {w}x{h} for {ms}ms"
+    if color_name not in OVERLAY_COLORS:
+        return f"unknown color {color_name!r}; use {sorted(OVERLAY_COLORS)}"
+    shape = str(args.get("shape", "box")).lower()
+    if shape not in ("box", "rect", "circle", "arrow", "text"):
+        return f"unknown shape {shape!r}; use box|rect|circle|arrow|text"
+    text = args.get("text")
+    if shape == "text" and not text:
+        return "shape 'text' requires 'text'"
+    to_x = args.get("to_x")
+    to_y = args.get("to_y")
+    if shape == "arrow" and (to_x is None or to_y is None):
+        return "shape 'arrow' requires to_x and to_y"
+    if shape in ("box", "rect") and (w <= 0 or h <= 0):
+        return "shapes box/rect require positive w and h"
+    ov = _get_overlay()
+    if ov is None:
+        return "overlay unavailable (Tk failed to start) — nothing was drawn"
+    ann = {"shape": shape, "x": x, "y": y, "w": w, "h": h,
+           "color_hex": OVERLAY_COLORS[color_name], "text": text}
+    if to_x is not None:
+        ann["to_x"] = int(to_x)
+    if to_y is not None:
+        ann["to_y"] = int(to_y)
+    ov.show(ann, ms)
+    log(f"highlight queued: shape={shape} ({x},{y}) {w}x{h} ms={ms} color={color_name}")
+    return (f"highlighting ({x},{y}) {w}x{h} {shape} for {ms}ms — note: "
+            f"screenshots cannot see the overlay layer; verify by eyes or "
+            f"hands_window_list (look for '{OVERLAY_TITLE}')")
 
 
-def _draw_highlight(x, y, w, h, ms, color):
-    """Highlight box via Win32 (no extra deps).
+def tool_move(args):
+    x = int(args.get("x", 0))
+    y = int(args.get("y", 0))
+    steps = int(args.get("steps", 0))  # 0 = instant jump; >1 = smooth glide
+    if steps > 1:
+        sx, sy = _get_cursor()
+        for i in range(1, steps + 1):
+            _move_cursor(int(sx + (x - sx) * i / steps),
+                         int(sy + (y - sy) * i / steps))
+            time.sleep(0.008)
+    else:
+        _move_cursor(x, y)
+    time.sleep(0.03)
+    cx, cy = _get_cursor()
+    return f"moved cursor to ({cx},{cy})"
 
-    GHOST-BOX HISTORY — five bugs, all found by probing, none by reading:
-    1. Z-order: window sat below everything (no WS_EX_TOPMOST, SetWindowPos 0).
-    2. No message pump: window existed but WM_PAINT never dispatched — DWM
-       composited an EMPTY surface. Screenshots saw the box; eyes saw nothing.
-    3. Wrong DLL: GetModuleHandleW is kernel32, not user32.
-    4. ctypes struct assignment: a WINFUNCTYPE can't go into a c_void_p field
-       directly — must ctypes.cast(fn, c_void_p) AND keep the callable alive.
-    5. THE GHOST: WS_EX_LAYERED + alpha with NO paint handler = invisible box.
-       Fix: real WM_PAINT with a solid GDI brush fill. Verified by probe +
-       eyes on 2026-12-20 (white box visible on primary monitor).
-    """
-    from ctypes import wintypes
 
-    WS_EX_LAYERED = 0x80000
-    WS_EX_TOPMOST = 0x00000008
-    WS_EX_TOOLWINDOW = 0x00000080  # NO taskbar button — an overlay is not an app
-    WS_POPUP = 0x80000000
-    SWP_NOACTIVATE = 0x0010
-    SWP_SHOWNOACTIVATE = 4
-    HWND_TOPMOST = -1
-    WM_HIGHLIGHT_CLOSE = 0x8001  # WM_APP+1 — same-thread close request
+def tool_drag(args):
+    x = int(args.get("x", 0))
+    y = int(args.get("y", 0))
+    to_x = args.get("to_x")
+    to_y = args.get("to_y")
+    path = args.get("path")
+    button = str(args.get("button", "left")).lower()
+    if button not in ("left", "right"):
+        return f"unknown button {button!r}; use left|right"
+    down_f = MOUSEEVENTF_RIGHTDOWN if button == "right" else MOUSEEVENTF_LEFTDOWN
+    up_f = MOUSEEVENTF_RIGHTUP if button == "right" else MOUSEEVENTF_LEFTUP
+    # Waypoints: an explicit multi-point path (theirs supports 2..64) wins,
+    # else from (x,y) -> (to_x,to_y).
+    if path and isinstance(path, list):
+        pts = [tuple(int(v) for v in p[:2]) for p in path
+               if isinstance(p, (list, tuple)) and len(p) >= 2]
+        if len(pts) < 2:
+            return "path needs >=2 [x,y] points"
+    elif to_x is not None and to_y is not None:
+        pts = [(x, y), (int(to_x), int(to_y))]
+    else:
+        return "drag needs to_x/to_y or a 'path' list of [x,y] points"
+    _move_cursor(*pts[0])
+    time.sleep(0.05)
+    _send([_mouse(flags=down_f)])
+    time.sleep(0.08)  # let the target see the press before we move
+    STEPS = 12
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        for i in range(1, STEPS + 1):
+            _move_cursor(int(ax + (bx - ax) * i / STEPS),
+                         int(ay + (by - ay) * i / STEPS))
+            time.sleep(0.008)
+    time.sleep(0.05)
+    _send([_mouse(flags=up_f)])
+    cx, cy = _get_cursor()
+    return f"dragged {pts[0]} -> ({cx},{cy}) with {button} button"
 
-    class WNDCLASSEXW(ctypes.Structure):
-        _fields_ = [("cbSize", wt.UINT), ("style", wt.UINT),
-                    ("lpfnWndProc", ctypes.c_void_p), ("cbClsExtra", wt.INT),
-                    ("cbWndExtra", wt.INT), ("hInstance", wt.HINSTANCE),
-                    ("hIcon", wt.HANDLE), ("hCursor", wt.HANDLE),
-                    ("hbrBackground", wt.HBRUSH), ("lpszMenuName", wt.LPCWSTR),
-                    ("lpszClassName", wt.LPCWSTR), ("hIconSm", wt.HANDLE)]
 
-    class PAINTSTRUCT(ctypes.Structure):
-        _fields_ = [("hdc", wt.HDC), ("erase", wt.BOOL), ("ps", wt.RECT)]
-
-    user32.DefWindowProcW.restype = ctypes.c_ssize_t
-    user32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
-    # 64-BIT HYGIENE (2026-12-22 crash hunt, bisected old-vs-new: the OLD code
-    # segfaulted 1-in-3 runs, this is pre-existing, not the stuck-box edit).
-    # Without argtypes/restype, ctypes assumes 32-bit C ints — every HWND and
-    # HINSTANCE got truncated, then sign-extended back to 64 bits on the NEXT
-    # call. Any handle above 0x7FFFFFFF became garbage -> intermittent AV
-    # (exit 0xC0000409 / SIGSEGV) that killed the whole server mid-highlight.
-    # That is why the box sometimes rendered and sometimes took the process
-    # down with it. Every call in this path now declares its true types.
-    kernel32.GetModuleHandleW.restype = wt.HINSTANCE
-    user32.RegisterClassExW.argtypes = [ctypes.POINTER(WNDCLASSEXW)]
-    user32.RegisterClassExW.restype = wt.WORD  # ATOM = c_ushort
-    user32.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD,
-                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                                       wt.HWND, wt.HANDLE, wt.HINSTANCE, ctypes.c_void_p]  # lpParam: None allowed
-    user32.CreateWindowExW.restype = wt.HWND
-    user32.IsWindow.argtypes = [wt.HWND]; user32.IsWindow.restype = wt.BOOL
-    user32.IsWindowVisible.argtypes = [wt.HWND]; user32.IsWindowVisible.restype = wt.BOOL
-    user32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]; user32.ShowWindow.restype = wt.BOOL
-    user32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int,
-                                    ctypes.c_int, ctypes.c_int, wt.UINT]
-    user32.SetWindowPos.restype = wt.BOOL
-    user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
-    user32.PostMessageW.restype = wt.BOOL
-    user32.DestroyWindow.argtypes = [wt.HWND]; user32.DestroyWindow.restype = wt.BOOL
-    user32.GetMessageW.argtypes = [ctypes.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT]
-    user32.TranslateMessage.argtypes = [ctypes.POINTER(wt.MSG)]
-    user32.DispatchMessageW.argtypes = [ctypes.POINTER(wt.MSG)]  # real API takes const MSG* — byref, NOT by-value
-    user32.DispatchMessageW.restype = ctypes.c_ssize_t  # LRESULT; not in wintypes
-    # paint path (called from wndproc, same truncation hazard)
-    user32.BeginPaint.argtypes = [wt.HWND, ctypes.POINTER(PAINTSTRUCT)]
-    user32.BeginPaint.restype = wt.HDC
-    user32.GetClientRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
-    user32.GetClientRect.restype = wt.BOOL
-    user32.EndPaint.argtypes = [wt.HWND, ctypes.POINTER(PAINTSTRUCT)]
-    user32.EndPaint.restype = wt.BOOL
-    user32.FillRect.argtypes = [wt.HDC, ctypes.POINTER(wt.RECT), wt.HBRUSH]
-    gdi32 = ctypes.windll.gdi32
-    gdi32.CreateSolidBrush.argtypes = [wt.COLORREF]; gdi32.CreateSolidBrush.restype = wt.HBRUSH
-    gdi32.DeleteObject.argtypes = [wt.HANDLE]; gdi32.DeleteObject.restype = wt.BOOL
-    bgr = (color[2] << 16) | (color[1] << 8) | color[0]  # RGB -> 0xBBGGRR
-
-    @ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
-    def wndproc(hwnd, msg, wp, lp):
-        if msg == 0x000F:  # WM_PAINT — solid fill, the fix that killed the ghost
-            ps = PAINTSTRUCT()
-            hdc = user32.BeginPaint(hwnd, ctypes.byref(ps))
-            rect = wt.RECT()
-            user32.GetClientRect(hwnd, ctypes.byref(rect))
-            hbr = gdi32.CreateSolidBrush(bgr)
-            user32.FillRect(hdc, ctypes.byref(rect), hbr)  # FillRect is user32, NOT gdi32 —
-            gdi32.DeleteObject(hbr)                        # the original ghost-box bug, found by debug print
-            user32.EndPaint(hwnd, ctypes.byref(ps))
-            return 0
-        if msg == 0x8001:  # WM_HIGHLIGHT_CLOSE — destroy ON OUR OWN THREAD
-            user32.DestroyWindow(hwnd)  # same-thread: immediate, no marshaling
-            user32.PostQuitMessage(0)
-            return 0
-        if msg == 0x0002:  # WM_DESTROY
-            user32.PostQuitMessage(0)
-            return 0
-        return user32.DefWindowProcW(hwnd, msg, wp, lp)
-
-    hinst = kernel32.GetModuleHandleW(None)
-    wc = WNDCLASSEXW()
-    wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
-    # Keep the WINFUNCTYPE alive (GC would free the fnptr otherwise) and cast
-    # it into the c_void_p field — ctypes assigns struct fields by value.
-    wc._keepalive_wndproc = wndproc
-    wc.lpfnWndProc = ctypes.cast(wndproc, ctypes.c_void_p)
-    wc.hInstance = hinst
-    wc.lpszClassName = "CronusHighlight"
-    user32.RegisterClassExW(ctypes.byref(wc))
-
-    hwnd = user32.CreateWindowExW(
-        WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, "CronusHighlight", None,
-        WS_POPUP, x, y, w, h, None, None, hinst, None)
-    if not hwnd:
-        log("highlight: CreateWindowExW failed")
-        return
-    # Semi-transparent overlay. THE FINAL GHOST: alpha=0 meant the box painted
-    # perfectly (PrintWindow proved it) but DWM blended it into NOTHING.
-    # SetLayeredWindowAttributes' BYTE args need explicit argtypes or ctypes
-    # truncates/misorders them and alpha lands as 0.
-    user32.SetLayeredWindowAttributes.argtypes = [wt.HWND, wt.COLORREF, wt.BYTE, wt.DWORD]
-    user32.SetLayeredWindowAttributes(hwnd, 0, 205, 0x01)  # LWA_ALPHA
-    user32.ShowWindow(hwnd, SWP_SHOWNOACTIVATE)
-    user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | 0x0001 | 0x0002)
-    log(f"highlight: hwnd={hwnd} bounds=({x},{y},{w},{h}) visible={user32.IsWindowVisible(hwnd)}")
-
-    def _close():
-        # THE STUCK-BOX BUG (2026-12-22, battery test 3 through Cronus): the old
-        # cross-thread DestroyWindow marshaled WM_DESTROY into a pumping window
-        # thread and could wedge it "not responding" (Alan's spinner + taskbar
-        # buttons he had to kill manually), and this thread had NO error
-        # handling — any throw killed it silently and the box lived forever.
-        # Now: PostMessage a close request the window handles on its OWN thread,
-        # verify it's gone, force-destroy as fallback, and LOG everything.
-        time.sleep(ms / 1000.0)
-        try:
-            if not user32.IsWindow(hwnd):
-                log("highlight: already gone at expiry")
-                return
-            user32.PostMessageW(hwnd, 0x8001, 0, 0)  # WM_HIGHLIGHT_CLOSE
-            time.sleep(0.5)
-            if user32.IsWindow(hwnd):
-                log("highlight: survived close message — forcing destroy")
-                user32.DestroyWindow(hwnd)
-            log(f"highlight: expired, gone={not user32.IsWindow(hwnd)}")
-        except Exception as e:  # noqa: BLE001
-            log(f"highlight close failed: {e}")
-
-    threading.Thread(target=_close, daemon=True).start()
-    msg = wt.MSG()
-    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-        user32.TranslateMessage(ctypes.byref(msg))
-        user32.DispatchMessageW(ctypes.byref(msg))
+def tool_wait(args):
+    ms = max(0, min(int(args.get("ms", 1000)), 10000))
+    time.sleep(ms / 1000.0)
+    return f"waited {ms}ms"
 
 
 def _find_hwnd_by_title(sub):
@@ -793,16 +911,56 @@ TOOLS = [
     },
     {
         "name": "hands_highlight",
-        "description": "Draw a highlight box over a screen region (x,y,w,h) for ms milliseconds — show, don't tell. Coords are absolute virtual-desktop pixels (negative x = left monitors).",
+        "description": "Draw an overlay annotation — show, don't tell. Default shape 'box' fills (x,y,w,h); 'rect' outlines the box; 'circle' centers on (x,y) with radius from w/h or to_x/to_y; 'arrow' points from (x,y) to (to_x,to_y); 'text' draws a label at (x,y). Expires after ms. Screenshots CANNOT see the overlay layer — verify by eyes or hands_window_list ('CronusOverlay'). Coords are physical virtual-desktop pixels (negative x = left monitors).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "x": {"type": "integer"}, "y": {"type": "integer"},
-                "w": {"type": "integer"}, "h": {"type": "integer"},
-                "ms": {"type": "integer"},
+                "w": {"type": "integer", "description": "box width (box/rect) or circle diameter hint"},
+                "h": {"type": "integer", "description": "box height (box/rect)"},
+                "ms": {"type": "integer", "description": "lifetime in ms (300-60000, default 1200)"},
+                "shape": {"type": "string", "enum": ["box", "rect", "circle", "arrow", "text"]},
                 "color": {"type": "string", "enum": ["yellow", "red", "blue", "green", "white"]},
+                "text": {"type": "string", "description": "label for shape 'text'"},
+                "to_x": {"type": "integer", "description": "arrow endpoint / circle-through point"},
+                "to_y": {"type": "integer"},
             },
-            "required": ["x", "y", "w", "h"],
+            "required": ["x", "y"],
+        },
+    },
+    {
+        "name": "hands_move",
+        "description": "Move the mouse cursor to (x,y) without clicking. steps>1 glides smoothly (e.g. to hover menus).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "x": {"type": "integer"}, "y": {"type": "integer"},
+                "steps": {"type": "integer", "description": "0 = instant (default), >1 = glide in that many steps"},
+            },
+            "required": ["x", "y"],
+        },
+    },
+    {
+        "name": "hands_drag",
+        "description": "Press, move, release — drag something across the screen. From (x,y) to (to_x,to_y), or through a multi-point 'path' of [x,y] waypoints. button: left|right.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "x": {"type": "integer"}, "y": {"type": "integer"},
+                "to_x": {"type": "integer"}, "to_y": {"type": "integer"},
+                "path": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}},
+                         "description": "optional list of [x,y] waypoints (overrides to_x/to_y)"},
+                "button": {"type": "string", "enum": ["left", "right"]},
+            },
+            "required": ["x", "y"],
+        },
+    },
+    {
+        "name": "hands_wait",
+        "description": "Pause the hand for ms milliseconds (0-10000). Use after actions that need the UI to settle.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"ms": {"type": "integer"}},
         },
     },
     {
@@ -820,6 +978,9 @@ HANDLERS = {
     "hands_press_key": tool_press_key,
     "hands_launch": tool_launch,
     "hands_highlight": tool_highlight,
+    "hands_move": tool_move,
+    "hands_drag": tool_drag,
+    "hands_wait": tool_wait,
     "hands_window_list": tool_window_list,
 }
 
