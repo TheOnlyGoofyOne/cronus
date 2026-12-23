@@ -263,6 +263,10 @@ def tool_click(args):
         if i < n_clicks - 1:
             time.sleep(0.06)
     cx, cy = _get_cursor()
+    if bool(args.get("ping", True)):
+        _auto_ping({"shape": "circle", "x": cx, "y": cy, "w": 0, "h": 0,
+                    "color_hex": PING_ACCENT, "ping": True,
+                    "label": button + (" x2" if double else "")})
     return f"clicked ({cx},{cy}) {button}" + (" (double)" if double else "")
 
 
@@ -378,6 +382,11 @@ def tool_scroll(args):
     if dx:
         ins.append(_mouse(flags=MOUSEEVENTF_WHEEL | 0x00010000, data=-dx * WHEEL_DELTA))
     n = _send(ins) if ins else 0
+    if bool(args.get("ping", True)):
+        cx, cy = _get_cursor()
+        _auto_ping({"shape": "circle", "x": cx, "y": cy, "w": 0, "h": 0,
+                    "color_hex": PING_ACCENT, "ping": True,
+                    "label": f"scroll dx={dx} dy={dy}"})
     return f"scrolled dx={dx} dy={dy}"
 
 
@@ -503,6 +512,31 @@ OVERLAY_COLORS = {
 }
 OVERLAY_KEY = "#010102"          # color-key transparent bg (theirs)
 OVERLAY_TITLE = "CronusOverlay"  # enumerable window title for watchers
+
+# Action-feedback pings — scavenged from OpenSkydive's auto_overlay (agent.py
+# _emit_auto_overlay): every pointer action paints a short-lived amber halo /
+# arrow so the user ALWAYS sees what the hand is touching. Their identity:
+# accent #fbbf24 over a dark #020617 halo, double-stroke, TTL ≈ 0.6-1.8s.
+# Fixed colors — the ping is the system's voice, not a user choice.
+PING_ACCENT = "#fbbf24"
+PING_HALO = "#020617"
+PING_MS = 900
+
+
+def _ping_label(c, x, y, a):
+    """Small accent-on-panel label above a ping (OpenSkydive labels its
+    auto-overlay with the action description)."""
+    label = a.get("label")
+    if not label:
+        return
+    tid = c.create_text(x, y, text=str(label), anchor="w",
+                        fill=PING_ACCENT, font=("Segoe UI", 13, "bold"))
+    bbox = c.bbox(tid)
+    if bbox:
+        panel = c.create_rectangle(bbox[0] - 8, bbox[1] - 5,
+                                   bbox[2] + 8, bbox[3] + 5,
+                                   fill=PING_HALO, outline=PING_ACCENT)
+        c.tag_lower(panel, tid)
 
 
 class _Overlay:
@@ -658,11 +692,22 @@ class _Overlay:
                     r = max(24, int(math.hypot(int(tx) - x, int(ty) - y)))
                 else:
                     r = max(w, h) // 2 or 68
-                c.create_oval(x - r, y - r, x + r, y + r, outline=color, width=3)
+                if a.get("ping"):
+                    # OpenSkydive double-stroke: dark halo under the accent
+                    c.create_oval(x - r, y - r, x + r, y + r, outline=PING_HALO, width=8)
+                    c.create_oval(x - r, y - r, x + r, y + r, outline=color, width=5)
+                    _ping_label(c, x, y - r - 16, a)
+                else:
+                    c.create_oval(x - r, y - r, x + r, y + r, outline=color, width=3)
             elif shape == "arrow":
                 ex = int(tx) if tx is not None else x + 140
                 ey = int(ty) if ty is not None else y + 70
-                c.create_line(x, y, ex, ey, fill=color, width=4, arrow="last")
+                if a.get("ping"):
+                    c.create_line(x, y, ex, ey, fill=PING_HALO, width=8)
+                    c.create_line(x, y, ex, ey, fill=color, width=5, arrow="last")
+                    _ping_label(c, x, y - 20, a)
+                else:
+                    c.create_line(x, y, ex, ey, fill=color, width=4, arrow="last")
             elif shape == "text":
                 label = str(a.get("text", ""))
                 tid = c.create_text(x, y - 12, text=label, anchor="w",
@@ -693,6 +738,21 @@ def _get_overlay():
                 log(f"overlay unavailable: {e}")
                 return None
     return _overlay
+
+
+def _auto_ping(ann, ttl_ms=PING_MS):
+    """Queue a short-lived action-feedback ping on the resident overlay.
+    Feedback must NEVER fail an action: silent no-op when the overlay is
+    down, logged exception otherwise — the click/drag itself still happened."""
+    ov = _get_overlay()
+    if ov is None:
+        return
+    try:
+        ov.show(ann, ttl_ms)
+        log(f"ping: {ann.get('shape')} ({ann.get('x')},{ann.get('y')}) "
+            f"ttl={ttl_ms}ms label={ann.get('label')!r}")
+    except Exception as e:  # noqa: BLE001
+        log(f"ping failed (action unaffected): {e}")
 
 
 def tool_highlight(args):
@@ -746,6 +806,13 @@ def tool_move(args):
         _move_cursor(x, y)
     time.sleep(0.03)
     cx, cy = _get_cursor()
+    if bool(args.get("ping", True)):
+        # OpenSkydive skips 'move' (the cursor IS the feedback); we ping at
+        # the destination anyway — twice tonight Alan reported 'cursor stayed
+        # put' with a clean audit log, and a ping makes the landing visible.
+        _auto_ping({"shape": "circle", "x": x, "y": y, "w": 0, "h": 0,
+                    "color_hex": PING_ACCENT, "ping": True,
+                    "label": f"move ({x},{y})"})
     return f"moved cursor to ({cx},{cy})"
 
 
@@ -784,6 +851,10 @@ def tool_drag(args):
     time.sleep(0.05)
     _send([_mouse(flags=up_f)])
     cx, cy = _get_cursor()
+    if bool(args.get("ping", True)):
+        _auto_ping({"shape": "arrow", "x": pts[0][0], "y": pts[0][1],
+                    "to_x": cx, "to_y": cy, "w": 0, "h": 0,
+                    "color_hex": PING_ACCENT, "ping": True, "label": "drag"})
     return f"dragged {pts[0]} -> ({cx},{cy}) with {button} button"
 
 
@@ -849,6 +920,7 @@ TOOLS = [
                 "y": {"type": "integer", "description": "screen Y coordinate"},
                 "button": {"type": "string", "enum": ["left", "right"]},
                 "double": {"type": "boolean"},
+                "ping": {"type": "boolean", "description": "flash an amber halo at the click point (default true)"},
             },
             "required": ["x", "y"],
         },
@@ -873,6 +945,7 @@ TOOLS = [
             "properties": {
                 "dx": {"type": "integer"},
                 "dy": {"type": "integer"},
+                "ping": {"type": "boolean", "description": "flash an amber halo at the cursor (default true)"},
             },
         },
     },
@@ -936,6 +1009,7 @@ TOOLS = [
             "properties": {
                 "x": {"type": "integer"}, "y": {"type": "integer"},
                 "steps": {"type": "integer", "description": "0 = instant (default), >1 = glide in that many steps"},
+                "ping": {"type": "boolean", "description": "flash an amber halo at the destination (default true)"},
             },
             "required": ["x", "y"],
         },
@@ -951,6 +1025,7 @@ TOOLS = [
                 "path": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}},
                          "description": "optional list of [x,y] waypoints (overrides to_x/to_y)"},
                 "button": {"type": "string", "enum": ["left", "right"]},
+                "ping": {"type": "boolean", "description": "flash an amber arrow start->end after the drag (default true)"},
             },
             "required": ["x", "y"],
         },
