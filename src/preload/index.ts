@@ -76,6 +76,8 @@ export const cronusApi = {
     onError: (cb: (e: AIErrorEvent) => void): Unsubscribe => subscribe(IPC.AI_ERROR, cb)
   },
   tools: {
+    list: (): Promise<{ name: string; description: string }[]> =>
+      ipcRenderer.invoke(IPC.TOOLS_LIST),
     onEvent: (cb: (e: ToolEvent) => void): Unsubscribe => subscribe(IPC.TOOL_EVENT, cb),
     onAgentEvent: (cb: (e: AgentEvent) => void): Unsubscribe => subscribe(IPC.AGENT_EVENT, cb),
     onApprovalRequest: (cb: (e: ToolApprovalRequest) => void): Unsubscribe =>
@@ -157,10 +159,6 @@ export const cronusApi = {
     list: (): Promise<SkillInfo[]> => ipcRenderer.invoke(IPC.SKILLS_LIST),
     revealFolder: (): Promise<void> => ipcRenderer.invoke(IPC.SKILLS_FOLDER_REVEAL),
     reveal: (path: string): Promise<void> => ipcRenderer.invoke(IPC.SKILLS_REVEAL, path)
-  },
-  tools: {
-    list: (): Promise<{ name: string; description: string }[]> =>
-      ipcRenderer.invoke(IPC.TOOLS_LIST)
   },
   mcp: {
     list: (): Promise<McpPeerInfo[]> => ipcRenderer.invoke(IPC.MCP_LIST),
