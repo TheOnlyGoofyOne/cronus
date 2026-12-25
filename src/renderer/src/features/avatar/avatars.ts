@@ -185,65 +185,173 @@ const SKIN_FACE = (color: string, shade: string, outline: string, width = 0.55, 
 })
 
 const LIBRARY: Record<AvatarId, Omit<AvatarConfig, 'url'> & { url: string | undefined }> = {
-  // Sasha — our Russian engineer. PLACEHOLDER: she currently wears Nova's
-  // mesh (nova.glb) until the real Sasha model is built; the config below is
-  // the tuning template the new model will be fitted to.
+  // Sasha — our Russian engineer. The real model (sasha.glb, built in
+  // tools/avatar/sasha): tsunade-lineage geometry, so the fitting below
+  // rides tsunade's tuning with Sasha's own palette — dark auburn hair,
+  // blue eyes, dusty-blue shirt, gray belted winter coat, black boots.
   sasha: {
     id: 'sasha',
     label: 'Sasha',
-    url: glb('nova.glb'),
-    frame: { top: 1.645 },
-    headPivot: [0, 0.085, 0.006],
+    url: glb('sasha.glb'),
+    frame: { top: 1.715 },
+    headPivot: [0, 0.08, 0.006],
     eyes: {
-      centerL: [0.0403, 1.3752],
-      centerR: [-0.0403, 1.3752],
-      irisRadius: [0.0128, 0.017],
-      gaze: [0.0072, 0.0045],
-      iris: 'theme'
+      centerL: [0.0363, 1.5188],
+      centerR: [-0.0363, 1.5188],
+      irisRadius: [0.0104, 0.011],
+      gaze: [0.0056, 0.0026],
+      // blue eyes (Alan's call)
+      iris: { base: '#5f83b8', deep: '#24406e', bright: '#a8c8e8' }
     },
-    blush: 0.14,
+    blush: 0.06,
     materials: {
-      Skin: SKIN_FACE('#fff0e8', '#f4bfb2', '#b97b70'),
-      'Skin:Body': { kind: 'toon', color: '#fff0e8', shade: '#efb6a8', rim: 0.25, step: 0.45, outline: ['#b97b70', 0.7] },
-      Hair: { kind: 'hair', color: '#e6e3f4', shade: '#a9a1cc', outline: ['#8279a8', 0.85], tipMix: 1 },
+      // the face rides tsunade's tuning (same sculpt family); the palette is
+      // Sasha's: warm skin, dark auburn hair, dusty blue, gray wool, black
+      Skin: SKIN_FACE('#f6dccd', '#e0a993', '#8f5a48', 0.75, 3),
+      'Skin:Body': { kind: 'toon', color: '#f6dccd', shade: '#d9a08a', rim: 0.22, step: 0.56, outline: ['#9c6656', 0.7] },
+      SkinLine: { kind: 'flat', color: '#c98c7c' },
+      EarLine: { kind: 'flat', color: '#8f5a48', opacity: 0.85 },
+      'Skin:Ears': { kind: 'toon', color: '#f6dccd', shade: '#dba08c', sphere: 0.25, rim: 0.18, step: 0.5, outline: ['#8f5a48', 0.75] },
+      EarShade: { kind: 'soft', color: '#dfa592', opacity: 0.6, feather: [0.45, 0.45, 0.45, 0.45] },
+      SkinShade: { kind: 'flat', color: '#ecc2b1' },
+      NeckShade: { kind: 'flat', color: '#dba38c' },
+      CollarShade: { kind: 'soft', color: '#e2ab97', opacity: 0.55, feather: [0.35, 0.35, 0.5, 0.5] },
+      // dark auburn (edit 5: one shade deeper than the first auburn)
+      Hair: { kind: 'hair', color: '#6f3627', shade: '#4c2317', outline: ['#2e130b', 0.85], tipMix: 0, fringeFade: false },
       Eye_L: { kind: 'eyeL' },
       Eye_R: { kind: 'eyeR' },
-      Mouth: { kind: 'mouth' },
+      Mouth: { kind: 'mouth', line: '#93605a' },
       Blush: { kind: 'blush' },
-      Accent: { kind: 'glow' },
-      Lash: { kind: 'flat', color: '#2a1a26' },
-      LashLower: { kind: 'flat', color: '#7a4c5c', opacity: 0.85 },
-      Crease: { kind: 'flat', color: '#c99088', opacity: 0.6 },
-      Brow: { kind: 'flat', color: '#8c7ea6', overHair: true },
-      Cloth_White: { kind: 'toon', color: '#f1f3fa', shade: '#aeb8d6', double: true, rim: 0.22, outline: ['#5d678c', 0.8] },
-      Cloth_Dark: { kind: 'toon', color: '#2b3254', shade: '#171b33', double: true, rim: 0.4, outline: ['#0a0c18', 0.8] },
-      Ribbon: { kind: 'toon', color: '#ff86b0', shade: '#d9507f', double: true, rim: 0.3, outline: ['#8c2a50', 0.6] },
-      Sock: { kind: 'toon', color: '#262838', shade: '#14151f', rim: 0.45, outline: ['#07080d', 0.8] },
-      Shoe: { kind: 'toon', color: '#f6f7fb', shade: '#bcc4dc', outline: ['#5d678c', 0.8] },
-      Sole: { kind: 'toon', color: '#33406b', shade: '#1e2647', outline: ['#0a0c18', 0.8] },
-      Headset: { kind: 'toon', color: '#f8f9fd', shade: '#b6c0dc', rim: 0.4, outline: ['#5d678c', 0.7] },
-      Headset_Dark: { kind: 'toon', color: '#2a3150', shade: '#161a2e', rim: 0.4, outline: ['#0a0c18', 0.6] }
+      Lash: { kind: 'flat', color: '#1f130d' },
+      LashLower: { kind: 'flat', color: '#6b4630', opacity: 0.85 },
+      Crease: { kind: 'flat', color: '#9c6a58', opacity: 0.8 },
+      // the soft rose above the eyes stays (the pink inner-corner marks were
+      // removed from the build — no Caruncle entry)
+      LidShade: { kind: 'soft', color: '#d29886', opacity: 0.55, feather: [0.3, 0.2, 0.02, 0.75] },
+      Brow: { kind: 'flat', color: '#9a7558', overHair: true },
+      Lips: { kind: 'flat', color: '#dd9b91' },
+      LipUpper: { kind: 'soft', color: '#c97c7b', opacity: 0.55, feather: [0.22, 0.22, 0.02, 0.55] },
+      LipLight: { kind: 'soft', color: '#f8d8d1', opacity: 0.7, feather: [0.45, 0.45, 0.45, 0.45] },
+      LipShade: { kind: 'soft', color: '#c98d80', opacity: 0.45, feather: [0.35, 0.35, 0.75, 0.1] },
+      NoseShadow: { kind: 'soft', color: '#cfae9d', opacity: 0.92, feather: [0.45, 0.25, 0.36, 0.36] },
+      NoseUnder: { kind: 'soft', color: '#d6b2a0', opacity: 0.8, feather: [0.5, 0.5, 0.5, 0.5] },
+      Nostril: { kind: 'soft', color: '#a88370', opacity: 0.75, feather: [0.45, 0.45, 0.45, 0.45] },
+      NoseLine: { kind: 'soft', color: '#b9796a', opacity: 0.85, feather: [0.3, 0.45, 0.5, 0.5], facing: [0.42, 0.72] },
+      NoseLight: { kind: 'soft', color: '#fff6ef', opacity: 0.8, feather: [0.5, 0.5, 0.5, 0.5] },
+      Nail: { kind: 'flat', color: '#d02a40' },
+      // the simple dusty-blue shirt (no piping, no obi — both removed)
+      Kimono: { kind: 'toon', color: '#5d7285', shade: '#43566a', double: true, rim: 0.2, step: 0.66, outline: ['#28374a', 0.8], drape: 0.004 },
+      KimonoShadow: { kind: 'flat', color: '#50637a' },
+      KimonoFold: { kind: 'flat', color: '#435468' },
+      Pants: { kind: 'toon', color: '#23252b', shade: '#15171b', double: true, rim: 0.3, outline: ['#0a0b0d', 0.8] },
+      // the gray winter coat: original open-robe flow restored (belt era rolled back), big dark cuffs
+      Coat: { kind: 'toon', color: '#8d939c', shade: '#666c75', double: true, rim: 0.22, outline: ['#43474e', 0.85] },
+      // the CoatTrim material styles the cuffs (front/neckline bands removed, belt gone)
+      CoatTrim: { kind: 'toon', color: '#4b4f57', shade: '#31343a', double: true, rim: 0.2, outline: ['#191b1f', 0.6] },
+      // winter boots (the mesh is still named Sandal_* — the rig's contract)
+      Sandal: { kind: 'toon', color: '#282320', shade: '#131009', rim: 0.35, outline: ['#000000', 0.7] },
+      HairTie: { kind: 'toon', color: '#3a2a22', shade: '#241a14', outline: ['#160f0a', 0.5] },
+      // the chamomile daisy tucked above the left braid root
+      HairDaisy: { kind: 'flat', color: '#f4f1e6' },
+      HairDaisyCore: { kind: 'flat', color: '#e8c34a' }
     },
     springs: [
-      { prefix: 'hair_back_C', stiffness: 0.85, drag: 0.32, gravity: 0.25, radius: 0.016, wind: 0.6 },
-      { prefix: 'hair_back_L', stiffness: 0.85, drag: 0.32, gravity: 0.25, radius: 0.016, wind: 0.6 },
-      { prefix: 'hair_back_R', stiffness: 0.85, drag: 0.32, gravity: 0.25, radius: 0.016, wind: 0.6 },
-      { prefix: 'hair_side_L', stiffness: 1.1, drag: 0.38, gravity: 0.2, radius: 0.008, wind: 0.4 },
-      { prefix: 'hair_side_R', stiffness: 1.1, drag: 0.38, gravity: 0.2, radius: 0.008, wind: 0.4 },
-      { prefix: 'hair_ahoge', stiffness: 3.2, drag: 0.22, gravity: 0, radius: 0 }
+      { prefix: 'hair_tail_L', stiffness: 0.8, drag: 0.32, gravity: 0.3, radius: 0.03, wind: 0.6, group: 'hair' },
+      { prefix: 'hair_tail_R', stiffness: 0.8, drag: 0.32, gravity: 0.3, radius: 0.03, wind: 0.6, group: 'hair' },
+      { prefix: 'hair_lock_L', stiffness: 1.0, drag: 0.36, gravity: 0.25, radius: 0.012, wind: 0.35, group: 'hair' },
+      { prefix: 'hair_lock_R', stiffness: 1.0, drag: 0.36, gravity: 0.25, radius: 0.012, wind: 0.35, group: 'hair' },
+      // the front twist-braids: stiffer and shorter than the pigtails — they
+      // ride the chest curve rather than swinging free
+      { prefix: 'hair_braid_L', stiffness: 1.6, drag: 0.34, gravity: 0.22, radius: 0.014, wind: 0.5, group: 'hair' },
+      { prefix: 'hair_braid_R', stiffness: 1.6, drag: 0.34, gravity: 0.22, radius: 0.014, wind: 0.5, group: 'hair' },
+      ...['FL', 'SL', 'BL', 'BR', 'SR', 'FR'].map((p) => ({
+        prefix: `cloth_coat_${p}`,
+        stiffness: 1.9,
+        drag: 0.3,
+        gravity: 0.18,
+        radius: 0.015,
+        wind: 1,
+        group: 'cloth',
+        inward: 0.01,
+        outward: [0.012, 0.016, 0.02]
+      })),
+      ...['F_L', 'S_L', 'K_L', 'B_L', 'B_R', 'K_R', 'S_R', 'F_R'].map((p) => {
+        const lies = p[0] === 'F' ? 0.9 : p[0] === 'S' ? 0.45 : 0
+        return {
+          prefix: `cloth_tunic_${p}`,
+          stiffness: 1.3,
+          drag: 0.34,
+          gravity: 0.22,
+          radius: 0.012,
+          wind: 0.4,
+          group: 'tunic',
+          inward: 0.006,
+          follow: lies ? [{ bone: p.endsWith('L') ? 'leftUpperLeg' : 'rightUpperLeg', weight: lies }] : undefined,
+          ring: { name: 'tunic', from: 1 }
+        }
+      }),
+      { prefix: 'bust_L', stiffness: 0.5, drag: 0.1, gravity: 0, radius: 0, group: 'bust' },
+      { prefix: 'bust_R', stiffness: 0.5, drag: 0.1, gravity: 0, radius: 0, group: 'bust' }
     ],
-    // a short skirt: crouch shallow, knees together, and lean for the rest
-    stage: { crouchMax: 0.5, kneeOut: 0.02 },
+    breath: { bones: ['bust_L_1', 'bust_R_1'], degrees: 0.9, period: 4 },
+    fingerLife: 4,
+    restingHand: 'left',
+    handPress: 'HipPress',
+    pressHolds: ['cloth_coat_FL_1', 'cloth_coat_SL_1'],
+    stage: {
+      keepOut: [
+        { bone: 'bust_L_1', at: [0.072, 1.236, 0.068], radius: 0.078 },
+        { bone: 'bust_R_1', at: [-0.072, 1.236, 0.068], radius: 0.078 }
+      ],
+      armRadius: [0.045, 0.05, 0.035]
+    },
     colliders: [
-      { bone: 'head', at: [0, 1.405, -0.004], radius: 0.1 },
-      { bone: 'neck', at: [0, 1.27, 0], radius: 0.038 },
-      { bone: 'upperChest', at: [0, 1.15, -0.005], radius: 0.088 },
-      { bone: 'chest', at: [0, 1.05, 0], radius: 0.088 },
-      { bone: 'spine', at: [0, 0.96, 0], radius: 0.09 },
-      { bone: 'hips', at: [0, 0.86, -0.005], radius: 0.11 },
-      { bone: 'leftUpperArm', at: [0.15, 1.16, 0], radius: 0.055 },
-      { bone: 'rightUpperArm', at: [-0.15, 1.16, 0], radius: 0.055 }
-    ]
+      { bone: 'head', at: [0, 1.54, 0], radius: 0.098 },
+      { bone: 'neck', at: [0, 1.42, 0], radius: 0.045 },
+      // the hair rests on the COAT, not the body: these follow its back,
+      // shoulders, wide sleeves and the bust it drapes over (the braids ride
+      // the chest pair)
+      { bone: 'upperChest', at: [0, 1.33, 0], radius: 0.108, groups: ['hair'] },
+      { bone: 'chest', at: [0, 1.21, -0.005], radius: 0.108, groups: ['hair'] },
+      { bone: 'chest', at: [0.08, 1.22, 0.088], radius: 0.086, groups: ['hair'] },
+      { bone: 'chest', at: [-0.08, 1.22, 0.088], radius: 0.086, groups: ['hair'] },
+      { bone: 'spine', at: [0, 1.1, 0], radius: 0.118, groups: ['hair'] },
+      { bone: 'hips', at: [0, 0.97, -0.01], radius: 0.142, groups: ['hair'] },
+      { bone: 'leftShoulder', at: [0.12, 1.37, -0.01], radius: 0.06, groups: ['hair'] },
+      { bone: 'rightShoulder', at: [-0.12, 1.37, -0.01], radius: 0.06, groups: ['hair'] },
+      { bone: 'leftUpperArm', at: [0.21, 1.3, 0], radius: 0.07, groups: ['hair'] },
+      { bone: 'rightUpperArm', at: [-0.21, 1.3, 0], radius: 0.07, groups: ['hair'] },
+      { bone: 'leftUpperArm', at: [0.29, 1.23, 0], radius: 0.075, groups: ['hair'] },
+      { bone: 'rightUpperArm', at: [-0.29, 1.23, 0], radius: 0.075, groups: ['hair'] },
+      // the coat's skirt swings around the hips and legs — and never through
+      // the tunic under it (these hug the tunic, clear of the coat at rest)
+      { bone: 'hips', at: [0.08, 0.96, 0], radius: 0.11, groups: ['cloth'] },
+      { bone: 'hips', at: [-0.08, 0.96, 0], radius: 0.11, groups: ['cloth'] },
+      { bone: 'hips', at: [0.09, 0.98, 0.04], radius: 0.05, groups: ['cloth'] },
+      { bone: 'hips', at: [-0.09, 0.98, 0.04], radius: 0.05, groups: ['cloth'] },
+      { bone: 'hips', at: [0.09, 0.86, 0.04], radius: 0.05, groups: ['cloth'] },
+      { bone: 'hips', at: [-0.09, 0.86, 0.04], radius: 0.05, groups: ['cloth'] },
+      { bone: 'leftUpperLeg', at: [0.09, 0.8, 0], radius: 0.085, groups: ['cloth'] },
+      { bone: 'rightUpperLeg', at: [-0.09, 0.8, 0], radius: 0.085, groups: ['cloth'] },
+      { bone: 'leftUpperLeg', at: [0.088, 0.62, 0], radius: 0.075, groups: ['cloth'] },
+      { bone: 'rightUpperLeg', at: [-0.088, 0.62, 0], radius: 0.075, groups: ['cloth'] },
+      { bone: 'leftLowerLeg', at: [0.083, 0.5, 0], radius: 0.065, groups: ['cloth'] },
+      { bone: 'rightLowerLeg', at: [-0.083, 0.5, 0], radius: 0.065, groups: ['cloth'] },
+      { bone: 'leftLowerLeg', at: [0.08, 0.34, 0], radius: 0.055, groups: ['cloth'] },
+      { bone: 'rightLowerLeg', at: [-0.08, 0.34, 0], radius: 0.055, groups: ['cloth'] },
+      // the tunic's skirt rests on her thighs (when she strides or crouches)
+      ...([1, -1] as const).flatMap((s) =>
+        thighTubes(s).map((t) => ({
+          bone: t.bone,
+          at: t.from,
+          to: t.to,
+          radius: t.radius[0] - 0.009,
+          toRadius: t.radius[1] - 0.009,
+          groups: ['tunic']
+        }))
+      )
+    ],
+    drape: [...thighTubes(1), ...thighTubes(-1)]
   },
 
   tsunade: {
