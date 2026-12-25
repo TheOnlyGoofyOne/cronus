@@ -111,8 +111,23 @@ export function SettingsPanel(): React.JSX.Element {
   const [workspaceRoot, setWorkspaceRoot] = useState('')
   const [notesFolder, setNotesFolder] = useState('')
   const [skills, setSkills] = useState<SkillInfo[]>([])
-  // full tool catalog (name + description) for the Tools-group hover cards
+  // full tool catalog (name + description) for the Tools-group detail modal
   const [toolCatalog, setToolCatalog] = useState<{ name: string; description: string }[]>([])
+  // which tool group's detail modal is open (null = closed)
+  const [toolCardGroup, setToolCardGroup] = useState<string | null>(null)
+
+  // ESC closes the tool detail modal (capture phase — it owns the key while open)
+  useEffect(() => {
+    if (!toolCardGroup) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setToolCardGroup(null)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [toolCardGroup])
   const [mcpPeers, setMcpPeers] = useState<McpPeerInfo[]>([])
   // add-peer form state
   const [mcpForm, setMcpForm] = useState<{
@@ -1389,17 +1404,17 @@ export function SettingsPanel(): React.JSX.Element {
 
   const renderRow = (row: SettingRow): React.JSX.Element => {
     const content = row.render()
-    // Tools group rows get a hover card: hover anywhere on the row and the
-    // full tool list for that group (names + descriptions, straight from the
-    // live registry via tools:list) pops up beneath it.
+    // Tools group rows are click-to-open: hovering shows a "click for
+    // details" affordance, clicking opens the stationary detail modal with
+    // the full tool list (names + descriptions, straight from the live
+    // registry via tools:list). The toggle keeps its own click.
     if (row.id.startsWith('tool-group-')) {
       const groupId = row.id.slice('tool-group-'.length)
-      const members = Object.keys(TOOL_GROUP_MEMBERS).filter((n) => TOOL_GROUP_MEMBERS[n] === groupId)
-      const descByName = new Map(toolCatalog.map((t) => [t.name, t.description]))
       return (
         <div
           key={row.id}
-          className="group/tool relative flex items-center justify-between gap-4 border-b border-white/5 px-4 py-3.5 last:border-0"
+          onClick={() => setToolCardGroup(groupId)}
+          className="group/tool flex cursor-pointer items-center justify-between gap-4 border-b border-white/5 px-4 py-3.5 transition-colors last:border-0 hover:bg-white/[0.04]"
         >
           <div className="min-w-0">
             <span className="font-ui text-sm font-semibold text-body">{row.label}</span>
@@ -1407,23 +1422,14 @@ export function SettingsPanel(): React.JSX.Element {
               <p className="mt-0.5 font-ui text-[11px] leading-tight text-dim">{row.hint}</p>
             )}
           </div>
-          <div className="shrink-0">{content}</div>
-          <div className="pointer-events-none absolute right-4 top-full z-20 mt-1 hidden max-h-[280px] w-[400px] overflow-y-auto rounded-xl border border-white/10 bg-[#0a0f1e]/95 p-3 shadow-2xl backdrop-blur group-hover/tool:block">
-            <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-[var(--accent-bright)]">
-              {row.label} — {members.length} tools
-            </p>
-            <ul className="space-y-1.5">
-              {members.map((n) => (
-                <li key={n}>
-                  <span className="font-mono text-[11px] text-body">{n}</span>
-                  {descByName.get(n) && (
-                    <p className="line-clamp-2 font-ui text-[10px] leading-tight text-dim">
-                      {descByName.get(n)}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ul>
+          <div
+            className="flex shrink-0 items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="hidden font-ui text-[10px] uppercase tracking-widest text-dim group-hover/tool:inline">
+              ⓘ click for details
+            </span>
+            {content}
           </div>
         </div>
       )
@@ -1463,6 +1469,7 @@ export function SettingsPanel(): React.JSX.Element {
   }
 
   return (
+    <>
     <AnimatePresence>
       {activePanel === 'settings' && (
         <motion.div
@@ -1601,5 +1608,79 @@ export function SettingsPanel(): React.JSX.Element {
         </motion.div>
       )}
     </AnimatePresence>
+
+    {/* tool group detail modal — stationary, scrollable, closes on ESC /
+        backdrop click / the ESC button, same pattern as the settings panel */}
+    <AnimatePresence>
+      {toolCardGroup &&
+        (() => {
+          const g = TOOL_GROUPS.find((x) => x.id === toolCardGroup)
+          if (!g) return null
+          const members = Object.keys(TOOL_GROUP_MEMBERS)
+            .filter((n) => TOOL_GROUP_MEMBERS[n] === toolCardGroup)
+            .sort()
+          const descByName = new Map(toolCatalog.map((t) => [t.name, t.description]))
+          return (
+            <motion.div
+              key="tool-card"
+              className="fixed inset-0 z-40 flex items-center justify-center"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)' }}
+              onClick={() => setToolCardGroup(null)}
+            >
+              <motion.div
+                initial={{ scale: 0.97, y: 12 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.98, opacity: 0 }}
+                transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                onClick={(e) => e.stopPropagation()}
+                className="flex max-h-[75vh] w-[680px] flex-col"
+              >
+                <Glass brackets className="flex min-h-0 flex-col overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-white/5 px-6 py-4">
+                    <div className="flex items-center gap-3">
+                      <span className="text-base text-[var(--accent-bright)]">{g.icon}</span>
+                      <div>
+                        <h2 className="font-display text-sm font-bold uppercase tracking-[0.3em] text-body">
+                          {g.label}
+                        </h2>
+                        <p className="mt-1 font-ui text-[11px] text-dim">
+                          {members.length} tools — {g.desc}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setToolCardGroup(null)}
+                      className="rounded-md px-2 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
+                    >
+                      ESC
+                    </button>
+                  </div>
+                  <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                    <ul className="space-y-3">
+                      {members.map((n) => (
+                        <li
+                          key={n}
+                          className="rounded-xl border border-white/5 bg-white/[0.02] px-4 py-3"
+                        >
+                          <p className="font-mono text-[12px] font-semibold text-[var(--accent-bright)]">
+                            {n}
+                          </p>
+                          <p className="mt-1 font-ui text-[11px] leading-snug text-dim">
+                            {descByName.get(n) ?? 'No description registered.'}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </Glass>
+              </motion.div>
+            </motion.div>
+          )
+        })()}
+    </AnimatePresence>
+    </>
   )
 }
