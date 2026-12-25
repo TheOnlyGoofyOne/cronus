@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import {
@@ -38,6 +38,7 @@ import type { SettingsService } from '../SettingsService'
 import type { ToolRegistry, ToolExecContext } from '../tools/ToolRegistry'
 import type { MemoryService } from '../MemoryService'
 import type { WorkspaceService } from '../WorkspaceService'
+import { skillNames } from '../skills/skillsPaths'
 import type { McpClientService } from '../mcp/McpClientService'
 
 const MAX_TOOL_ROUNDS = 8
@@ -789,27 +790,23 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     const langDirective = hindiMode
       ? `\nThis is a HINDI conversation. Respond ONLY in natural, fluent Hindi (Devanagari script) for EVERY reply — greetings, explanations, and especially summaries of web-search results, news, and tool outputs: translate any English source material into Hindi rather than quoting it. Keep only tool names, code, URLs, file paths, and untranslatable proper nouns in their original form. Never reply in English or romanized Hindi unless the user explicitly asks you to switch to English.`
       : `\nThe user's latest message is in English, so reply in English. Do NOT reply in Hindi or Devanagari script — even if earlier messages in this conversation, tool outputs, or recalled memories are in Hindi. Always match the language of the user's latest message.`
-    return `${CRONUS_SYSTEM_PROMPT}${name}${persona}${toolNote}${clock}${langDirective}${this.modeDirective(mode, workspaceRoot)}${this.skillsIndex(workspaceRoot)}`
+    return `${CRONUS_SYSTEM_PROMPT}${name}${persona}${toolNote}${clock}${langDirective}${this.modeDirective(mode, workspaceRoot)}${this.skillsIndex()}`
   }
 
   /**
-   * Skills layer — the Bionic SKILL.md pattern, one canonical home:
-   * <COSMOS>/SKILLS/<name>/SKILL.md. Front-matter `description` is the
-   * activation trigger; the model reads the full file on demand with
-   * fs_read. Injected fresh every request (cheap rebuild-from-disk), so a
-   * skill saved mid-session is live on the next turn — no restart.
+   * Skills layer — the Bionic SKILL.md pattern. Since CRN-8 the skills home
+   * is the user's app-data folder (%APPDATA%\CRONUS\SKILLS), seeded from the
+   * repo's bundled `skills/` defaults on first run (see skillsPaths.ts).
+   * Front-matter `description` is the activation trigger; the model reads the
+   * full file on demand with fs_read. Injected fresh every request (cheap
+   * rebuild-from-disk), so a skill saved mid-session is live on the next
+   * turn — no restart.
    */
-  private skillsIndex(workspaceRoot?: string): string {
+  private skillsIndex(): string {
     try {
-      // anchor on the live workspace root (…\COSMOS\WORKSPACE) so skills sit
-      // beside it at COSMOS\SKILLS — survives a workspace move on another machine
-      const wsRoot = workspaceRoot ?? 'D:\\SashasFolder\\COSMOS\\WORKSPACE'
-      const root = join(wsRoot, '..', 'SKILLS')
-      const entries = readdirSync(root, { withFileTypes: true })
-        .filter((e) => e.isDirectory())
-        .map((e) => e.name)
-      if (entries.length === 0) return ''
-      const list = entries.map((n) => `- ${n} (${join(root, n, 'SKILL.md')})`).join('\n')
+      const skills = skillNames()
+      if (skills.length === 0) return ''
+      const list = skills.map((s) => `- ${s.name} (${join(s.dir, 'SKILL.md')})`).join('\n')
       return `\nSkills: you have a canonical skills folder — one skill per subfolder, each with a SKILL.md. Available skills:\n${list}\nBefore starting a task that matches a skill, read its full SKILL.md with fs_read and follow it. When you learn a durable new lesson (a failure mode, a gotcha, a workflow rule), save it as a NEW SKILL.md in this folder — never a private copy elsewhere. Skills survive restarts; your memory of them does not.`
     } catch {
       return '' // no skills folder yet — silent, not fatal

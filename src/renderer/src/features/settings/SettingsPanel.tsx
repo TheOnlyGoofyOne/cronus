@@ -872,7 +872,7 @@ export function SettingsPanel(): React.JSX.Element {
         id: 'skills-add',
         label: 'Add More Skills',
         group: 'skills',
-        hint: 'One folder per skill, each with a SKILL.md — open the folder and drop it in. She sees new skills on her next turn, no restart.',
+        hint: 'Stored in %APPDATA%\\CRONUS\\SKILLS — one folder per skill, each with a SKILL.md. Open it, drop one in, and she sees it on her next turn — no restart.',
         keywords: 'skills add more create new skill folder teach lesson workflow rule save md',
         render: () => (
           <button

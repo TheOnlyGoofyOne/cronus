@@ -39,6 +39,7 @@ import { GitService } from './services/GitService'
 import { NotesExportService } from './services/NotesExportService'
 import { CleanerService } from './services/CleanerService'
 import { SkillsService } from './services/skills/SkillsService'
+import { ensureSkillsHome } from './services/skills/skillsPaths'
 import { McpClientService } from './services/mcp/McpClientService'
 
 // Pin a stable identity BEFORE any service reads app.getPath('userData').
@@ -96,6 +97,10 @@ const preview = new PreviewServer(workspace)
 const git = new GitService(settings, workspace)
 const cleaner = new CleanerService()
 const skills = new SkillsService(settings) // SKILLS settings page twin of skillsIndex()
+// CRN-8: seed the app-data skills home once (%APPDATA%\CRONUS\SKILLS) —
+// bundled defaults + one-time migration of the old workspace-anchored
+// folder. Idempotent: an existing home is never touched again.
+void workspace.getRoot().then((wsRoot) => ensureSkillsHome(wsRoot)).catch(() => {})
 const mcp = new McpClientService() // MCP peers (Taskboard stdio, UE5 http…)
 const tools = new ToolRegistry({
   stats,
