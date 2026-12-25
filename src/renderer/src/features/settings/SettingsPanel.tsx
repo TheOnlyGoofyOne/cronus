@@ -1333,7 +1333,7 @@ export function SettingsPanel(): React.JSX.Element {
         id: 'media-player',
         label: 'Media Playback',
         group: 'personal',
-        hint: 'How music & video open',
+        hint: 'Dedicated = own player window she can control (pause, volume, stop). Browser = opens in your default browser, no remote.',
         keywords: 'media music video youtube play browser default dedicated autoplay',
         render: () => (
           <select
@@ -1341,8 +1341,8 @@ export function SettingsPanel(): React.JSX.Element {
             onChange={(e) => void update({ mediaPlayer: e.target.value as 'dedicated' | 'default' })}
             className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
           >
-            <option value="dedicated">CRONUS player — autoplays, controllable</option>
-            <option value="default">Default browser — natural look</option>
+            <option value="dedicated">Player window — she controls playback</option>
+            <option value="default">Your browser — no playback controls</option>
           </select>
         )
       }
