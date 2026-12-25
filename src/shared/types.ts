@@ -40,6 +40,10 @@ export interface UsageInfo {
   completionTokens: number
   /** generation wall-clock, in nanoseconds */
   durationNs: number
+  /** pure generation time (first token → last token), in nanoseconds. When
+   *  present, ⚡ t/s uses this instead of durationNs so prompt-read
+   *  (prefill) time doesn't drag the speed number down. Omitted = unknown. */
+  genDurationNs?: number
   /** total context window in tokens, for the 📐 % gauge (when known) */
   contextWindow: number
 }

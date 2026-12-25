@@ -41,9 +41,11 @@ import type { WorkspaceService } from '../WorkspaceService'
 import { skillNames } from '../skills/skillsPaths'
 import type { McpClientService } from '../mcp/McpClientService'
 
-const MAX_TOOL_ROUNDS = 8
-/** agent/ultra can chain many more tool rounds — building a project needs them */
-const MAX_AGENT_ROUNDS = 24
+const MAX_TOOL_ROUNDS = 12
+/** agent/ultra can chain many more tool rounds — building a project needs them.
+ *  2026-12-24: 8/24 → 12/32 on Alan's call — one Bionic-style investigation alone
+ *  ran 20+ rounds; watch the context cap as the real ceiling. */
+const MAX_AGENT_ROUNDS = 32
 const MAX_SUBAGENT_ROUNDS = 10
 /** how many times the loop will push a stalling agent to keep fixing a failure */
 const KEEP_GOING_CAP = 3
@@ -309,6 +311,7 @@ export class AIService {
     let promptTokens = 0
     let completionTokens = 0
     let durationNs = 0
+    let genDurationNs = 0
     let contextWindow = 0
     let usageSeen = false
     try {
@@ -325,6 +328,7 @@ export class AIService {
           promptTokens += usage.promptTokens
           completionTokens += usage.completionTokens
           durationNs += usage.durationNs
+          if (usage.genDurationNs) genDurationNs += usage.genDurationNs
           contextWindow = usage.contextWindow
         }
         if (calls.length === 0) {
@@ -377,22 +381,22 @@ export class AIService {
       this.memory.append(
         'assistant',
         fullText,
-        usageSeen ? { promptTokens, completionTokens, durationNs, contextWindow } : undefined
+        usageSeen ? { promptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
       )
       // Research mode (and Ultra when it decided to research) → persist the
       // detailed answer to Notes so the user keeps it.
       if (fullText.trim() && (mode === 'research' || (mode === 'ultra' && researchUsed))) {
         void this.saveResearchNote(win, lastUser?.content ?? '', fullText, req.provider, req.model)
       }
-      this.finish(win, req.requestId, usageSeen ? { promptTokens, completionTokens, durationNs, contextWindow } : undefined)
+      this.finish(win, req.requestId, usageSeen ? { promptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
     } catch (err) {
       if (controller.signal.aborted) {
         this.memory.append(
           'assistant',
           fullText,
-          usageSeen ? { promptTokens, completionTokens, durationNs, contextWindow } : undefined
+          usageSeen ? { promptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
         )
-        this.finish(win, req.requestId, usageSeen ? { promptTokens, completionTokens, durationNs, contextWindow } : undefined)
+        this.finish(win, req.requestId, usageSeen ? { promptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
       } else if (!win.isDestroyed()) {
         win.webContents.send(IPC.AI_ERROR, {
           requestId: req.requestId,

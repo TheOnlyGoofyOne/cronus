@@ -28,7 +28,11 @@ const COST_OUT_PER_M = 0.85
  *  counts (Ollama) and the "Usage Receipts" setting is on. */
 function UsageLine({ usage }: { usage: NonNullable<UIMessage['usage']> }): React.JSX.Element {
   const secs = usage.durationNs / 1e9
-  const tps = secs > 0 ? usage.completionTokens / secs : 0
+  // ⚡ uses pure generation time (first token → last token) when the provider
+  // reports it, so prompt-read (prefill) time on big contexts doesn't drag
+  // the speed number down — Basalt gets to brag her real speed.
+  const genSecs = usage.genDurationNs && usage.genDurationNs > 0 ? usage.genDurationNs / 1e9 : secs
+  const tps = genSecs > 0 ? usage.completionTokens / genSecs : 0
   const cost =
     (usage.promptTokens / 1e6) * COST_IN_PER_M + (usage.completionTokens / 1e6) * COST_OUT_PER_M
   const ctxPct = usage.contextWindow > 0 ? Math.round((usage.promptTokens / usage.contextWindow) * 100) : 0

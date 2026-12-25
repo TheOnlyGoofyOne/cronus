@@ -156,6 +156,9 @@ export interface AIDoneEvent {
     completionTokens: number
     /** generation wall-clock, ns (Ollama units) */
     durationNs: number
+    /** pure generation time (first token → last token), ns — used for ⚡ t/s
+     *  when present, so prefill time doesn't drag the speed number down */
+    genDurationNs?: number
     /** the context window used, tokens (0 = unknown) */
     contextWindow: number
   }

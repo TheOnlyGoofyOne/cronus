@@ -131,6 +131,13 @@ export const openaiProvider: AIProvider = {
 
     const pending = new Map<number, { id: string; name: string; json: string }>()
 
+    // Pure generation timing: first content/tool delta → last one. The wall
+    // clock (t0) includes prompt prefill — with a 50k-token context that can
+    // be seconds — so ⚡ t/s uses genDurationNs instead, and Basalt's receipt
+    // reports her real generation speed instead of an amortized one.
+    let firstTokAt = 0
+    let lastTokAt = 0
+
     let usage: TurnResult['usage']
     for await (const data of sseEvents(res.body, signal)) {
       if (data === '[DONE]') break
@@ -140,11 +147,20 @@ export const openaiProvider: AIProvider = {
           promptTokens: chunk.usage.prompt_tokens ?? 0,
           completionTokens: chunk.usage.completion_tokens ?? 0,
           durationNs: Math.round((Date.now() - t0) * 1e6),
+          genDurationNs:
+            firstTokAt > 0 && lastTokAt >= firstTokAt
+              ? Math.round((lastTokAt - firstTokAt) * 1e6)
+              : undefined,
           contextWindow: cachedContextWindow ?? 0
         }
       }
       const delta = chunk.choices?.[0]?.delta
       if (!delta) continue
+      if (delta.content || delta.tool_calls) {
+        const now = Date.now()
+        if (firstTokAt === 0) firstTokAt = now
+        lastTokAt = now
+      }
       if (delta.content) emit(delta.content)
       for (const tc of delta.tool_calls ?? []) {
         const entry = pending.get(tc.index) ?? { id: '', name: '', json: '' }

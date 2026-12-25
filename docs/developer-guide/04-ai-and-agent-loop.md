@@ -44,8 +44,8 @@ Key parameters and behaviours:
 
 | Concept | Value / behaviour |
 |---|---|
-| `MAX_TOOL_ROUNDS` | 8 rounds in chat/research mode |
-| `MAX_AGENT_ROUNDS` | 24 rounds in agent/ultra (building a project needs many tool calls) |
+| `MAX_TOOL_ROUNDS` | 12 rounds in chat/research mode |
+| `MAX_AGENT_ROUNDS` | 32 rounds in agent/ultra (building a project needs many tool calls; 2026-12-24 bump from 8/24) |
 | `MAX_SUBAGENT_ROUNDS` | 10 rounds per delegated sub-agent |
 | Per-tool timeout | 90s (`executeWithTimeout`) — a hung tool rejects so the loop stays alive |
 | Approval timeout | 120s — an unanswered approval request auto-denies |
@@ -74,10 +74,10 @@ chat panel; the mode travels in the `ChatRequest`.
 
 | Mode | Behaviour | Rounds | Tools (local models) |
 |---|---|---|---|
-| `chat` | Conversational, still calls tools to *do* things and does quick web lookups | 8 | curated `LOCAL_CHAT_TOOLS` |
-| `agent` | Autonomous software-engineer loop: orient → plan → implement → **verify** → report | 24 | full catalog |
-| `research` | First action *must* be the `research` tool; then writes a sourced report, saved to Notes | 8 | `LOCAL_RESEARCH_TOOLS` |
-| `ultra` | Model silently picks chat / agent / research per query | 24 | full catalog |
+| `chat` | Conversational, still calls tools to *do* things and does quick web lookups | 12 | curated `LOCAL_CHAT_TOOLS` |
+| `agent` | Autonomous software-engineer loop: orient → plan → implement → **verify** → report | 32 | full catalog |
+| `research` | First action *must* be the `research` tool; then writes a sourced report, saved to Notes | 12 | `LOCAL_RESEARCH_TOOLS` |
+| `ultra` | Model silently picks chat / agent / research per query | 32 | full catalog |
 
 The mode's instructions are injected by `modeDirective()`. **Autonomous Builder**
 (`settings.agentAutoApprove`) only takes effect in agent/ultra: it auto-approves

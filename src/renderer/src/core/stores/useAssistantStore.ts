@@ -55,6 +55,9 @@ export interface UIMessage extends ChatMessage {
     completionTokens: number
     /** generation wall-clock, ns */
     durationNs: number
+    /** pure generation time (first token → last token), ns — ⚡ t/s uses it
+     *  when present so prefill doesn't drag the speed number down */
+    genDurationNs?: number
     /** context window in tokens (0 = unknown) */
     contextWindow: number
   }

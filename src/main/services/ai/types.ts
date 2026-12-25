@@ -33,6 +33,9 @@ export interface TurnResult {
     completionTokens: number
     /** generation wall-clock, in nanoseconds (Ollama units) */
     durationNs: number
+    /** pure generation time (first token → last token), ns — used for ⚡ t/s
+     *  when present, so prefill time doesn't drag the speed number down */
+    genDurationNs?: number
     /** total context window in tokens, for the 📐 % gauge (when known) */
     contextWindow: number
   }

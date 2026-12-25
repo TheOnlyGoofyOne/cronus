@@ -238,6 +238,9 @@ export const ollamaProvider: AIProvider = {
             promptTokens: chunk.prompt_eval_count,
             completionTokens: chunk.eval_count ?? 0,
             durationNs: chunk.eval_duration ?? 0,
+            // Ollama's eval_duration is already generation-only, so mirror it
+            // — same value, but the receipt's t/s path stays uniform.
+            genDurationNs: chunk.eval_duration ?? undefined,
             contextWindow: Math.max(ctx.numCtx ?? 0, body.options.num_ctx)
           }
         }
