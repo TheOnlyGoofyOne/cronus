@@ -248,8 +248,10 @@ const LIBRARY: Record<AvatarId, Omit<AvatarConfig, 'url'> & { url: string | unde
       Coat: { kind: 'toon', color: '#8d939c', shade: '#666c75', double: true, rim: 0.22, outline: ['#43474e', 0.85] },
       // the CoatTrim material styles the cuffs (front/neckline bands removed, belt gone)
       CoatTrim: { kind: 'toon', color: '#4b4f57', shade: '#31343a', double: true, rim: 0.2, outline: ['#191b1f', 0.6] },
-      // winter boots (the mesh is still named Sandal_* — the rig's contract)
-      Sandal: { kind: 'toon', color: '#282320', shade: '#131009', rim: 0.35, outline: ['#000000', 0.7] },
+      // winter boots (the mesh is still named Sandal_* — the rig's contract).
+      // double: the boot's foot-cover tube lofts inside-out like the coat and
+      // pants do — front-face-only culled the whole instep open in-app
+      Sandal: { kind: 'toon', color: '#282320', shade: '#131009', double: true, rim: 0.35, outline: ['#000000', 0.7] },
       HairTie: { kind: 'toon', color: '#3a2a22', shade: '#241a14', outline: ['#160f0a', 0.5] },
       // the chamomile daisy tucked above the left braid root
       HairDaisy: { kind: 'flat', color: '#f4f1e6' },
