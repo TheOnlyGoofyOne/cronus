@@ -106,7 +106,7 @@ export function buildActions(): Action[] {
       id: 'avatar-play',
       title: 'Play With the Widgets',
       subtitle: 'Your avatar comes over and plays with the HUD cards',
-      keywords: ['play', 'avatar', 'tsunade', 'nova', 'widgets', 'cards', 'fun', 'idle', 'bored'],
+      keywords: ['play', 'avatar', 'tsunade', 'sasha', 'widgets', 'cards', 'fun', 'idle', 'bored'],
       section: 'ai',
       run: () => {
         // (after the palette has closed)

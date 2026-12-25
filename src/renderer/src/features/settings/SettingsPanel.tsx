@@ -1283,7 +1283,7 @@ export function SettingsPanel(): React.JSX.Element {
         label: 'Assistant Presence',
         group: 'personal',
         hint: 'A 3D anime avatar — or the classic AI core orb',
-        keywords: 'avatar nova tsunade anime girl character orb core visual 3d model presence play idle playful widgets',
+        keywords: 'avatar sasha tsunade anime girl character orb core visual 3d model presence play idle playful widgets',
         render: () => {
           const options = [
             ...AVATAR_IDS.map((id) => ({

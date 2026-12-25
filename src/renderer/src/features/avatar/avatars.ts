@@ -185,9 +185,12 @@ const SKIN_FACE = (color: string, shade: string, outline: string, width = 0.55, 
 })
 
 const LIBRARY: Record<AvatarId, Omit<AvatarConfig, 'url'> & { url: string | undefined }> = {
-  nova: {
-    id: 'nova',
-    label: 'Nova',
+  // Sasha — our Russian engineer. PLACEHOLDER: she currently wears Nova's
+  // mesh (nova.glb) until the real Sasha model is built; the config below is
+  // the tuning template the new model will be fitted to.
+  sasha: {
+    id: 'sasha',
+    label: 'Sasha',
     url: glb('nova.glb'),
     frame: { top: 1.645 },
     headPivot: [0, 0.085, 0.006],
@@ -469,5 +472,8 @@ export const AVATAR_IDS = Object.keys(AVATARS) as AvatarId[]
 
 /** the requested avatar, or the first bundled one (null when none ship) */
 export function resolveAvatar(id: AvatarId): AvatarConfig | null {
-  return AVATARS[id] ?? AVATARS[AVATAR_IDS[0]] ?? null
+  // 'nova' was renamed to 'sasha' — settings saved before the rename still
+  // carry the old id, so translate it instead of falling through to default
+  const resolved = ((id as string) === 'nova' ? 'sasha' : id) as AvatarId
+  return AVATARS[resolved] ?? AVATARS[AVATAR_IDS[0]] ?? null
 }

@@ -270,7 +270,7 @@ export type MediaPlayerMode = 'dedicated' | 'default'
 export type CoreVisual = 'avatar' | 'orb'
 
 /** which avatar takes the stage when coreVisual is 'avatar' */
-export type AvatarId = 'nova' | 'tsunade'
+export type AvatarId = 'sasha' | 'tsunade'
 
 /** A connected GitHub account. The token is stored encrypted at rest. */
 export interface GithubSettings {
@@ -596,7 +596,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'cyber-blue',
   soundEnabled: true,
   coreVisual: 'avatar',
-  avatarId: 'tsunade',
+  avatarId: 'sasha',
   avatarPlay: true,
   userName: '',
   location: { lat: null, lon: null, label: '' },
