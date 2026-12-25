@@ -451,6 +451,7 @@ if (!gotLock) {
       notesExport,
       cleaner,
       skills,
+      tools,
       mcp,
       window: {
         setMode: setWindowMode,

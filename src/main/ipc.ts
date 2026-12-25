@@ -31,6 +31,7 @@ import type { GitService } from './services/GitService'
 import type { NotesExportService } from './services/NotesExportService'
 import type { CleanerService } from './services/CleanerService'
 import type { SkillsService } from './services/skills/SkillsService'
+import type { ToolRegistry } from './services/tools/ToolRegistry'
 import type { McpClientService, McpPeer } from './services/mcp/McpClientService'
 
 interface WindowController {
@@ -59,6 +60,7 @@ interface Services {
   notesExport: NotesExportService
   cleaner: CleanerService
   skills: SkillsService
+  tools: ToolRegistry
   mcp: McpClientService
   window: WindowController
 }
@@ -231,6 +233,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.NOTES_FOLDER_REVEAL, () => services.notesExport.reveal())
 
   ipcMain.handle(IPC.PLUGINS_GET, () => services.plugins.list())
+
+  // ── tools catalog (Settings hover cards: name + description per tool) ──
+  ipcMain.handle(IPC.TOOLS_LIST, () =>
+    services.tools.defs().map((d) => ({ name: d.name, description: d.description }))
+  )
 
   // ── skills ──
   ipcMain.handle(IPC.SKILLS_LIST, () => services.skills.list())

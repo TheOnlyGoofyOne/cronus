@@ -111,6 +111,8 @@ export function SettingsPanel(): React.JSX.Element {
   const [workspaceRoot, setWorkspaceRoot] = useState('')
   const [notesFolder, setNotesFolder] = useState('')
   const [skills, setSkills] = useState<SkillInfo[]>([])
+  // full tool catalog (name + description) for the Tools-group hover cards
+  const [toolCatalog, setToolCatalog] = useState<{ name: string; description: string }[]>([])
   const [mcpPeers, setMcpPeers] = useState<McpPeerInfo[]>([])
   // add-peer form state
   const [mcpForm, setMcpForm] = useState<{
@@ -141,6 +143,7 @@ export function SettingsPanel(): React.JSX.Element {
     if (activePanel === 'settings') {
       void window.cronus.skills.list().then(setSkills)
       void window.cronus.mcp.list().then(setMcpPeers)
+      void window.cronus.tools.list().then(setToolCatalog)
     }
   }, [activePanel])
 
@@ -1386,6 +1389,45 @@ export function SettingsPanel(): React.JSX.Element {
 
   const renderRow = (row: SettingRow): React.JSX.Element => {
     const content = row.render()
+    // Tools group rows get a hover card: hover anywhere on the row and the
+    // full tool list for that group (names + descriptions, straight from the
+    // live registry via tools:list) pops up beneath it.
+    if (row.id.startsWith('tool-group-')) {
+      const groupId = row.id.slice('tool-group-'.length)
+      const members = Object.keys(TOOL_GROUP_MEMBERS).filter((n) => TOOL_GROUP_MEMBERS[n] === groupId)
+      const descByName = new Map(toolCatalog.map((t) => [t.name, t.description]))
+      return (
+        <div
+          key={row.id}
+          className="group/tool relative flex items-center justify-between gap-4 border-b border-white/5 px-4 py-3.5 last:border-0"
+        >
+          <div className="min-w-0">
+            <span className="font-ui text-sm font-semibold text-body">{row.label}</span>
+            {row.hint && (
+              <p className="mt-0.5 font-ui text-[11px] leading-tight text-dim">{row.hint}</p>
+            )}
+          </div>
+          <div className="shrink-0">{content}</div>
+          <div className="pointer-events-none absolute right-4 top-full z-20 mt-1 hidden max-h-[280px] w-[400px] overflow-y-auto rounded-xl border border-white/10 bg-[#0a0f1e]/95 p-3 shadow-2xl backdrop-blur group-hover/tool:block">
+            <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-[var(--accent-bright)]">
+              {row.label} — {members.length} tools
+            </p>
+            <ul className="space-y-1.5">
+              {members.map((n) => (
+                <li key={n}>
+                  <span className="font-mono text-[11px] text-body">{n}</span>
+                  {descByName.get(n) && (
+                    <p className="line-clamp-2 font-ui text-[10px] leading-tight text-dim">
+                      {descByName.get(n)}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )
+    }
     // The expanded Add/Edit MCP Peer form needs the full row width — the standard
     // label|hint|shrink-0-control shell crushes it into a vertical ribbon.
     if (row.id === 'mcp-add' && mcpFormOpen) {

@@ -95,6 +95,7 @@ export const IPC = {
   NOTES_FOLDER_PICK: 'notes:folder-pick',
   NOTES_FOLDER_REVEAL: 'notes:folder-reveal',
   PLUGINS_GET: 'plugins:get',
+  TOOLS_LIST: 'tools:list', // name+description of every registered tool (Settings hover cards)
   // ── skills ──
   SKILLS_LIST: 'skills:list',
   SKILLS_FOLDER_REVEAL: 'skills:folder-reveal',

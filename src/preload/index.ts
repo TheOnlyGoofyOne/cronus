@@ -158,6 +158,10 @@ export const cronusApi = {
     revealFolder: (): Promise<void> => ipcRenderer.invoke(IPC.SKILLS_FOLDER_REVEAL),
     reveal: (path: string): Promise<void> => ipcRenderer.invoke(IPC.SKILLS_REVEAL, path)
   },
+  tools: {
+    list: (): Promise<{ name: string; description: string }[]> =>
+      ipcRenderer.invoke(IPC.TOOLS_LIST)
+  },
   mcp: {
     list: (): Promise<McpPeerInfo[]> => ipcRenderer.invoke(IPC.MCP_LIST),
     add: (peer: {
