@@ -41,6 +41,18 @@ type GroupId =
 
 const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
   {
+    id: 'personal',
+    label: 'Personalization',
+    icon: '✦',
+    desc: 'Your identity, persona & the interface'
+  },
+  {
+    id: 'workspace',
+    label: 'Workspace',
+    icon: '▨',
+    desc: 'Agent projects, notes & connected accounts'
+  },
+  {
     id: 'intelligence',
     label: 'Intelligence',
     icon: '◈',
@@ -51,12 +63,6 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     label: 'Voice & Speech',
     icon: '◉',
     desc: 'How CRONUS listens to and speaks with you'
-  },
-  {
-    id: 'workspace',
-    label: 'Workspace',
-    icon: '▨',
-    desc: 'Agent projects, notes & connected accounts'
   },
   {
     id: 'tools',
@@ -75,12 +81,6 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     label: 'MCP',
     icon: '⧉',
     desc: 'Connected peers — Taskboard, UE5, anything that speaks MCP'
-  },
-  {
-    id: 'personal',
-    label: 'Personalization',
-    icon: '✦',
-    desc: 'Your identity, persona & the interface'
   }
 ]
 
@@ -103,7 +103,7 @@ export function SettingsPanel(): React.JSX.Element {
   const setPanel = useUIStore((s) => s.setPanel)
   const { settings, update } = useSettingsStore()
   const [search, setSearch] = useState('')
-  const [activeGroup, setActiveGroup] = useState<GroupId>('intelligence')
+  const [activeGroup, setActiveGroup] = useState<GroupId>('personal') // matches GROUPS[0] — Personalization leads
   const [availableVoiceIds, setAvailableVoiceIds] = useState<string[]>([])
   const [elevenVoices, setElevenVoices] = useState<ElevenVoice[]>([])
   const [ollamaModels, setOllamaModels] = useState<string[]>([])
