@@ -186,7 +186,7 @@ export function systemTools(
       def: {
         name: 'play_youtube',
         description:
-          'Play a song, video or track on YouTube. Resolves the query to the top matching video and opens it PLAYING in the user\'s real browser (with audio). Use this for any "play X", "play X by Y", "put on some music" request.',
+          'Play a song, video or track on YouTube. Resolves the query to the top matching video and starts it PLAYING with audio — in the dedicated CRONUS player window (a separate Chrome window she controls) when Media Playback is set to "Player window", otherwise in the user\'s default browser. Use this for any "play X", "play X by Y", "put on some music" request.',
         inputSchema: {
           type: 'object',
           properties: { query: { type: 'string', description: 'e.g. "Believer by Imagine Dragons"' } },
@@ -201,7 +201,7 @@ export function systemTools(
       def: {
         name: 'media_control',
         description:
-          'Control the currently playing media in the CRONUS player: pause, play, mute/unmute, skip forward/back, volume, restart, or stop. Use for "pause the song", "resume", "skip ahead", "turn it up", etc.',
+          'Control the media playing in the CRONUS player window (only works when Media Playback is set to "Player window"): pause, play, mute/unmute, skip forward/back, volume, restart, or stop. Use for "pause the song", "resume", "skip ahead", "turn it up", etc.',
         inputSchema: {
           type: 'object',
           properties: {
