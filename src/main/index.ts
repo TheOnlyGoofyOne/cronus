@@ -123,9 +123,11 @@ const ai = new AIService(settings, tools, memory, workspace, mcp)
 // CRN-5: the Phone Portal — token-gated HTTP/WS door into the main chat.
 // OFF by default; Settings → Portal enables it. Additive: the desktop app
 // never routes through it, it only mirrors AI events out to phones.
-const portal = new PortalService({ settings, ai, memory, tools, weather, stats })
 const stt = new SttService(settings)
 const tts = new TtsService(settings)
+// CRN-10 stage 2: the portal routes voice through these SAME instances —
+// one settings truth, two doors (desktop IPC + portal WS).
+const portal = new PortalService({ settings, ai, memory, tools, weather, stats, stt, tts })
 const plugins = new PluginService()
 
 function createWindow(): void {

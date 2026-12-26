@@ -95,12 +95,20 @@ export class TtsService {
   }
 
   private cacheKey(text: string, provider: string, voice: VoiceSettings, ext: string): string {
+    // voice id MUST be in the key for every provider that has one — 2026-12-25
+    // gap found prepping the config-truth test: kokoro/cosy fell through to
+    // 'sapi', so switching voices + repeating a short line returned STALE
+    // audio from the old voice and could fake a "settings didn't follow" fail.
     const id =
       provider === 'elevenlabs'
         ? `${voice.elevenLabsVoiceId}:${voice.elevenLabsModel}`
         : provider === 'piper'
           ? voice.piperVoiceId
-          : 'sapi'
+          : provider === 'kokoro'
+            ? voice.kokoroVoiceId
+            : provider === 'cosyvoice'
+              ? voice.cosyVoiceId
+              : 'sapi'
     return createHash('sha1').update(`${provider}|${id}|${ext}|${text}`).digest('hex')
   }
 

@@ -1,5 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import { randomBytes, randomUUID, timingSafeEqual } from 'crypto'
+import { appendFileSync, statSync, renameSync } from 'fs'
+import { join } from 'path'
+import { app } from 'electron'
 import type { AddressInfo } from 'net'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { IPC, type ApprovalDecision } from '@shared/ipc'
@@ -10,6 +13,8 @@ import type { MemoryService } from './MemoryService'
 import type { ToolRegistry } from './tools/ToolRegistry'
 import type { WeatherService } from './WeatherService'
 import type { SystemStatsService } from './SystemStatsService'
+import type { SttService } from './voice/SttService'
+import type { TtsService } from './voice/TtsService'
 import { PHONE_HTML } from './portal/phoneHtml'
 import { PORTAL_ASSETS } from './portal/portalAssets'
 
@@ -58,6 +63,8 @@ interface PortalDeps {
   tools: ToolRegistry
   weather: WeatherService
   stats: SystemStatsService
+  stt: SttService
+  tts: TtsService
 }
 
 interface PendingSocket {
@@ -299,20 +306,55 @@ export class PortalService {
     }
     if (msg.t !== 'req' || !msg.m || typeof msg.id !== 'number') return
 
+    // ── watchdog (CRN-10, 2026-12-25 night, Alan's ask: "put in a watchdog so
+    // you can see the traffic") — every route call lands in a small rotating
+    // log: time, method, duration, ok/err. Voice routes get payload sizes too.
+    // File: %APPDATA%/CRONUS/portal-watchdog.log (~200KB cap, one .1 backup).
+    const t0 = Date.now()
     try {
       const data = await this.route(msg.m, msg.params ?? {})
+      this.watch(msg.m, Date.now() - t0, true, this.watchDetail(msg.m, msg.params ?? {}, data))
       entry.ws.send(JSON.stringify({ t: 'res', id: msg.id, ok: true, d: data ?? null }))
     } catch (err) {
-      entry.ws.send(
-        JSON.stringify({ t: 'res', id: msg.id, ok: false, e: err instanceof Error ? err.message : String(err) })
-      )
+      const e = err instanceof Error ? err.message : String(err)
+      this.watch(msg.m, Date.now() - t0, false, e)
+      entry.ws.send(JSON.stringify({ t: 'res', id: msg.id, ok: false, e }))
     }
+  }
+
+  /** Watchdog line writer — never throws into the request path. */
+  private watch(method: string, ms: number, ok: boolean, detail: string): void {
+    try {
+      const dir = join(app.getPath('appData'), 'CRONUS')
+      const file = join(dir, 'portal-watchdog.log')
+      try {
+        if (statSync(file).size > 200_000) renameSync(file, file + '.1')
+      } catch { /* first write — no file yet */ }
+      appendFileSync(file, `${new Date().toISOString()} ${ok ? 'OK ' : 'ERR'} ${method} ${ms}ms ${detail}\n`)
+    } catch { /* watchdog is garnish; the request stands without it */ }
+  }
+
+  /** Per-method payload facts for the log (sizes only — no token/audio content). */
+  private watchDetail(method: string, p: Record<string, unknown>, data: unknown): string {
+    try {
+      if (method === 'voice.transcribe') {
+        const b64 = String(p.audio ?? '')
+        const text = (data as { text?: string } | null)?.text ?? ''
+        return `audioBytes=${Math.floor((b64.length * 3) / 4)} mime=${String(p.mime ?? '')} textLen=${text.length}`
+      }
+      if (method === 'voice.speak') {
+        const wav = (data as { wav?: string } | null)?.wav ?? ''
+        return `textLen=${String(p.text ?? '').length} wavBytes=${Math.floor((wav.length * 3) / 4)}`
+      }
+      if (method === 'ai.chat') return `mode=${String(p.mode ?? '')} msgs=${Array.isArray(p.messages) ? p.messages.length : 0}`
+      return ''
+    } catch { return '' }
   }
 
   /** The closed route table — every entry calls the same service method the
    *  IPC layer calls. Nothing else is reachable from a phone. */
   private async route(method: string, p: Record<string, unknown>): Promise<unknown> {
-    const { ai, memory, tools, weather, stats, settings } = this.deps
+    const { ai, memory, tools, weather, stats, settings, stt, tts } = this.deps
 
     switch (method) {
       // ── sessions (MemoryService — same calls as ipc.ts) ──
@@ -377,6 +419,26 @@ export class PortalService {
         return stats.snapshot()
       case 'portal.ping':
         return { pong: Date.now(), id: randomUUID() }
+
+      // ── voice (CRN-10 stage 2) — the SAME service instances the desktop
+      // mic path uses (ipc.ts voice:transcribe → SttService; TtsService.
+      // synthesize). One settings truth: engines, urls and voices live inside
+      // the services; the phone page sends raw audio and raw text, nothing else.
+      case 'voice.transcribe': {
+        const b64 = String(p.audio ?? '')
+        if (!b64) throw new Error('audio (base64) required')
+        const buf = Buffer.from(b64, 'base64')
+        return stt.transcribe(
+          buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer,
+          String(p.mime ?? 'audio/webm')
+        )
+      }
+      case 'voice.speak': {
+        const text = String(p.text ?? '')
+        if (!text.trim()) throw new Error('text required')
+        const r = await tts.synthesize(text)
+        return { wav: Buffer.from(r.data).toString('base64'), mime: r.mime }
+      }
 
       default:
         throw new Error(`unknown method: ${method}`)
