@@ -1,0 +1,597 @@
+`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07070d">
+<title>CRONUS · Portal</title>
+<style>
+  :root{
+    --bg:#07070d; --panel:rgba(255,255,255,.04); --line:rgba(255,255,255,.09);
+    --body:#e8e8f2; --dim:#8b8ba7; --accent:#7c6cff; --accent-bright:#a89dff;
+    --accent-dim:rgba(124,108,255,.35); --danger:#ff5d73; --ok:#4ade80;
+    --mono:ui-monospace,'Cascadia Mono',Consolas,monospace;
+    --ui:system-ui,'Segoe UI',Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0}
+  body{
+    background:radial-gradient(1200px 800px at 70% -10%,rgba(124,108,255,.12),transparent 60%),var(--bg);
+    color:var(--body);font-family:var(--ui);font-size:15px;
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  button{font-family:inherit;cursor:pointer}
+  /* ── login gate ── */
+  #login{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:14px;padding:24px;background:var(--bg);z-index:50}
+  #login h1{font-size:13px;letter-spacing:.45em;text-transform:uppercase;color:var(--accent-bright);margin:0}
+  #login p{color:var(--dim);font-size:12px;margin:0;text-align:center;max-width:300px;line-height:1.5}
+  #login input{width:100%;max-width:300px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);
+    background:var(--panel);color:var(--body);font-family:var(--mono);font-size:14px;outline:none}
+  #login input:focus{border-color:var(--accent)}
+  #login button{width:100%;max-width:300px;padding:12px;border-radius:10px;border:1px solid var(--accent-dim);
+    background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent-bright);
+    font-weight:700;letter-spacing:.15em;text-transform:uppercase;font-size:12px}
+  #login .err{color:var(--danger);font-size:12px;min-height:16px}
+  /* ── app shell: 3 zones ── */
+  /* −10px per Alan 2026-12-25: page ran ~10px too tall; the bottom gap is the
+     visible "the change landed" marker until we dial it back. */
+  #app{display:none;flex-direction:column;height:calc(100% - 10px);position:relative}
+  #app.on{display:flex}
+  /* ── ORB background canvas (2026-12-25): 2D twin of the desktop Three.js orb,
+     painted behind the chat. Zones above it keep their own stacking. ── */
+  #orbCv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
+    z-index:0;opacity:.85}
+  header{
+    display:flex;align-items:center;gap:8px;padding:10px 12px;
+    padding-top:calc(10px + env(safe-area-inset-top));
+    border-bottom:1px solid var(--line);background:rgba(7,7,13,.85);backdrop-filter:blur(8px);
+    /* positioned + z-index so dropdown menus paint ABOVE the chat, not under it
+       (backdrop-filter alone makes the header an atomic layer that `main` covers) */
+    position:relative;z-index:30;
+  }
+  #dot{width:8px;height:8px;border-radius:50%;background:var(--danger);flex:none;
+    box-shadow:0 0 8px currentColor}
+  #dot.up{background:var(--ok)}
+  /* ── session dropdown (2026-12-25: replaces side-scrolling chips — frees the
+     header so the mode select stays in view; menu is 1/3 screen wide per Alan) ── */
+  /* shared dropdown styling — sessions AND mode use the same .ddBtn/.ddMenu/.mItem
+     look (Alan 2026-12-25: "those two drop downs do not look the same when expanded") */
+  #sessDD{position:relative;flex:1;min-width:0}
+  #modeDD{position:relative;flex:none}
+  .ddBtn{height:32px;border-radius:9px;border:1px solid var(--line);
+    background:var(--panel);color:var(--dim);font-size:12px;padding:0 10px;
+    text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #sessBtn{width:100%}
+  .ddTitle{color:var(--accent-bright)}
+  .ddMenu{display:none;position:absolute;top:38px;left:0;
+    max-height:55vh;overflow-y:auto;background:#0d0d16; /* SOLID — no chat bleed-through */
+    border:1px solid var(--line);border-radius:10px;padding:4px;z-index:40;
+    box-shadow:0 10px 28px rgba(0,0,0,.55);-webkit-overflow-scrolling:touch}
+  .ddMenu.open{display:block}
+  #sessMenu{width:calc(100vw - 32px)} /* near-full-screen per Alan 2026-12-25 */
+  #modeMenu{min-width:120px;left:auto;right:0} /* anchor right — it sits at the header's end */
+  .mItem{display:block;width:100%;text-align:left;padding:9px 10px;border-radius:8px;
+    border:none;background:transparent;color:var(--dim);font-size:12px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mItem.active{color:var(--accent-bright);
+    background:color-mix(in srgb,var(--accent) 14%,transparent)}
+  .hbtn{flex:none;width:32px;height:32px;border-radius:9px;border:1px solid var(--line);
+    background:var(--panel);color:var(--accent-bright);font-size:16px;line-height:1}
+  /* ── chat zone ── */
+  main{flex:1;overflow-y:auto;padding:14px 12px 8px;display:flex;flex-direction:column;gap:10px;
+    -webkit-overflow-scrolling:touch;position:relative;z-index:1}
+  .msg{max-width:88%;padding:10px 13px;border-radius:14px;line-height:1.5;word-wrap:break-word}
+  /* bubbles get a darkened base so text stays readable over the orb glow */
+  .msg.user{align-self:flex-end;background:color-mix(in srgb,var(--accent) 26%,#0c0c15);
+    border:1px solid var(--accent-dim);border-bottom-right-radius:4px}
+  .msg.bot{align-self:flex-start;background:rgba(13,13,22,.78);border:1px solid var(--line);
+    border-bottom-left-radius:4px}
+  .msg.err{align-self:flex-start;border-color:color-mix(in srgb,var(--danger) 50%,transparent);
+    background:color-mix(in srgb,var(--danger) 8%,transparent);color:#ffb3be}
+  .msg .receipt{margin-top:6px;font-family:var(--mono);font-size:10px;color:var(--dim)}
+  .msg pre{background:rgba(0,0,0,.45);border:1px solid var(--line);border-radius:8px;
+    padding:9px 11px;overflow-x:auto;font-family:var(--mono);font-size:12px;margin:6px 0}
+  .msg code{font-family:var(--mono);font-size:.92em;color:var(--accent-bright);
+    background:rgba(0,0,0,.3);border-radius:4px;padding:1px 4px}
+  .msg pre code{background:none;padding:0;color:var(--body)}
+  .msg a{color:var(--accent-bright)}
+  .toolLine{align-self:flex-start;font-family:var(--mono);font-size:11px;color:var(--dim);
+    padding:2px 6px;display:flex;gap:6px;align-items:center}
+  .toolLine .st{color:var(--accent-bright)}
+  .toolLine.ok .st{color:var(--ok)} .toolLine.error .st,.toolLine.denied .st{color:var(--danger)}
+  .sysLine{align-self:center;font-size:11px;color:var(--dim);font-family:var(--mono)}
+  /* ── approvals ── */
+  #approvals{position:relative;z-index:2}
+  #approvals:empty{display:none}
+  .appr{margin:0 12px 8px;padding:11px 13px;border-radius:12px;
+    border:1px solid color-mix(in srgb,var(--danger) 45%,transparent);
+    background:color-mix(in srgb,var(--danger) 7%,transparent)}
+  .appr .t{font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:var(--danger)}
+  .appr .d{font-family:var(--mono);font-size:12px;margin-top:4px}
+  .appr .d b{color:var(--accent-bright)}
+  .appr .btns{display:flex;gap:8px;margin-top:9px}
+  .appr .btns button{flex:1;padding:9px 0;border-radius:9px;font-size:11px;font-weight:700;
+    letter-spacing:.12em;text-transform:uppercase}
+  .appr .yes{border:1px solid var(--accent-dim);background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent-bright)}
+  .appr .mid,.appr .no{border:1px solid var(--line);background:transparent;color:var(--dim)}
+  /* ── composer ── */
+  footer{display:flex;gap:8px;align-items:flex-end;padding:10px 12px;position:relative;z-index:2;
+    padding-bottom:calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+  footer textarea{flex:1;resize:none;max-height:120px;min-height:42px;padding:10px 12px;
+    border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--body);
+    font-family:var(--ui);font-size:15px;line-height:1.4;outline:none}
+  footer textarea:focus{border-color:var(--accent-dim)}
+  #sendBtn,#stopBtn{flex:none;height:42px;min-width:64px;border-radius:12px;font-size:11px;
+    font-weight:700;letter-spacing:.15em;text-transform:uppercase;border:1px solid var(--accent-dim);
+    background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent-bright)}
+  #stopBtn{display:none;border-color:color-mix(in srgb,var(--danger) 45%,transparent);
+    background:color-mix(in srgb,var(--danger) 10%,transparent);color:#ffb3be}
+  #toast{position:fixed;top:calc(54px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+    background:rgba(20,20,32,.95);border:1px solid var(--line);border-radius:10px;
+    padding:8px 14px;font-size:12px;color:var(--body);z-index:60;display:none;max-width:86vw}
+</style>
+</head>
+<body>
+<div id="login">
+  <h1>Cronus Portal</h1>
+  <p>Enter your portal token. Find it in Cronus → Settings → Portal on your home PC.</p>
+  <input id="tok" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="token">
+  <button id="go">Connect</button>
+  <div class="err" id="lerr"></div>
+</div>
+
+<div id="app">
+  <canvas id="orbCv"></canvas>
+  <header>
+    <span id="dot" title="connection"></span>
+    <div id="sessDD">
+      <button id="sessBtn" class="ddBtn"><span id="sessTitle" class="ddTitle">chats</span> ▾</button>
+      <div id="sessMenu" class="ddMenu"></div>
+    </div>
+    <button class="hbtn" id="newBtn" title="new chat">+</button>
+    <div id="modeDD">
+      <button id="modeBtn" class="ddBtn"><span id="modeTitle" class="ddTitle">Chat</span> ▾</button>
+      <div id="modeMenu" class="ddMenu">
+        <button class="mItem" data-m="chat">Chat</button>
+        <button class="mItem" data-m="agent">Agent</button>
+        <button class="mItem" data-m="research">Research</button>
+      </div>
+    </div>
+  </header>
+  <main id="chat"></main>
+  <div id="approvals"></div>
+  <div id="toast"></div>
+  <footer>
+    <textarea id="input" rows="1" placeholder="Talk to Cronus…"></textarea>
+    <button id="sendBtn">Send</button>
+    <button id="stopBtn">Stop</button>
+  </footer>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(id){ return document.getElementById(id); };
+  var chatEl=$('chat'), sessBtn=$('sessBtn'), sessMenu=$('sessMenu'),
+      sessTitle=$('sessTitle'), modeMenu=$('modeMenu'), modeTitle=$('modeTitle'),
+      currentMode='chat', inputEl=$('input'),
+      sendBtn=$('sendBtn'), stopBtn=$('stopBtn'), dotEl=$('dot'),
+      apprEl=$('approvals'), toastEl=$('toast'), loginEl=$('login'),
+      appEl=$('app');
+
+  var ws=null, authenticated=false, reconnectTimer=null, retryDelay=1000;
+  var pending={}, reqSeq=0;
+  var sessions=[], activeId=null;
+  var streamReqId=null, streamBubble=null, streamText='';
+  var publicSettings={provider:'ollama',model:'',mode:'chat',userName:''};
+  var approvals=[];
+  var historyMsgs=[]; // canonical [user/assistant] turns of the ACTIVE session
+
+  /* ── tiny markdown subset (escape-first, safe) ── */
+  function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function md(src){
+    var html = esc(src);
+    html = html.replace(/```([a-zA-Z0-9]*)\n([\s\S]*?)```/g, function(m,lang,code){
+      return '<pre><code>'+code+'</code></pre>';
+    });
+    html = html.replace(/`([^`\n]+)`/g,'<code>$1</code>');
+    html = html.replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
+    html = html.replace(/(^|[^*])\*([^*\n]+)\*(?![*])/g,'$1<i>$2</i>');
+    html = html.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
+    html = html.replace(/(^|\n)([-*] .+(?:\n|$))+/g, function(block){
+      var items = block.trim().split('\n').map(function(l){
+        return '<div>• '+l.replace(/^\s*[-*]\s*/,'')+'</div>';
+      }).join('');
+      return items;
+    });
+    return html.replace(/\n/g,'<br>');
+  }
+
+  /* ── websocket plumbing ── */
+  function token(){
+    var m = location.search.match(/[?&]t=([^&]+)/);
+    if(m){ try{ localStorage.setItem('cronus_portal_token', decodeURIComponent(m[1])); }catch(e){} 
+           history.replaceState(null,'',location.pathname); return decodeURIComponent(m[1]); }
+    try{ return localStorage.getItem('cronus_portal_token')||''; }catch(e){ return ''; }
+  }
+  function connect(){
+    if(ws && (ws.readyState===0||ws.readyState===1)) return;
+    var proto = location.protocol==='https:'?'wss://':'ws://';
+    ws = new WebSocket(proto+location.host+'/ws');
+    ws.onopen = function(){
+      var t = token();
+      if(!t){ showLogin('No token found.'); return; }
+      ws.send(JSON.stringify({t:'auth',token:t}));
+    };
+    ws.onmessage = function(e){
+      var m; try{ m=JSON.parse(e.data); }catch(err){ return; }
+      if(m.t==='auth_ok'){ authenticated=true; retryDelay=1000; dotEl.classList.add('up');
+        loginEl.style.display='none'; appEl.classList.add('on'); boot(); }
+      else if(m.t==='auth_fail'){ showLogin(m.reason||'Token rejected.'); }
+      else if(m.t==='res'){
+        var p = pending[m.id]; if(!p) return; delete pending[m.id];
+        if(m.ok) p.resolve(m.d); else p.reject(new Error(m.e||'request failed'));
+      }
+      else if(m.t==='ev'){ onEvent(m.c, m.payload); }
+    };
+    ws.onclose = function(){
+      authenticated=false; dotEl.classList.remove('up'); pending={};
+      if(appEl.classList.contains('on') && !reconnectTimer){
+        reconnectTimer=setTimeout(function(){ reconnectTimer=null; connect(); }, retryDelay);
+        retryDelay=Math.min(retryDelay*2,15000);
+      }
+    };
+    ws.onerror = function(){ /* onclose follows */ };
+  }
+  function req(m, params){
+    return new Promise(function(resolve,reject){
+      if(!ws||ws.readyState!==1){ reject(new Error('portal offline')); return; }
+      var id = ++reqSeq;
+      pending[id]={resolve:resolve,reject:reject};
+      ws.send(JSON.stringify({t:'req',id:id,m:m,params:params||{}}));
+      setTimeout(function(){ if(pending[id]){ delete pending[id]; reject(new Error(m+' timed out')); } },30000);
+    });
+  }
+  function showLogin(reason){
+    loginEl.style.display='flex'; appEl.classList.remove('on');
+    $('lerr').textContent = reason||'';
+  }
+  $('go').onclick=function(){
+    var t=$('tok').value.trim();
+    if(!t){ $('lerr').textContent='Token is empty.'; return; }
+    try{ localStorage.setItem('cronus_portal_token',t); }catch(e){}
+    $('lerr').textContent='';
+    retryDelay=1000; connect();
+  };
+  $('tok').addEventListener('keydown',function(e){ if(e.key==='Enter') $('go').click(); });
+
+  /* ── boot: settings, sessions, history ── */
+  function boot(){
+    req('settings.public').then(function(s){
+      publicSettings=s;
+      if(s.userName) document.title='CRONUS · '+s.userName;
+      if(s.mode){ currentMode=s.mode; renderMode(); }
+    }).catch(function(){});
+    refreshSessions().then(function(){ return req('history.get'); }).then(function(msgs){
+      renderMessages(msgs||[]);
+    }).catch(function(){});
+  }
+  function refreshSessions(){
+    return req('sessions.list').then(function(list){
+      sessions=list||[];
+      return req('sessions.active');
+    }).then(function(aid){
+      activeId=aid; renderSessions();
+    });
+  }
+  function renderSessions(){
+    sessMenu.innerHTML='';
+    var activeTitle='chats';
+    sessions.forEach(function(s){
+      var label=s.title||('chat '+s.id);
+      if(s.id===activeId) activeTitle=label;
+      var c=document.createElement('button');
+      c.className='mItem'+(s.id===activeId?' active':'');
+      c.textContent=label;
+      c.onclick=function(){ closeAllMenus(); switchTo(s.id); };
+      sessMenu.appendChild(c);
+    });
+    sessTitle.textContent=activeTitle;
+  }
+  /* ── shared dropdown open/close (sessions + mode look identical) ── */
+  function closeAllMenus(){ sessMenu.classList.remove('open'); modeMenu.classList.remove('open'); }
+  function toggleMenu(menu){
+    var wasOpen=menu.classList.contains('open');
+    closeAllMenus();
+    if(!wasOpen) menu.classList.add('open');
+  }
+  $('sessBtn').onclick=function(e){ e.stopPropagation(); toggleMenu(sessMenu); };
+  $('modeBtn').onclick=function(e){ e.stopPropagation(); toggleMenu(modeMenu); };
+  document.addEventListener('click',function(e){
+    if(!e.target.closest('#sessDD')&&!e.target.closest('#modeDD')) closeAllMenus();
+  });
+  function renderMode(){
+    modeTitle.textContent=currentMode.charAt(0).toUpperCase()+currentMode.slice(1);
+    modeMenu.querySelectorAll('.mItem').forEach(function(b){
+      b.classList.toggle('active',b.dataset.m===currentMode);
+    });
+  }
+  modeMenu.querySelectorAll('.mItem').forEach(function(b){
+    b.onclick=function(){ currentMode=b.dataset.m; renderMode(); modeMenu.classList.remove('open'); };
+  });
+  function switchTo(id){
+    if(id===activeId) return;
+    req('sessions.switch',{id:id}).then(function(msgs){
+      activeId=id; renderSessions(); renderMessages(msgs||[]);
+    }).catch(function(e){ toast(e.message); });
+  }
+  $('newBtn').onclick=function(){
+    req('history.new').then(function(){
+      return refreshSessions().then(function(){ return req('history.get'); });
+    }).then(function(msgs){ renderMessages(msgs||[]); }).catch(function(e){ toast(e.message); });
+  };
+
+  /* ── rendering ── */
+  function addMsg(cls){
+    var d=document.createElement('div'); d.className='msg '+cls; chatEl.appendChild(d);
+    scrollDown(); return d;
+  }
+  function renderMessages(msgs){
+    chatEl.innerHTML='';
+    historyMsgs=(msgs||[]).filter(function(m){ return m.role==='user'||m.role==='assistant'; })
+      .map(function(m){ return {role:m.role,content:m.content||''}; });
+    msgs.forEach(function(m){
+      if(m.role==='user'){ var u=addMsg('user'); u.textContent=m.content; }
+      else if(m.role==='assistant'){
+        var b=addMsg('bot'); b.innerHTML=md(m.content||'');
+        if(m.usage){
+          var r=document.createElement('div'); r.className='receipt';
+          r.textContent=receiptText(m.usage);
+          b.appendChild(r);
+        }
+      }
+    });
+    scrollDown(true);
+  }
+  function receiptText(u){
+    var parts=[];
+    if(u.promptTokens||u.completionTokens) parts.push('↑'+(u.promptTokens||0)+' · ↓'+(u.completionTokens||0));
+    if(u.completionTokens&&u.genDurationNs){
+      var tps=(u.completionTokens/(u.genDurationNs/1e9));
+      if(tps>0) parts.push('⚡ '+tps.toFixed(1)+' t/s');
+    }
+    if(u.contextWindow&&u.completionTokens) parts.push('📐 '+((u.promptTokens+u.completionTokens)/u.contextWindow*100).toFixed(0)+'%');
+    return parts.join(' · ');
+  }
+  var scrollQueued=false;
+  function scrollDown(force){
+    if(scrollQueued&&!force) return; scrollQueued=true;
+    requestAnimationFrame(function(){
+      scrollQueued=false;
+      chatEl.scrollTop=chatEl.scrollHeight;
+    });
+  }
+  function toast(text){
+    toastEl.textContent=text; toastEl.style.display='block';
+    clearTimeout(toast._t); toast._t=setTimeout(function(){ toastEl.style.display='none'; },3500);
+  }
+
+  /* ── streaming ── */
+  function setStreaming(on){
+    // NOTE: never touch streamReqId here — send() owns it, and onEvent()
+    // matches every streamed frame against it. (2026-12-25: an 'x' placeholder
+    // in this function silently dropped every token the phone received.)
+    sendBtn.style.display=on?'none':'block';
+    stopBtn.style.display=on?'block':'none';
+  }
+  function onEvent(channel, payload){
+    if(channel==='ai:token'){
+      if(payload.requestId!==streamReqId) return;
+      streamText+=payload.delta;
+      streamBubble.innerHTML=md(streamText);
+      scrollDown();
+    }
+    else if(channel==='ai:done'){
+      if(payload.requestId!==streamReqId) return;
+      if(payload.usage){
+        var r=document.createElement('div'); r.className='receipt';
+        r.textContent=receiptText(payload.usage);
+        streamBubble.appendChild(r);
+      }
+      historyMsgs.push({role:'assistant',content:streamText});
+      streamReqId=null; streamBubble=null; streamText=''; setStreaming(false);
+      PortalOrb.setState('idle');
+      refreshSessions().catch(function(){});
+    }
+    else if(channel==='ai:error'){
+      if(payload.requestId!==streamReqId) return;
+      var e=addMsg('err'); e.textContent='⚠ '+(payload.message||'error');
+      streamReqId=null; streamBubble=null; streamText=''; setStreaming(false);
+      PortalOrb.setState('idle');
+    }
+    else if(channel==='ai:tool-event'){
+      if(payload.requestId!==streamReqId) return;
+      var t=document.createElement('div');
+      t.className='toolLine '+(payload.status||'');
+      t.innerHTML='<span class="st">⚙ '+(payload.status||'')+'</span> '+esc(payload.tool||'')+' — '+esc(payload.summary||'');
+      chatEl.insertBefore(t, streamBubble||null);
+      scrollDown();
+    }
+    else if(channel==='ai:agent-event'){
+      var a=document.createElement('div'); a.className='sysLine';
+      var label=payload.status==='started'?('agent '+esc(payload.role||'')+' started — '+esc(payload.task||''))
+        :(payload.status==='done'?('agent '+esc(payload.role||'')+' done')
+        :('agent '+esc(payload.role||'')+' '+esc(payload.status||'')));
+      a.textContent=label; chatEl.appendChild(a); scrollDown();
+    }
+    else if(channel==='ai:tool-approval-request'){
+      approvals.push(payload); renderApprovals();
+    }
+    else if(channel==='app:notify'){
+      toast((payload.title||'')+(payload.body?(' — '+payload.body):''));
+    }
+  }
+  function renderApprovals(){
+    apprEl.innerHTML='';
+    approvals.forEach(function(a, idx){
+      var d=document.createElement('div'); d.className='appr';
+      d.innerHTML='<div class="t">Permission required</div>'+
+        '<div class="d"><b>'+esc(a.tool)+'</b> — '+esc(a.summary||'')+'</div>'+
+        '<div class="btns">'+
+        '<button class="yes" data-a="'+idx+'" data-d="approve">Approve</button>'+
+        '<button class="mid" data-a="'+idx+'" data-d="always">Always</button>'+
+        '<button class="no" data-a="'+idx+'" data-d="deny">Deny</button></div>';
+      apprEl.appendChild(d);
+    });
+    apprEl.querySelectorAll('button').forEach(function(b){
+      b.onclick=function(){
+        var a=approvals[Number(b.dataset.a)]; if(!a) return;
+        req('tools.respondApproval',{approvalId:a.approvalId,decision:b.dataset.d})
+          .then(function(){ approvals.splice(Number(b.dataset.a),1); renderApprovals(); })
+          .catch(function(e){ toast(e.message); });
+      };
+    });
+  }
+
+  /* ── composer ── */
+  function send(){
+    var text=inputEl.value.trim();
+    if(!text||streamReqId) return;
+    var rid='phone-'+Date.now()+'-'+Math.floor(Math.random()*1e6);
+    var u=addMsg('user'); u.textContent=text;
+    streamReqId=rid; streamText=''; streamBubble=addMsg('bot');
+    inputEl.value=''; autosize(); setStreaming(true);
+    PortalOrb.setState('thinking');
+    // canonical history WITHOUT the live turn, plus the new user message
+    var payload=historyMsgs.concat([{role:'user',content:text}]);
+    historyMsgs.push({role:'user',content:text});
+    req('ai.chat',{
+      requestId:rid, provider:publicSettings.provider, model:publicSettings.model,
+      messages:payload, mode:currentMode
+    }).catch(function(e){
+      var b=addMsg('err'); b.textContent='⚠ '+(e.message||'chat failed');
+      historyMsgs.pop();
+      streamReqId=null; streamBubble=null; setStreaming(false);
+      PortalOrb.setState('idle');
+    });
+  }
+  stopBtn.onclick=function(){
+    if(streamReqId) req('ai.abort',{requestId:streamReqId}).catch(function(){});
+    streamReqId=null; streamBubble=null; setStreaming(false);
+  };
+  sendBtn.onclick=send;
+  inputEl.addEventListener('keydown',function(e){
+    if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); send(); }
+  });
+  function autosize(){
+    inputEl.style.height='auto';
+    inputEl.style.height=Math.min(inputEl.scrollHeight,120)+'px';
+  }
+  inputEl.addEventListener('input',autosize);
+
+  /* ── ORB background (2026-12-25) ────────────────────────────────────
+     Canvas-2D twin of the desktop Three.js orb (features/orb/OrbScene.tsx +
+     orbConfig.ts): same state machine (idle/listening/thinking/speaking), same
+     calm baselines, same per-second lerp, same voice-LFO shape. Voice hooks are
+     STAGED for phase 2 and intentionally unwired: mic envelope →
+     PortalOrb.voice(level) while state is 'listening'; TTS playback → state
+     'speaking'. They exist so the phone orb reacts exactly like the desktop
+     the day voice ships — nothing on the phone calls them yet. */
+  var ORB_STATES={
+    idle:     {amp:.08,speed:.30,rim:1.00,pulse:0,   pRad:1.00,pSpd:0.90,rSpd:0.80},
+    listening:{amp:.13,speed:.70,rim:1.45,pulse:.28, pRad:1.06,pSpd:1.35,rSpd:1.25},
+    thinking: {amp:.11,speed:.72,rim:1.35,pulse:.14, pRad:0.93,pSpd:1.18,rSpd:1.22},
+    speaking: {amp:.12,speed:.60,rim:1.65,pulse:.30, pRad:1.10,pSpd:1.20,rSpd:1.15}
+  };
+  var LERP_RATE=2.5;
+  var orbCv=$('orbCv'), orbCtx=orbCv?orbCv.getContext('2d'):null;
+  var orbCur=Object.assign({},ORB_STATES.idle), orbTarget=ORB_STATES.idle;
+  var orbVoice=0, orbFlow=0, orbT=0, orbLast=0, orbW=0, orbH=0;
+  var orbParticles=[];
+  for(var oi=0;oi<42;oi++) orbParticles.push({a:Math.random()*Math.PI*2,r:.85+Math.random()*.3,s:.6+Math.random()*.8});
+  function orbResize(){
+    if(!orbCtx) return;
+    var dpr=Math.min(window.devicePixelRatio||1,2);
+    orbCv.width=Math.max(1,orbCv.clientWidth*dpr);
+    orbCv.height=Math.max(1,orbCv.clientHeight*dpr);
+    orbCtx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  window.addEventListener('resize',orbResize);
+  var PortalOrb={
+    setState:function(s){ if(ORB_STATES[s]) orbTarget=ORB_STATES[s]; },
+    /* stage-2 hook: live voice envelope 0..1 (mic level / TTS playback) */
+    voice:function(level){ orbVoice=Math.max(0,Math.min(1,level||0)); }
+  };
+  window.PortalOrb=PortalOrb;
+  function orbNoise(th,t){ /* cheap fbm-ish: three octaves of sines, smooth + deterministic */
+    return Math.sin(th*3+t*.9)*.5 + Math.sin(th*5-t*.7)*.3 + Math.sin(th*2+t*1.3)*.2;
+  }
+  function orbFrame(ts){
+    requestAnimationFrame(orbFrame);
+    if(!orbCtx||!orbCv.clientWidth) return;
+    /* #app is display:none until auth — re-measure the moment it appears
+       (or the screen rotates), not just on the window resize event */
+    if(orbCv.clientWidth!==orbW||orbCv.clientHeight!==orbH){
+      orbW=orbCv.clientWidth; orbH=orbCv.clientHeight; orbResize();
+    }
+    var dt=Math.min((ts-orbLast)/1000||0,.05); orbLast=ts; orbT+=dt;
+    var k=Math.min(1,LERP_RATE*dt);
+    for(var key in orbCur) orbCur[key]+=(orbTarget[key]-orbCur[key])*k;
+    orbFlow+=orbCur.speed*dt;
+    var w=orbCv.clientWidth,h=orbCv.clientHeight;
+    var cx=w/2, cy=h*.45, R=Math.min(w,h)*.33;
+    var voice=orbCur.pulse*(0.5+0.5*Math.sin(orbT*9)*Math.sin(orbT*4.7+1.3))+orbVoice*.5;
+    orbCtx.clearRect(0,0,w,h);
+    var rr=R*(1+voice*.12);
+    /* outer glow (fresnel rim stand-in) */
+    var glow=orbCtx.createRadialGradient(cx,cy,rr*.6,cx,cy,rr*2.1);
+    glow.addColorStop(0,'rgba(124,108,255,'+(0.16*orbCur.rim).toFixed(3)+')');
+    glow.addColorStop(1,'rgba(124,108,255,0)');
+    orbCtx.fillStyle=glow; orbCtx.fillRect(0,0,w,h);
+    /* gyro rings */
+    orbCtx.save(); orbCtx.translate(cx,cy); orbCtx.rotate(orbT*orbCur.rSpd*.4);
+    orbCtx.strokeStyle='rgba(168,157,255,.18)'; orbCtx.lineWidth=1;
+    orbCtx.beginPath(); orbCtx.ellipse(0,0,rr*1.45,rr*.5,0,0,Math.PI*2); orbCtx.stroke();
+    orbCtx.rotate(Math.PI/3);
+    orbCtx.beginPath(); orbCtx.ellipse(0,0,rr*1.45,rr*.5,0,0,Math.PI*2); orbCtx.stroke();
+    orbCtx.restore();
+    /* particle shell (thinking contracts it, per orbConfig) */
+    var pR=rr*orbCur.pRad;
+    orbCtx.fillStyle='rgba(168,157,255,.5)';
+    for(var pi=0;pi<orbParticles.length;pi++){
+      var p=orbParticles[pi];
+      p.a+=dt*orbCur.pSpd*p.s*.6;
+      var pr=pR*p.r*(1+orbNoise(p.a*2,orbT)*orbCur.amp*.5);
+      orbCtx.beginPath();
+      orbCtx.arc(cx+Math.cos(p.a)*pr, cy+Math.sin(p.a)*pr*.92, 1.1, 0, Math.PI*2);
+      orbCtx.fill();
+    }
+    /* displaced core shell — wobble path filled with a soft plasma gradient */
+    orbCtx.beginPath();
+    var SEG=72;
+    for(var sj=0;sj<=SEG;sj++){
+      var th=sj/SEG*Math.PI*2;
+      var d=orbNoise(th*1.8+orbFlow*.4, orbFlow*.3)*orbCur.amp;
+      var rad=rr*(1+d);
+      var x=cx+Math.cos(th)*rad, y=cy+Math.sin(th)*rad;
+      if(sj) orbCtx.lineTo(x,y); else orbCtx.moveTo(x,y);
+    }
+    orbCtx.closePath();
+    var core=orbCtx.createRadialGradient(cx,cy,0,cx,cy,rr*1.15);
+    core.addColorStop(0,'rgba(168,157,255,.34)');
+    core.addColorStop(.65,'rgba(124,108,255,.16)');
+    core.addColorStop(1,'rgba(124,108,255,.02)');
+    orbCtx.fillStyle=core; orbCtx.fill();
+    orbCtx.strokeStyle='rgba(168,157,255,'+(0.35*orbCur.rim).toFixed(3)+')';
+    orbCtx.lineWidth=1.2; orbCtx.stroke();
+  }
+  orbResize(); requestAnimationFrame(orbFrame);
+
+  /* ── go ── */
+  var t0=token();
+  if(t0){ $('tok').value=t0; connect(); } else { loginEl.style.display='flex'; }
+})();
+</script>
+</body>
+</html>

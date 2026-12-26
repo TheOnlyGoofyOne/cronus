@@ -66,7 +66,7 @@ export function secretsTools(secrets: SecretsService): ToolSpec[] {
 
         // visual confirmation in the HUD (so the user always sees when a
         // secret hits their clipboard)
-        if (!ctx.win.isDestroyed()) {
+        if (ctx.win && !ctx.win.isDestroyed()) {
           const payload: NotificationPayload = {
             title: 'Secret copied',
             body: `${top.label} (${top.preview}) is on your clipboard — paste with Ctrl+V.`,

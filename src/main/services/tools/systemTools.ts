@@ -80,7 +80,7 @@ export function systemTools(
           body: String(a.body),
           kind: a.kind === 'success' || a.kind === 'error' ? a.kind : 'info'
         }
-        if (!ctx.win.isDestroyed()) ctx.win.webContents.send(IPC.NOTIFY, payload)
+        if (ctx.win && !ctx.win.isDestroyed()) ctx.win.webContents.send(IPC.NOTIFY, payload)
         return 'Notification shown.'
       }
     },

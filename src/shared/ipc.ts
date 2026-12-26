@@ -128,7 +128,12 @@ export const IPC = {
   WINDOW_ORB_MOVE: 'window:orb-move',
   APP_QUIT: 'app:quit',
   HANDSFREE_TOGGLE: 'app:handsfree-toggle',
-  START_PTT: 'app:start-ptt'
+  START_PTT: 'app:start-ptt',
+  // ── CRN-5 phone portal ──
+  /** running state + URL + token + client count (desktop side only) */
+  PORTAL_STATUS: 'portal:status',
+  /** mint a fresh token and kick every connected phone */
+  PORTAL_ROTATE_TOKEN: 'portal:rotate-token'
 } as const
 
 /** approve = this once; always = grant the tool permanently; deny */

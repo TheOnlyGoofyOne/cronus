@@ -44,9 +44,10 @@ export interface RegistryDeps {
   scheduler: SchedulerService
 }
 
-/** runtime context a tool may need (delegate spawns sub-agents with it) */
+/** runtime context a tool may need (delegate spawns sub-agents with it).
+ *  win may be null for portal-initiated turns (CRN-5) — guard before use. */
 export interface ToolExecContext {
-  win: BrowserWindow
+  win: BrowserWindow | null
   requestId: string
   signal: AbortSignal
   provider: ProviderId

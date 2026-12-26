@@ -11,6 +11,8 @@ import {
   type GithubIdentity,
   type ProviderId,
   type McpPeerInfo,
+  type PortalStatus,
+  type PortalSettings,
   type Settings,
   type SkillInfo,
   type SttProviderId,
@@ -115,6 +117,15 @@ export function SettingsPanel(): React.JSX.Element {
   const [toolCatalog, setToolCatalog] = useState<{ name: string; description: string }[]>([])
   // which tool group's detail modal is open (null = closed)
   const [toolCardGroup, setToolCardGroup] = useState<string | null>(null)
+  // CRN-5 Phone Portal row: live status (running/url/clients) polled on demand
+  const [portalStatus, setPortalStatus] = useState<PortalStatus | null>(null)
+  const refreshPortal = (): void => {
+    void window.cronus.portal.status().then(setPortalStatus)
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    refreshPortal()
+  }, [])
 
   // ESC closes the tool detail modal (capture phase — it owns the key while open)
   useEffect(() => {
@@ -861,6 +872,102 @@ export function SettingsPanel(): React.JSX.Element {
             <div className="flex items-center gap-3">
               <span className="font-mono text-sm text-[var(--accent-bright)]">⌁</span>
               {toggle(enabled, (v) => void update({ showUsageReceipts: v }))}
+            </div>
+          )
+        }
+      },
+      // ── CRN-5 Phone Portal: the door Alan walks through from his phone ──
+      {
+        id: 'portal',
+        label: 'Phone Portal',
+        group: 'tools',
+        hint: (
+          <>
+            Token-gated web door to the main chat — open it from any device on
+            your Tailscale network or LAN. Bind stays on 127.0.0.1 (this PC
+            only) until you widen it yourself.
+          </>
+        ),
+        keywords:
+          'portal phone remote tailscale mobile token web chat away crn-5 http ws bind port rotate',
+        render: () => {
+          const p: PortalSettings = settings.portal ?? {
+            enabled: false,
+            bind: '127.0.0.1',
+            port: 8877,
+            token: ''
+          }
+          const setP = (patch: Partial<PortalSettings>): void => {
+            void update({ portal: { ...p, ...patch } })
+            setTimeout(refreshPortal, 350)
+          }
+          const copy = (text: string): void => {
+            void navigator.clipboard.writeText(text)
+          }
+          return (
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-sm text-[var(--accent-bright)]">⇄</span>
+                {toggle(p.enabled, (v) => setP({ enabled: v }))}
+                {portalStatus?.running && (
+                  <span className="font-mono text-[10px] text-dim">
+                    ● up · {portalStatus.clients} client{portalStatus.clients === 1 ? '' : 's'}
+                  </span>
+                )}
+              </div>
+              {p.enabled && (
+                <>
+                  <div className="flex items-center gap-2">
+                    <span className="w-14 font-ui text-[10px] uppercase tracking-widest text-dim">bind</span>
+                    <input
+                      type="text"
+                      defaultValue={p.bind}
+                      onBlur={(e) => setP({ bind: e.target.value.trim() || '127.0.0.1' })}
+                      className="w-44 rounded-lg border border-white/10 bg-black/30 px-3 py-1.5 font-mono text-xs text-body focus:border-[var(--accent)] focus:outline-none"
+                      placeholder="127.0.0.1"
+                    />
+                    <span className="w-10 font-ui text-[10px] uppercase tracking-widest text-dim">port</span>
+                    <input
+                      type="number"
+                      defaultValue={p.port}
+                      onBlur={(e) => setP({ port: Math.max(1, Math.min(65535, Number(e.target.value) || 8877)) })}
+                      className="w-24 rounded-lg border border-white/10 bg-black/30 px-3 py-1.5 font-mono text-xs text-body focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="w-14 font-ui text-[10px] uppercase tracking-widest text-dim">token</span>
+                    <span className="max-w-56 truncate rounded-lg border border-white/10 bg-black/30 px-3 py-1.5 font-mono text-xs text-[var(--accent-bright)]">
+                      {p.token || '— minted on first enable —'}
+                    </span>
+                    <button
+                      onClick={() => p.token && copy(p.token)}
+                      className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                    >
+                      Copy
+                    </button>
+                    <button
+                      onClick={() => {
+                        void window.cronus.portal.rotateToken().then(() => refreshPortal())
+                      }}
+                      className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                    >
+                      Rotate
+                    </button>
+                  </div>
+                  {portalStatus?.url && (
+                    <div className="flex items-center gap-2">
+                      <span className="w-14 font-ui text-[10px] uppercase tracking-widest text-dim">url</span>
+                      <span className="truncate font-mono text-xs text-dim">{portalStatus.url}</span>
+                      <button
+                        onClick={() => copy(portalStatus.url ?? '')}
+                        className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                      >
+                        Copy
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           )
         }

@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join, dirname } from 'path'
-import { BUNDLED_VOICES, DEFAULT_SETTINGS, voiceLanguageOf, type Settings } from '@shared/types'
+import { BUNDLED_VOICES, DEFAULT_SETTINGS, DEFAULT_PORTAL_SETTINGS, voiceLanguageOf, type Settings } from '@shared/types'
 import { normalizePersonality } from '@shared/personality'
 import { decryptOrNull, encryptText, isEncrypted } from './secureText'
 
@@ -92,6 +92,7 @@ export class SettingsService {
       location: { ...current.location, ...patch.location },
       voice: nextVoice,
       github: nextGithub,
+      portal: { ...DEFAULT_PORTAL_SETTINGS, ...current.portal, ...patch.portal },
       personality: nextPersonality
     }
     this.persist()
@@ -182,6 +183,7 @@ export class SettingsService {
       voice: { ...DEFAULT_SETTINGS.voice, ...raw.voice },
       github: { ...DEFAULT_SETTINGS.github, ...raw.github },
       alwaysAllowTools: raw.alwaysAllowTools ?? [],
+      portal: { ...DEFAULT_PORTAL_SETTINGS, ...raw.portal },
       // fills in every field/trait, so existing users (no `personality` yet)
       // and forward-compat gaps both resolve to a valid persona
       personality: normalizePersonality(raw.personality)

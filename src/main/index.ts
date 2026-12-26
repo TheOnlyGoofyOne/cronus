@@ -41,6 +41,7 @@ import { CleanerService } from './services/CleanerService'
 import { SkillsService } from './services/skills/SkillsService'
 import { ensureSkillsHome } from './services/skills/skillsPaths'
 import { McpClientService } from './services/mcp/McpClientService'
+import { PortalService } from './services/PortalService'
 
 // Pin a stable identity BEFORE any service reads app.getPath('userData').
 // This guarantees `npm run dev` and the installed .exe share one profile
@@ -119,6 +120,10 @@ const tools = new ToolRegistry({
   scheduler
 })
 const ai = new AIService(settings, tools, memory, workspace, mcp)
+// CRN-5: the Phone Portal — token-gated HTTP/WS door into the main chat.
+// OFF by default; Settings → Portal enables it. Additive: the desktop app
+// never routes through it, it only mirrors AI events out to phones.
+const portal = new PortalService({ settings, ai, memory, tools, weather, stats })
 const stt = new SttService(settings)
 const tts = new TtsService(settings)
 const plugins = new PluginService()
@@ -453,6 +458,7 @@ if (!gotLock) {
       skills,
       tools,
       mcp,
+      portal,
       window: {
         setMode: setWindowMode,
         show: showMainWindow,
@@ -467,6 +473,8 @@ if (!gotLock) {
     })
     void stats.start(() => mainWindow)
     void memory.init()
+    // bring the portal up if settings say it's on (idempotent; no-op when off)
+    portal.sync()
     void secrets.init()
     void plugins.load()
     // MCP peers connect after the window exists so status pushes have a home.

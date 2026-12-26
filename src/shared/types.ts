@@ -321,6 +321,39 @@ export interface GitStatus {
   remote?: string
 }
 
+/**
+ * CRN-5 Phone Portal — a token-gated HTTP/WS door so the main chat is
+ * reachable from a phone (Tailscale or LAN). OFF by default; enabling it
+ * mints a token if none exists. `bind` defaults to loopback — widening it
+ * is the user's explicit choice.
+ */
+export interface PortalSettings {
+  enabled: boolean
+  /** interface to bind: '127.0.0.1' (default), '0.0.0.0', or a specific IP */
+  bind: string
+  port: number
+  /** access token for phone logins — blank until first enable */
+  token: string
+}
+
+export const DEFAULT_PORTAL_SETTINGS: PortalSettings = {
+  enabled: false,
+  bind: '127.0.0.1',
+  port: 8877,
+  token: ''
+}
+
+/** Desktop-side view of the portal (Settings row + preload). */
+export interface PortalStatus {
+  enabled: boolean
+  running: boolean
+  bind: string
+  port: number
+  token: string
+  url: string | null
+  clients: number
+}
+
 export interface Settings {
   provider: ProviderId
   /** the active model (for the current provider) */
@@ -383,6 +416,8 @@ export interface Settings {
   toolGroups?: Partial<Record<ToolGroupId, boolean>>
   /** show the telemetry receipt line under each assistant reply (default on) */
   showUsageReceipts?: boolean
+  /** the Phone Portal (CRN-5) — see PortalSettings */
+  portal?: PortalSettings
   /** the assistant's persona — how it talks (preset + trait dials + nickname) */
   personality: PersonalitySettings
 }
@@ -614,6 +649,7 @@ export const DEFAULT_SETTINGS: Settings = {
   alwaysAllowTools: [],
   toolGroups: {},
   showUsageReceipts: true,
+  portal: DEFAULT_PORTAL_SETTINGS,
   personality: DEFAULT_PERSONALITY
 }
 

@@ -33,6 +33,7 @@ import type { CleanerService } from './services/CleanerService'
 import type { SkillsService } from './services/skills/SkillsService'
 import type { ToolRegistry } from './services/tools/ToolRegistry'
 import type { McpClientService, McpPeer } from './services/mcp/McpClientService'
+import type { PortalService } from './services/PortalService'
 
 interface WindowController {
   setMode: (mode: WindowMode) => void
@@ -62,6 +63,7 @@ interface Services {
   skills: SkillsService
   tools: ToolRegistry
   mcp: McpClientService
+  portal: PortalService
   window: WindowController
 }
 
@@ -165,9 +167,18 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
 
   ipcMain.handle(IPC.SETTINGS_GET, () => services.settings.get())
 
-  ipcMain.handle(IPC.SETTINGS_SET, (_e, patch: Partial<Settings>) =>
-    services.settings.set(patch)
-  )
+  ipcMain.handle(IPC.SETTINGS_SET, (_e, patch: Partial<Settings>) => {
+    const next = services.settings.set(patch)
+    // the portal reconciles itself against settings on every change —
+    // enabling/disabling, bind/port edits and token writes all take effect
+    // here, no restart needed
+    services.portal.sync()
+    return next
+  })
+
+  // ── CRN-5 phone portal ──
+  ipcMain.handle(IPC.PORTAL_STATUS, () => services.portal.status())
+  ipcMain.handle(IPC.PORTAL_ROTATE_TOKEN, () => services.portal.rotateToken())
 
   ipcMain.handle(IPC.WEATHER_GET, () => services.weather.get())
 

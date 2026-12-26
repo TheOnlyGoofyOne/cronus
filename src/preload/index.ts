@@ -47,6 +47,7 @@ import type {
   WeatherInfo
 } from '@shared/types'
 import type { AgentEvent, ToolApprovalRequest, ToolEvent } from '@shared/tools'
+import type { PortalStatus } from '@shared/types'
 
 type Unsubscribe = () => void
 
@@ -278,6 +279,11 @@ export const cronusApi = {
     onHandsFreeToggle: (cb: () => void): Unsubscribe => subscribe(IPC.HANDSFREE_TOGGLE, cb),
     // renderer tells main hands-free state changed (keeps tray checkbox synced)
     notifyHandsFreeChanged: (): void => ipcRenderer.send(IPC.HANDSFREE_TOGGLE)
+  },
+  // ── CRN-5 phone portal (Settings → Portal row) ──
+  portal: {
+    status: (): Promise<PortalStatus> => ipcRenderer.invoke(IPC.PORTAL_STATUS),
+    rotateToken: (): Promise<string> => ipcRenderer.invoke(IPC.PORTAL_ROTATE_TOKEN)
   }
 }
 

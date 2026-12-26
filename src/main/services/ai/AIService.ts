@@ -132,6 +132,33 @@ export class AIService {
     { tool: string; resolve: (approved: boolean) => void }
   >()
 
+  /**
+   * CRN-5 Phone Portal fan-out. Every AI event goes through emit(), which
+   * (1) sends to the desktop window exactly as before and (2) ALSO mirrors
+   * the payload to every registered listener — the portal service broadcasts
+   * them to authenticated phone sockets. Desktop behavior is byte-identical;
+   * the mirror is purely additive. win may be null for portal-initiated
+   * turns (no desktop window involved).
+   */
+  private readonly mirrors = new Set<(channel: string, payload: unknown) => void>()
+
+  /** register an event listener; returns its detach function */
+  attachMirror(listener: (channel: string, payload: unknown) => void): () => void {
+    this.mirrors.add(listener)
+    return () => this.mirrors.delete(listener)
+  }
+
+  private emit(channel: string, payload: unknown, win?: BrowserWindow | null): void {
+    if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+    for (const mirror of this.mirrors) {
+      try {
+        mirror(channel, payload)
+      } catch (err) {
+        console.error(`[ai] mirror listener failed on ${channel}:`, err)
+      }
+    }
+  }
+
   constructor(
     private readonly settings: SettingsService,
     private readonly tools: ToolRegistry,
@@ -169,7 +196,7 @@ export class AIService {
     })
   }
 
-  async chat(win: BrowserWindow, req: ChatRequest): Promise<void> {
+  async chat(win: BrowserWindow | null, req: ChatRequest): Promise<void> {
     const provider = this.providers[req.provider]
     const controller = new AbortController()
     this.inflight.set(req.requestId, controller)
@@ -283,12 +310,14 @@ export class AIService {
     let fullText = ''
     const emit = (delta: string): void => {
       fullText += delta
-      if (!win.isDestroyed()) {
-        win.webContents.send(IPC.AI_TOKEN, {
+      this.emit(
+        IPC.AI_TOKEN,
+        {
           requestId: req.requestId,
           delta
-        } satisfies AITokenEvent)
-      }
+        } satisfies AITokenEvent,
+        win
+      )
     }
 
     // Production agent loop (agent/ultra): make errors a step, not a stop.
@@ -397,11 +426,15 @@ export class AIService {
           usageSeen ? { promptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
         )
         this.finish(win, req.requestId, usageSeen ? { promptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
-      } else if (!win.isDestroyed()) {
-        win.webContents.send(IPC.AI_ERROR, {
-          requestId: req.requestId,
-          message: err instanceof Error ? err.message : String(err)
-        } satisfies AIErrorEvent)
+      } else {
+        this.emit(
+          IPC.AI_ERROR,
+          {
+            requestId: req.requestId,
+            message: err instanceof Error ? err.message : String(err)
+          } satisfies AIErrorEvent,
+          win
+        )
       }
     } finally {
       this.inflight.delete(req.requestId)
@@ -600,24 +633,30 @@ export class AIService {
     }
   }
 
-  private sendAgentEvent(win: BrowserWindow, event: AgentEvent): void {
-    if (!win.isDestroyed()) win.webContents.send(IPC.AGENT_EVENT, event)
+  private sendAgentEvent(win: BrowserWindow | null, event: AgentEvent): void {
+    this.emit(IPC.AGENT_EVENT, event, win)
   }
 
   private requestApproval(
-    win: BrowserWindow,
+    win: BrowserWindow | null,
     call: ToolCall,
     summary: string,
     signal: AbortSignal
   ): Promise<boolean> {
-    if (win.isDestroyed()) return Promise.resolve(false)
+    if (win?.isDestroyed()) return Promise.resolve(false)
+    // no desktop window AND no portal listener → nobody can answer; fail safe
+    if (!win && this.mirrors.size === 0) return Promise.resolve(false)
     const approvalId = randomUUID()
-    win.webContents.send(IPC.TOOL_APPROVAL_REQUEST, {
-      approvalId,
-      tool: call.name,
-      summary,
-      args: call.args
-    } satisfies ToolApprovalRequest)
+    this.emit(
+      IPC.TOOL_APPROVAL_REQUEST,
+      {
+        approvalId,
+        tool: call.name,
+        summary,
+        args: call.args
+      } satisfies ToolApprovalRequest,
+      win
+    )
 
     return new Promise<boolean>((resolve) => {
       const timeout = setTimeout(() => settle(false), APPROVAL_TIMEOUT_MS)
@@ -633,14 +672,12 @@ export class AIService {
     })
   }
 
-  private sendToolEvent(win: BrowserWindow, event: ToolEvent): void {
-    if (!win.isDestroyed()) win.webContents.send(IPC.TOOL_EVENT, event)
+  private sendToolEvent(win: BrowserWindow | null, event: ToolEvent): void {
+    this.emit(IPC.TOOL_EVENT, event, win)
   }
 
-  private finish(win: BrowserWindow, requestId: string, usage?: AIDoneEvent['usage']): void {
-    if (!win.isDestroyed()) {
-      win.webContents.send(IPC.AI_DONE, { requestId, usage } satisfies AIDoneEvent)
-    }
+  private finish(win: BrowserWindow | null, requestId: string, usage?: AIDoneEvent['usage']): void {
+    this.emit(IPC.AI_DONE, { requestId, usage } satisfies AIDoneEvent, win)
   }
 
   private modeDirective(mode: AssistantMode, workspaceRoot?: string): string {
@@ -670,7 +707,7 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
   }
 
   private async saveResearchNote(
-    win: BrowserWindow,
+    win: BrowserWindow | null,
     query: string,
     content: string,
     provider: ProviderId,
@@ -686,13 +723,15 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
         .trim()
         .slice(0, 80)
       this.memory.saveNote(null, title, report)
-      if (!win.isDestroyed()) {
-        win.webContents.send(IPC.NOTIFY, {
+      this.emit(
+        IPC.NOTIFY,
+        {
           title: 'Research report saved to Notes',
           body: title,
           kind: 'success'
-        } satisfies NotificationPayload)
-      }
+        } satisfies NotificationPayload,
+        win
+      )
     } catch (err) {
       console.error('[ai] failed to save research note:', err)
     }
