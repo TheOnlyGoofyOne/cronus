@@ -1,6 +1,7 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import type { Attachment, AssistantState, ChatMessage, ConversationMeta, ReasoningLevel } from '@shared/types'
 import { COMPACT_NOTICE } from '@shared/types'
+import { compactBudgets } from '@shared/compaction'
 import { useSettingsStore } from './useSettingsStore'
 import { sound } from '@/core/sound/SoundEngine'
 import { voiceSignal } from '@/core/voice/voiceSignal'
@@ -88,17 +89,13 @@ export interface UIMessage extends ChatMessage {
  *  window is known — message counts were a guess dressed as a setting. */
 const CONTEXT_WINDOW = 30
 
-/** COMPACT-1: the history budget is measured in TOKENS. Window comes from
- *  the most recent provider receipt (usage.contextWindow). */
-const COMPACT_BUFFER_PCT = 0.15 // keep this share of the window free (OpenCode default)
-const COMPACT_BUFFER_FLOOR = 16_000 // ...but never less than 16K tokens
-/** system prompt + tool schemas + memory recall — measured ~40k in the
- *  12/26 forensics; the history budget must leave room for it */
-const HISTORY_OVERHEAD_EST = 45_000
-
-/** COMPACT-2/3 (law 2): the newest ~15K tokens of history ride verbatim
- *  beside the summary on every request after compaction. */
-const COMPACT_KEEP_TOKENS = 15_000
+/* COMPACT-1 + MODEL-1f: the history budget is measured in TOKENS and every
+ * knob DERIVES from the active model's context window via compactBudgets()
+ * (src/shared/compaction.ts — pure, node-tested). The old literals
+ * (45K overhead / 15K keep) were tuned AT Basalt's 262K window; the shared
+ * module reproduces them within a few percent at that size and scales for
+ * any other brain. Switching models recalculates immediately — the window
+ * is read per-request, never cached. */
 /** COMPACT-7 (law 5): anti-thrash — after this many consecutive summarizer
  *  failures, stop calling the summarizer, fall back to the plain budget trim
  *  and surface one visible error. Reset on clear/newChat/switch/delete. */
@@ -463,24 +460,29 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
         (m) =>
           !m.error && !m.tool && !m.ephemeral && !m.notice && (m.content !== '' || m.attachments?.length)
       )
-    // COMPACT-1: token-budget trim. Window = the most recent provider
-    // receipt; unknown (fresh app, no reply yet) falls back to the legacy
-    // 30-message slice until the first receipt lands.
+    // COMPACT-1 + MODEL-1f: token-budget trim. Window = the ACTIVE library
+    // model's context window (switching brains recalculates immediately);
+    // the most recent provider receipt is the fallback; still unknown (fresh
+    // app, no reply yet) falls back to the legacy 30-message slice.
     let history: ChatMessage[]
+    const libModel = (() => {
+      const lib = settings.modelLibrary
+      return lib?.activeModelId ? lib.models.find((m) => m.id === lib.activeModelId) : undefined
+    })()
     const windowTokens =
-      [...candidates].reverse().find((m) => m.usage?.contextWindow)?.usage?.contextWindow ?? 0
+      (libModel && libModel.contextWindow > 0 ? libModel.contextWindow : 0) ||
+      ([...candidates].reverse().find((m) => m.usage?.contextWindow)?.usage?.contextWindow ?? 0)
     if (windowTokens > 0) {
-      const buffer = Math.max(COMPACT_BUFFER_FLOOR, Math.round(windowTokens * COMPACT_BUFFER_PCT))
-      const budget = Math.max(windowTokens - buffer - HISTORY_OVERHEAD_EST, 1)
+      const { buffer, budget, keep } = compactBudgets(windowTokens)
       const costs = candidates.map((m) => estimateTokens(m.content) + 8)
       const total = costs.reduce((a, b) => a + b, 0)
       if (total <= budget) {
         history = candidates.map(({ role, content, attachments }) => ({ role, content, attachments }))
       } else {
         // COMPACT-2/3 (law 2): summary + verbatim tail. The newest messages
-        // that fit COMPACT_KEEP_TOKENS ride verbatim; the older rest is
+        // that fit the derived keep budget ride verbatim; the older rest is
         // summarized into the session record by the main process.
-        const { kept: tail } = budgetTrim(candidates, Math.min(budget, COMPACT_KEEP_TOKENS))
+        const { kept: tail } = budgetTrim(candidates, Math.min(budget, keep))
         const evicted = candidates.slice(0, candidates.length - tail.length)
         const evictedCost = costs.slice(0, evicted.length).reduce((a, b) => a + b, 0)
         // eslint-disable-next-line no-console
