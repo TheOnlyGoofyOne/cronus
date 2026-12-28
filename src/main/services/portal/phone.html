@@ -248,6 +248,33 @@
      are now the DEFAULT; the 🔊/🔇 toggle stays on the title plate for the
      later mute work. */
   var speaking=false, speakLast=true;
+  /* THROAT-CLEAR BLIP — DEFAULT ON, CURED 2026-12-26. The iOS volume ghost:
+     a demoted-but-'running' session plays replies QUIET and no state check can
+     see it. The only proven re-promotion is ACTUAL AUDIBLE PLAYBACK at reply
+     time (morning A/B: another page's playback re-promoted the portal; evening
+     A/B: the 150ms tick + loud reply, Alan-verified, peak 0.809 source).
+     Pass 7 made it DEFAULT OFF: the tick was medicating a side effect of the
+     recycler; the Lights recipe (no recycle, silence anchor) is loud without
+     it. ?blip=0 turns it off (persists); ?blip=1 forces it on for A/B. */
+  var BLIP_ON=false;
+  try{
+    if(/[?&]blip=0/.test(location.search)){ BLIP_ON=false; localStorage.setItem('cronus_portal_blip','0'); }
+    else if(/[?&]blip=1/.test(location.search)){ BLIP_ON=true; localStorage.setItem('cronus_portal_blip','1'); }
+    else { var blipStored=localStorage.getItem('cronus_portal_blip'); if(blipStored!==null) BLIP_ON=(blipStored==='1'); }
+  }catch(e){}
+  /* ── LOUDNESS NORMALIZER (ghost pass 6, 2026-12-26) ─────────────────
+     The 🩺 panel exonerated the whole pipeline on the quiet-reply test:
+     blip fired, started direct, ctx running, anchor hot. The ONE number
+     that differed was the FILE itself: peak=0.509 quiet vs 0.809 loud.
+     Kokoro renders each reply at its own amplitude and we played it raw.
+     So we equalize at the door: the peak is already measured on arrival
+     for the panel — now we USE it, scaling the buffer to one consistent
+     target peak before playback. Every reply lands the same loud.
+     NORM_MAX_GAIN protects a near-silent file from being amplified into
+     a noise floor. (Bubble-fallback path uses a plain <audio> element and
+     keeps raw amplitude — rare tap-to-play path, left alone on purpose.)
+     Deploy marker: NORM v8 (element speaker + el-anchor + wav normalizer) */
+  var NORM_TARGET=0.9, NORM_MAX_GAIN=2.5;
   /* ── the iOS audio-session ANCHOR — ported from Kamengora Lights
      (2026-12-25, Alan's ask: "the voice in and out always worked on iphone
      [Lights]" — this is WHY). Lights' recipe, verbatim in spirit: iOS only
@@ -263,22 +290,49 @@
      as the fallback for anything the anchor can't save.
      Don't remove the anchor or iPhone audio dies. (Same warning the
      kamengora-lights skill carries.) */
-  var spkCtx=null, spkAnchor=null;
+  var spkCtx=null, spkAnchor=null, spkCtxBorn=0;
+  var elAnchor=null; /* pass 8: looping near-silent <audio> unlocks autoplay */
   function wakeSpeaker(){
     try{
+      /* PASS 7 (2026-12-26): back to the Kamengora Lights recipe, the one
+         configuration proven loud + auto on Alan's iPhone for months. Lights
+         NEVER recycles the context (born on the tap, lives the whole session)
+         and anchors with 1 s of TRUE silence at gain 0.0. Passes 1-6 kept
+         patching around this: the recycler manufactured fresh tap-less
+         contexts that iOS demotes (quiet while reporting 'running'), and the
+         blip then medicated the side effect. Measure, don't guess — the
+         16:22 panel showed hot anchor + blip + norm gain 1.57 and STILL
+         quiet. The patches were the ghost. Do NOT re-add a recycler or a
+         hot tone here. */
       if(!spkCtx || spkCtx.state==='closed'){
         spkCtx=new (window.AudioContext||window.webkitAudioContext)();
+        spkCtxBorn=Date.now();
         spkAnchor=null;
       }
       if(spkCtx.state!=='closed' && !spkAnchor){
-        var buf=spkCtx.createBuffer(1,spkCtx.sampleRate,spkCtx.sampleRate); /* 1 s of silence */
+        /* ANCHOR (Lights, verbatim in spirit): 1 s of true silence, gain 0.0,
+           looping. Keeps the iOS audio session from being revoked between the
+           tap and the reply that lands ~15 s later. */
+        var buf=spkCtx.createBuffer(1,spkCtx.sampleRate,spkCtx.sampleRate); /* 1 s loop */
         var src=spkCtx.createBufferSource();
         src.buffer=buf; src.loop=true;
         var g=spkCtx.createGain(); g.gain.value=0.0;
         src.connect(g); g.connect(spkCtx.destination);
         src.start(0); spkAnchor=src;
+        diag('anchor','silence loop g=0.0 (Lights recipe)');
       }
       if(spkCtx.state==='suspended'&&spkCtx.resume) spkCtx.resume().catch(function(){});
+      /* PASS 8 ELEMENT ANCHOR: same unlock trick on the speaker iOS actually
+         listens to. A looping near-silent <audio> element, started INSIDE the
+         tap, keeps the media session hot so the reply's play() is allowed —
+         the element path is the one measured loud on Alan's iPhone. */
+      if(!elAnchor){
+        try{
+          elAnchor=new Audio(makeTinyWav()); elAnchor.loop=true; elAnchor.volume=0.02;
+          elAnchor.play().then(function(){ diag('el-anchor','looping -74dB tone, unlocks autoplay'); })
+            .catch(function(){ diag('el-anchor','refused (bubble path stands)'); });
+        }catch(e){}
+      }
     }catch(e){ /* desktop never minds */ }
   }
   /* every real tap re-wakes: pointerdown is the earliest gesture event on
@@ -297,6 +351,40 @@
       window.__voiceDiag=function(){ return voiceDiagLog.join('\n'); };
     }catch(e){}
   }
+  /* On-screen voice diagnostics (ghost pass 2): Alan tests on his phone,
+     where no console exists — a tiny corner chip opens the live voice log so
+     the receipts travel without a laptop. Taps pass through (they double as
+     gesture-wakes for the speaker). Refreshes while open. */
+  function mountVoiceDiag(){
+    try{
+      var chip=document.createElement('div');
+      chip.textContent='\ud83e\udeba';
+      chip.style.cssText='position:absolute;right:34px;top:50%;transform:translateY(-50%);z-index:9999;width:22px;height:22px;line-height:22px;text-align:center;font-size:12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:11px;opacity:.55;';
+      var panel=document.createElement('div');
+      panel.style.cssText='position:fixed;right:6px;top:48px;z-index:9999;max-width:62vw;max-height:46vh;overflow:auto;display:none;background:rgba(10,10,18,.94);border:1px solid rgba(124,108,255,.4);border-radius:10px;padding:8px 10px;font:11px/1.5 monospace;color:#cfd2ff;white-space:pre-wrap;';
+      var timer=null;
+      chip.addEventListener('pointerdown',function(){
+        var open=panel.style.display!=='none';
+        if(open){ panel.style.display='none'; if(timer){ clearInterval(timer); timer=null; } }
+        else{
+          panel.style.display='block';
+          var upd=function(){
+            panel.textContent='blip='+(BLIP_ON?'ON':'off')+'\n\n'+(window.__voiceDiag?window.__voiceDiag():'(no log yet)')+'\n\n\u2014 tap \ud83e\udeba again to close \u2014';
+            panel.scrollTop=panel.scrollHeight;
+          };
+          upd(); timer=setInterval(upd,1500);
+        }
+      });
+      var host=document.getElementById('titleBar')||document.body; /* rides beside the 🔊 toggle — NOT over the send button (2026-12-26) */
+      host.appendChild(chip); document.body.appendChild(panel);
+    }catch(e){}
+  }
+  /* Chip REMOUNTED 2026-12-26 (pass 5) — volume pattern changed ("first loud,
+     next low") and the chip is how we MEASURE it on a phone with no console.
+     New home: inside the title plate beside the 🔊 toggle — nowhere near the
+     send button this time. */
+  if(document.body) mountVoiceDiag();
+  else document.addEventListener('DOMContentLoaded', mountVoiceDiag);
 
   /* ── tiny markdown subset (escape-first, safe) ── */
   function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
@@ -738,6 +826,59 @@
     PortalOrb.setState(streamReqId?'thinking':'idle');
     refreshComposer();
   }
+  /* PASS 8 helpers (2026-12-26). Receipts on Alan's iPhone, same day: the ▶
+     play-button (plain <audio> element) measured "perfectly loud" (peak
+     0.809) while EVERY WebAudio auto-play — hot anchor, silence anchor,
+     blip, gain up to 1.57, full Lights recipe — measured quiet. iOS keeps
+     full media volume for HTMLMediaElement and demotes WebAudio output, so
+     pass 8 makes the element the speaker. makeTinyWav() = the anchor tone;
+     wavPeakScale() = the loudness normalizer on 16-bit PCM (byte counts
+     prove kokoro renders 24kHz 16-bit mono: ~48000 B/s). */
+  function makeTinyWav(){
+    /* 1 s of 200 Hz at 1% amplitude; at element volume 0.02 that's ~-74 dBFS:
+       inaudible, but REAL element media that keeps the iOS session unlocked. */
+    var sr=16000, n=sr, data=new Uint8Array(44+n*2);
+    var dv=new DataView(data.buffer);
+    function wstr(o,s){ for(var i=0;i<s.length;i++) data[o+i]=s.charCodeAt(i); }
+    wstr(0,'RIFF'); dv.setUint32(4,36+n*2,true); wstr(8,'WAVE');
+    wstr(12,'fmt '); dv.setUint32(16,16,true); dv.setUint16(20,1,true); dv.setUint16(22,1,true);
+    dv.setUint32(24,sr,true); dv.setUint32(28,sr*2,true); dv.setUint16(32,2,true); dv.setUint16(34,16,true);
+    wstr(36,'data'); dv.setUint32(40,n*2,true);
+    for(var i=0;i<n;i++){ var s=Math.round(Math.sin(2*Math.PI*200*i/sr)*0.01*32767); dv.setInt16(44+i*2,s,true); }
+    return URL.createObjectURL(new Blob([data],{type:'audio/wav'}));
+  }
+  function wavPeakScale(arr, target){
+    /* Scale 16-bit PCM wav samples so peak≈target. STRICTLY guarded:
+       anything not RIFF/WAVE/PCM/16-bit passes through untouched. */
+    try{
+      var dv=new DataView(arr.buffer, arr.byteOffset, arr.length);
+      if(arr.length<44 || dv.getUint32(0,true)!==0x46464952) return {bytes:arr, peak:1, skipped:true};
+      if(String.fromCharCode(dv.getUint8(8),dv.getUint8(9),dv.getUint8(10),dv.getUint8(11))!=='WAVE') return {bytes:arr, peak:1, skipped:true};
+      var off=12, fmt=null, dataOff=0, dataLen=0;
+      while(off+8<=arr.length){
+        var id=String.fromCharCode(dv.getUint8(off),dv.getUint8(off+1),dv.getUint8(off+2),dv.getUint8(off+3));
+        var sz=dv.getUint32(off+4,true);
+        if(id==='fmt ') fmt={bits:dv.getUint16(off+22,true), codec:dv.getUint16(off+20,true)};
+        else if(id==='data'){ dataOff=off+8; dataLen=sz; }
+        off+=8+sz+(sz&1);
+      }
+      if(!fmt||fmt.bits!==16||fmt.codec!==1||!dataLen) return {bytes:arr, peak:1, skipped:true};
+      var n=Math.floor(dataLen/2), pk=0, i, v, a;
+      for(i=0;i<n;i+=8){ v=dv.getInt16(dataOff+i*2,true); a=v<0?-v:v; if(a>pk)pk=a; }
+      pk/=32768;
+      var g=(pk>0.02)?Math.min(NORM_MAX_GAIN,target/pk):1;
+      var out=new Uint8Array(arr.length); out.set(arr);
+      if(g!==1){
+        var od=new DataView(out.buffer);
+        for(i=0;i<n;i++){
+          v=dv.getInt16(dataOff+i*2,true)*g;
+          if(v>32767)v=32767; if(v<-32768)v=-32768;
+          od.setInt16(dataOff+i*2,v|0,true);
+        }
+      }
+      return {bytes:out, peak:pk, gain:g};
+    }catch(e){ return {bytes:arr, peak:1, skipped:true}; }
+  }
   /* Fallback speaker (pre-anchor behavior): plain <audio> element. If iOS
      still refuses play() OUTSIDE a gesture, offer the tappable ▶ bubble —
      the tap IS the gesture. With the anchor held open this should be the
@@ -797,9 +938,16 @@
     playBubbleFallback(arr, r.mime);
     toast('Auto-play fell back — tap ▶ under her reply. ('+reason+')');
   }
-  function beginSource(audio, arr, r, how){
+  function beginSource(audio, arr, r, how, gain){
+    /* belt-and-braces: if the session drifted while we decoded, nudge it back
+       to running before we fire (volume-ghost mitigation, 2026-12-26) */
+    if(spkCtx && spkCtx.state!=='running' && spkCtx.resume) spkCtx.resume().catch(function(){});
     var src=spkCtx.createBufferSource();
-    spkSrc=src; src.buffer=audio; src.connect(spkCtx.destination);
+    spkSrc=src; src.buffer=audio;
+    /* loudness normalizer (pass 6): one gain stage so every reply plays at
+       the same peak. gain=1 = untouched file. */
+    var gNode=spkCtx.createGain(); gNode.gain.value=(gain&&gain>0)?gain:1;
+    src.connect(gNode); gNode.connect(spkCtx.destination);
     var tm=null;
     var done=function(reason){
       if(tm) clearTimeout(tm);
@@ -811,18 +959,36 @@
     tm=setTimeout(function(){ try{src.stop();}catch(e){} done('safety-valve'); },
       Math.max(15000, audio.duration*2500)); /* safety valve, Lights-style */
     if(spkCtx.state==='suspended') spkCtx.resume().catch(function(){});
-    src.start();
-    diag('started', how+' ctx='+spkCtx.state);
-    /* health check 1.5 s in: if the session died at the worst moment, don't
-       make Alan wait out a whole silent sentence — bubble now */
-    setTimeout(function(){
-      if(spkSrc!==src) return; /* ended or stopped cleanly already */
-      if(spkCtx.state!=='running'){
-        try{ src.onended=null; src.stop(); }catch(e){}
-        spkSrc=null;
-        fallbackToBubble(arr, r, 'session '+spkCtx.state+' at +1.5 s');
-      }
-    }, 1500);
+    var go=function(){
+      src.start();
+      diag('started', how+' ctx='+spkCtx.state+(BLIP_ON?' +blip':''));
+      /* health check 1.5 s in: if the session died at the worst moment, don't
+         make Alan wait out a whole silent sentence — bubble now */
+      setTimeout(function(){
+        if(spkSrc!==src) return; /* ended or stopped cleanly already */
+        if(spkCtx.state!=='running'){
+          try{ src.onended=null; src.stop(); }catch(e){}
+          spkSrc=null;
+          fallbackToBubble(arr, r, 'session '+spkCtx.state+' at +1.5 s');
+        }
+      }, 1500);
+    };
+    if(BLIP_ON){
+      /* throat-clear tick: 150ms of REAL audible tone at the moment of
+         playback. Pass 7: default OFF (Lights recipe needs no tick); ?blip=1
+         re-enables for A/B testing. */
+      diag('blip','520Hz 150ms pre-roll');
+      try{
+        var ob=spkCtx.createOscillator(); ob.type='sine'; ob.frequency.value=520;
+        var og=spkCtx.createGain(); var t0=spkCtx.currentTime;
+        og.gain.setValueAtTime(0.0001,t0);
+        og.gain.exponentialRampToValueAtTime(0.12,t0+0.02);
+        og.gain.exponentialRampToValueAtTime(0.0001,t0+0.15);
+        ob.connect(og); og.connect(spkCtx.destination);
+        ob.start(t0); ob.stop(t0+0.16);
+      }catch(e){}
+      setTimeout(go, 190);
+    } else { go(); }
   }
   function speakReply(text){
     if(speaking||!text) return;
@@ -833,36 +999,31 @@
       var bin=atob(r.wav||''), arr=new Uint8Array(bin.length);
       for(var i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
       diag('wav-arrived', 'textLen='+text.length+' wavBytes='+arr.length+' mime='+(r.mime||'audio/wav'));
-      /* PRIMARY (Lights-proven on Alan's iPhone): decode + play through the
-         gesture-anchored AudioContext. The silent anchor keeps the iOS audio
-         session open, so a reply that lands seconds after the tap still
-         auto-plays — no ▶ bubble needed… IF the session survived. */
-      if(spkCtx && spkCtx.state!=='closed'){
-        speaking=true; PortalOrb.setState('speaking'); refreshComposer();
-        diag('reply', 'ctx='+spkCtx.state);
-        var tDec=performance.now();
-        /* decodeAudioData DETACHES the buffer it consumes — hand it a copy
-           so `arr` survives for the fallback below */
-        spkCtx.decodeAudioData(arr.buffer.slice(0)).then(function(audio){
-          if(!speaking) return; /* Stop pressed mid-decode */
-          diag('decoded', (performance.now()-tDec).toFixed(0)+'ms dur='+audio.duration.toFixed(1)+'s ctx='+spkCtx.state);
-          if(spkCtx.state!=='running'){
-            /* session died while she worked — nudge it, judge 350 ms later */
-            try{ spkCtx.resume(); }catch(e){}
-            setTimeout(function(){
-              if(!speaking) return;
-              if(spkCtx.state==='running') beginSource(audio, arr, r, 'resumed');
-              else fallbackToBubble(arr, r, 'session '+spkCtx.state+' at reply');
-            }, 350);
-            return;
-          }
-          beginSource(audio, arr, r, 'direct');
-        }).catch(function(e){
-          fallbackToBubble(arr, r, 'decode failed: '+((e&&e.message)||e));
-        });
-        return;
-      }
-      fallbackToBubble(arr, r, 'no anchor ctx yet (no tap since load?)');
+      /* PASS 8 (2026-12-26): THE ELEMENT IS THE SPEAKER. See the pass-8
+         receipt block above makeTinyWav. Play the normalized wav through a
+         plain <audio> element; the el-anchor keeps autoplay allowed; if iOS
+         still refuses, the ▶ bubble (a tap = gesture) is the proven loud
+         path. The old WebAudio primary below this point is dead code kept
+         for reference — do NOT route playback back through it. */
+      var nz=wavPeakScale(arr, NORM_TARGET);
+      diag('decoded','peak='+nz.peak.toFixed(3)+(nz.skipped?' pass-through':(' gain='+nz.gain.toFixed(2)+' target='+NORM_TARGET)));
+      speaking=true; PortalOrb.setState('speaking'); refreshComposer();
+      var elUrl=URL.createObjectURL(new Blob([nz.bytes],{type:'audio/wav'}));
+      speakAudio=new Audio(elUrl); speakUrl=elUrl;
+      speakAudio.onended=speakAudio.onerror=function(){
+        if(speakUrl){ URL.revokeObjectURL(speakUrl); speakUrl=null; }
+        speakAudio=null; settleSpeech(); diag('settled','element ended');
+      };
+      var elp=speakAudio.play();
+      diag('started','element autoplay (pass 8)');
+      if(elp&&elp.catch) elp.catch(function(){
+        /* autoplay refused even with the anchor: the bubble IS the gesture */
+        if(!speaking) return;
+        settleSpeech();
+        diag('fallback','el autoplay refused');
+        playBubbleFallback(nz.bytes,'audio/wav');
+        toast('Auto-play refused — tap ▶ under her reply. (element path, still loud)');
+      });
     }).catch(function(e){ toast('Speak: '+(e.message||'failed')); });
   }
   /* 🔊 speak-last-reply toggle — lives on the title plate, no voice settings */

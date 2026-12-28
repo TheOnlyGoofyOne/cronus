@@ -79,5 +79,9 @@ If Not HttpUp("http://127.0.0.1:8002/health") Then
     oEnv("WT_SESSION") = ""
     oEnv("WT_PROFILE_ID") = ""
     sh.CurrentDirectory = "D:\WorkingOnAI\cosmos_assistant\services"
-    sh.Run "%SystemRoot%\System32\cmd.exe /c ""D:\WorkingOnAI\bitmon\venv\Scripts\python.exe"" kokoro_server.py > """ & kLogPath & """ 2>&1", 0, False
+    ' /S + outer quote pair: cmd strips the FIRST+LAST quote pair and keeps the
+    ' inner ones verbatim. Without /S the quoted exe path gets mangled into one
+    ' unrecognized command token and the launch dies silent (found 2026-12-26:
+    ' kokoro never started after a Cronus restart, no error anywhere).
+    sh.Run "%SystemRoot%\System32\cmd.exe /S /c """"D:\WorkingOnAI\bitmon\venv\Scripts\python.exe"" kokoro_server.py > """ & kLogPath & """ 2>&1""", 0, False
 End If
