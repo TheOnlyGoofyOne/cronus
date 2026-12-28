@@ -10,6 +10,7 @@ import type {
   Note,
   NoteMeta
 } from '@shared/types'
+import { COMPACT_NOTICE } from '@shared/types'
 import { decryptText, encryptText } from './secureText'
 import { cosine, type EmbeddingService } from './EmbeddingService'
 import type { NotesExportService } from './NotesExportService'
@@ -136,12 +137,30 @@ export class MemoryService {
           'SELECT role, content, usage_json FROM messages WHERE conversation_id = ? ORDER BY id'
         )
         .all(this.conversationId) as {
-        role: ChatMessage['role']
+        role: string // 'compaction' markers live here too — free TEXT column
         content: string
         usage_json: string | null
       }[]
       return rows.map((r) => {
-        const msg: ChatMessage = { role: r.role, content: decryptText(r.content) }
+        // HANDOFF-ARCHIVE: a persisted compaction marker — mapped back to the
+        // notice shape (one-liner + its own summary/archive path) so the ✉
+        // survives restarts AT ITS POSITION in the transcript
+        if (r.role === 'compaction') {
+          let payload: { summary?: string; archivePath?: string } = {}
+          try {
+            payload = JSON.parse(decryptText(r.content)) as typeof payload
+          } catch {
+            /* corrupt marker — still show the one-liner */
+          }
+          return {
+            role: 'assistant' as const,
+            content: COMPACT_NOTICE,
+            notice: true,
+            ...(payload.summary ? { handoffSummary: payload.summary } : {}),
+            ...(payload.archivePath ? { handoffPath: payload.archivePath } : {})
+          }
+        }
+        const msg: ChatMessage = { role: r.role as ChatMessage['role'], content: decryptText(r.content) }
         if (r.usage_json) {
           try {
             msg.usage = JSON.parse(r.usage_json) as ChatMessage['usage']
@@ -250,6 +269,36 @@ export class MemoryService {
     } catch (err) {
       console.error('[memory] handoff archive write failed:', err)
       return undefined
+    }
+  }
+
+  /** HANDOFF-ARCHIVE: persist a compaction marker as a 'compaction' row —
+   *  the ✉ stays in the transcript at its position across restarts, each
+   *  linking ITS OWN handoff (summary + archive file ride encrypted inside).
+   *  Never throws: a marker failure must never break compaction. */
+  appendCompactionNotice(summary: string, archivePath?: string): void {
+    const payload = JSON.stringify({ summary, ...(archivePath ? { archivePath } : {}) })
+    const now = new Date().toISOString()
+    try {
+      if (this.db) {
+        this.db
+          .prepare(
+            'INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)'
+          )
+          .run(this.conversationId, 'compaction', encryptText(payload), now)
+        this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, this.conversationId)
+        return
+      }
+      this.json.messages.push({
+        role: 'assistant',
+        content: COMPACT_NOTICE,
+        notice: true,
+        handoffSummary: summary,
+        ...(archivePath ? { handoffPath: archivePath } : {})
+      })
+      this.persistJson()
+    } catch (err) {
+      console.error('[memory] compaction marker persist failed:', err)
     }
   }
 

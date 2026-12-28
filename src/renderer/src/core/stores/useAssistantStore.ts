@@ -1,5 +1,6 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import type { Attachment, AssistantState, ChatMessage, ConversationMeta } from '@shared/types'
+import { COMPACT_NOTICE } from '@shared/types'
 import { useSettingsStore } from './useSettingsStore'
 import { sound } from '@/core/sound/SoundEngine'
 import { voiceSignal } from '@/core/voice/voiceSignal'
@@ -64,6 +65,9 @@ export interface UIMessage extends ChatMessage {
   /** HANDOFF-ARCHIVE: plaintext .md export of the compaction summary this
    *  notice announces — drives the ✉ read-popup on the notice card */
   handoffPath?: string
+  /** the summary itself — rendered ONLY in the ✉ popup, never as chat text
+   *  (Alan's ruling 2026-12-28 v2: the card carries the one-liner + icon) */
+  handoffSummary?: string
   /** tool-activity card rather than a chat bubble */
   tool?: {
     callId: string
@@ -96,23 +100,23 @@ const COMPACT_KEEP_TOKENS = 15_000
  *  failures, stop calling the summarizer, fall back to the plain budget trim
  *  and surface one visible error. Reset on clear/newChat/switch/delete. */
 const COMPACT_MAX_ATTEMPTS = 2
-/** law 4: the visible notice — ephemeral bubble, filtered from history */
-const COMPACT_NOTICE =
-  "Compacted: earlier conversation summarized into this session's record; recent messages kept as-is."
-
 const estimateTokens = (s: string | undefined): number => Math.ceil((s?.length ?? 0) / 4)
 
 /** insert an ephemeral notice bubble BEFORE the trailing empty streaming
  *  placeholder (the last message) so the notice can never intercept reply
  *  deltas from onToken — those always target the last assistant bubble */
-function pushNotice(content: string, handoffPath?: string): void {
+function pushNotice(
+  content: string,
+  extra?: { handoffPath?: string; handoffSummary?: string }
+): void {
   const msgs = [...useAssistantStore.getState().messages]
   const notice: UIMessage = {
     id: nextId(),
     role: 'assistant',
     content,
     ephemeral: true,
-    ...(handoffPath ? { handoffPath } : {})
+    ...(extra?.handoffPath ? { handoffPath: extra.handoffPath } : {}),
+    ...(extra?.handoffSummary ? { handoffSummary: extra.handoffSummary } : {})
   }
   msgs.splice(Math.max(msgs.length - 1, 0), 0, notice)
   useAssistantStore.setState({ messages: msgs })
@@ -446,7 +450,10 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     // build history from the (translated) messages, dropping the empty
     // assistant placeholder we just added
     const candidates = get()
-      .messages.filter((m) => !m.error && !m.tool && !m.ephemeral && (m.content !== '' || m.attachments?.length))
+      .messages.filter(
+        (m) =>
+          !m.error && !m.tool && !m.ephemeral && !m.notice && (m.content !== '' || m.attachments?.length)
+      )
     // COMPACT-1: token-budget trim. Window = the most recent provider
     // receipt; unknown (fresh app, no reply yet) falls back to the legacy
     // 30-message slice until the first receipt lands.
@@ -501,15 +508,14 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
           if (ok) {
             set({ compactFailures: 0 })
             history = tail
-            // notice + the handoff record itself: the locked one-liner stays
-            // verbatim on top, the actual summary rides beneath it (Alan's
-            // ruling 2026-12-28 — the artifact IS the point, not just a
-            // pointer to it). Ephemeral like the line; the durable record
-            // lives in cronus-memory.db.
-            pushNotice(
-              summary ? `${COMPACT_NOTICE}\n\n---\n\n${summary}` : COMPACT_NOTICE,
-              archivePath || undefined
-            )
+            // Alan's ruling 2026-12-28 v2 SUPERSEDES ef5715b: the card in
+            // the chat carries ONLY the locked one-liner + the ✉ icon — the
+            // summary lives in the popup and the persistent per-session
+            // card, never populated as chat text.
+            pushNotice(COMPACT_NOTICE, {
+              handoffPath: archivePath || undefined,
+              handoffSummary: summary || undefined
+            })
           } else {
             const failures = get().compactFailures + 1
             set({ compactFailures: failures })

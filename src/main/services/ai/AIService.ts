@@ -583,6 +583,9 @@ export class AIService {
       console.error('[ai] summary save failed:', err)
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+    // HANDOFF-ARCHIVE: persist the transcript marker — the ✉ stays in the
+    // chat at this position across restarts, linking ITS OWN handoff
+    this.memory.appendCompactionNotice(summary, archivePath)
     return { ok: true, summary, archivePath }
   }
 

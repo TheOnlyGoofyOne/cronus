@@ -55,7 +55,20 @@ export interface ChatMessage {
   attachments?: Attachment[]
   /** telemetry receipt — assistant messages only, when the provider reported counts */
   usage?: UsageInfo
+  /** HANDOFF-ARCHIVE: a persisted compaction marker — rendered in the
+   *  transcript with its ✉, NEVER sent to the model (filtered from history) */
+  notice?: boolean
+  /** the compaction summary this marker opens in the ✉ popup */
+  handoffSummary?: string
+  /** plaintext .md export path for this compaction (Explorer link) */
+  handoffPath?: string
 }
+
+/** law 4's locked one-liner — the compaction notice's visible text. Shared
+ *  so the persisted marker (main process) and the live ephemeral notice
+ *  (renderer) can never drift apart. */
+export const COMPACT_NOTICE =
+  "Compacted: earlier conversation summarized into this session's record; recent messages kept as-is."
 
 /** A saved chat session, shown in the sessions list. */
 export interface ConversationMeta {

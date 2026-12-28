@@ -59,13 +59,14 @@ function UsageLine({ usage }: { usage: NonNullable<UIMessage['usage']> }): React
  *  plus a link that reveals the archive file in Explorer so the user can
  *  see it sitting among past handoffs. Local state only — no store. */
 function HandoffPopup({
-  message,
+  summary,
+  archivePath,
   onClose
 }: {
-  message: UIMessage
+  summary?: string
+  archivePath?: string
   onClose: () => void
 }): React.JSX.Element | null {
-  const path = message.handoffPath
   // Escape closes — the side-chat panel can be too narrow to trust the ✕
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -74,11 +75,7 @@ function HandoffPopup({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
-  if (!path) return null
-  // notice format is `${COMPACT_NOTICE}\n\n---\n\n${summary}` — the popup
-  // shows just the summary; fall back to the whole content if no divider
-  const divider = message.content.indexOf('\n\n---\n\n')
-  const summary = divider >= 0 ? message.content.slice(divider + 7) : message.content
+  if (!summary && !archivePath) return null
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm"
@@ -104,19 +101,21 @@ function HandoffPopup({
           </button>
         </div>
         <div className="smooth-scroll min-h-0 flex-1 overflow-y-auto pr-1">
-          <Markdown>{summary}</Markdown>
+          {summary ? <Markdown>{summary}</Markdown> : null}
         </div>
-        <div className="mt-3 shrink-0 border-t border-white/5 pt-2">
-          <button
-            onClick={() => void window.cronus.handoffs.reveal(path).catch(() => {})}
-            className="rounded-md border border-[var(--accent-dim)]/40 px-2.5 py-1 font-ui text-[11px] font-semibold uppercase tracking-widest text-dim transition-colors hover:bg-white/5 hover:text-body"
-          >
-            Open in Explorer
-          </button>
-          <p className="mt-1 truncate font-mono text-[10px] text-dim/70" title={path}>
-            {path}
-          </p>
-        </div>
+        {archivePath ? (
+          <div className="mt-3 shrink-0 border-t border-white/5 pt-2">
+            <button
+              onClick={() => void window.cronus.handoffs.reveal(archivePath).catch(() => {})}
+              className="rounded-md border border-[var(--accent-dim)]/40 px-2.5 py-1 font-ui text-[11px] font-semibold uppercase tracking-widest text-dim transition-colors hover:bg-white/5 hover:text-body"
+            >
+              Open in Explorer
+            </button>
+            <p className="mt-1 truncate font-mono text-[10px] text-dim/70" title={archivePath}>
+              {archivePath}
+            </p>
+          </div>
+        ) : null}
       </motion.div>
     </div>
   )
@@ -135,8 +134,11 @@ export function ChatPanel(): React.JSX.Element {
   const currentSessionId = useAssistantStore((s) => s.currentSessionId)
   const [sessionsOpen, setSessionsOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
-  /** HANDOFF-ARCHIVE: notice card whose ✉ read popup is open */
-  const [handoffView, setHandoffView] = useState<UIMessage | null>(null)
+  /** HANDOFF-ARCHIVE: what the ✉ read popup is showing (summary + file) */
+  const [handoffView, setHandoffView] = useState<{
+    summary?: string
+    archivePath?: string
+  } | null>(null)
   /** floating "↓ Latest" pill — shown when the user scrolls away from the bottom */
   const [showLatest, setShowLatest] = useState(false)
   const { settings, update } = useSettingsStore()
@@ -463,9 +465,14 @@ export function ChatPanel(): React.JSX.Element {
                   !m.error ? (
                     <UsageLine usage={m.usage} />
                   ) : null}
-                  {m.handoffPath ? (
+                  {m.handoffPath || m.handoffSummary ? (
                     <button
-                      onClick={() => setHandoffView(m)}
+                      onClick={() =>
+                        setHandoffView({
+                          summary: m.handoffSummary,
+                          archivePath: m.handoffPath
+                        })
+                      }
                       title="Read this compaction handoff (saved copy)"
                       aria-label="Read this compaction handoff"
                       className="mt-1.5 flex items-center rounded-md border border-[var(--accent-dim)]/40 px-1.5 py-0.5 text-sm leading-none transition-colors hover:bg-white/5"
@@ -507,8 +514,12 @@ export function ChatPanel(): React.JSX.Element {
         <ApprovalCard />
 
         {/* HANDOFF-ARCHIVE: read popup for a saved compaction handoff */}
-        {handoffView?.handoffPath ? (
-          <HandoffPopup message={handoffView} onClose={() => setHandoffView(null)} />
+        {handoffView ? (
+          <HandoffPopup
+            summary={handoffView.summary}
+            archivePath={handoffView.archivePath}
+            onClose={() => setHandoffView(null)}
+          />
         ) : null}
 
         {/* composer */}
