@@ -248,7 +248,14 @@ export function SettingsPanel(): React.JSX.Element {
   }
 
   const disconnectGithub = (): void => {
-    void window.cronus.github.disconnect().then(() => setGhIdentity(null))
+    void window.cronus.github.disconnect().then(() => {
+      setGhIdentity(null)
+      setGhToken('')
+      // refresh the store from main: a stale github.login in the store would
+      // keep the saved-state line (and its Edit/Remove buttons) painted after
+      // a clean remove
+      void useSettingsStore.getState().init()
+    })
   }
 
   const changeWorkspace = (): void => {
@@ -1648,14 +1655,34 @@ export function SettingsPanel(): React.JSX.Element {
                   to render "never connected" — a lie. Now it shows the saved
                   identity under the re-entry form so the user KNOWS it's there. */}
               {(settings.github.login || settings.github.token) && (
-                <p className="max-w-[560px] font-ui text-[10px] leading-relaxed text-[var(--accent-bright)]">
-                  {settings.github.token
-                    ? `Token stored for ${settings.github.name || settings.github.login} (@${settings.github.login}) — finish connecting to activate.`
-                    : `Saved: ${settings.github.name || settings.github.login} (@${settings.github.login}) — token is stored but unreadable (encryption key mismatch). Re-enter it below to reconnect. Nothing was deleted.`}
-                </p>
+                <div className="flex max-w-[760px] items-start gap-3">
+                  <p className="font-ui text-[10px] leading-relaxed text-[var(--accent-bright)]">
+                    {settings.github.token
+                      ? `Token stored for ${settings.github.name || settings.github.login} (@${settings.github.login}) — finish connecting to activate.`
+                      : `Saved: ${settings.github.name || settings.github.login} (@${settings.github.login}) — token is stored but unreadable (encryption key mismatch). Re-enter it below to reconnect. Nothing was deleted.`}
+                  </p>
+                  {/* per-row actions (Alan, 2026-12-28): Edit = re-enter the credential;
+                      Remove = wipe the saved account (disconnect clears token+identity,
+                      and the empty-token patch drops the preserved locked blob too) */}
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      onClick={() => document.getElementById('gh-pat-input')?.focus()}
+                      className="rounded-lg border border-white/10 px-3 py-1.5 font-ui text-[10px] font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={disconnectGithub}
+                      className="rounded-lg border border-white/10 px-3 py-1.5 font-ui text-[10px] font-bold uppercase tracking-widest text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
               )}
               <div className="flex items-center gap-2">
                 <input
+                  id="gh-pat-input"
                   type="password"
                   value={ghToken}
                   onChange={(e) => setGhToken(e.target.value)}
