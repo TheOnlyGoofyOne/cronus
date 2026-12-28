@@ -359,6 +359,12 @@ export interface PersonalitySettings {
   nickname: string
   /** an optional name COSMOS may go by in conversation ('' → COSMOS) */
   assistantName: string
+  /**
+   * The boot greeting AFTER the name+salutation (Alan's ruling 2026-12-28:
+   * "we will leave Hello before the name, but be able to edit the rest").
+   * Empty → the active persona's own greeting line is used.
+   */
+  greetingOverride: string
   /** current trait values (a copy of the preset's, then user-tuned) */
   traits: PersonaTraits
 }
@@ -368,6 +374,7 @@ export const DEFAULT_PERSONALITY: PersonalitySettings = {
   customPrompt: '',
   nickname: '',
   assistantName: '',
+  greetingOverride: '',
   traits: { ...PERSONA_PRESETS[0].traits }
 }
 
@@ -384,6 +391,7 @@ export function normalizePersonality(p?: Partial<PersonalitySettings> | null): P
     customPrompt: p?.customPrompt ?? '',
     nickname: p?.nickname ?? '',
     assistantName: p?.assistantName ?? '',
+    greetingOverride: p?.greetingOverride ?? '',
     traits: { ...NEUTRAL_TRAITS, ...preset.traits, ...(p?.traits ?? {}) }
   }
 }
@@ -553,7 +561,10 @@ export function personaGreeting(
   opts: { name: string; hour: number; lang: PersonaLang }
 ): string {
   const preset = resolvePreset(normalizePersonality(input).presetId)
-  const flavour = localize(preset.greeting, opts.lang)
+  // Alan's editable boot line (2026-12-28): the salutation + name prefix is
+  // fixed; everything AFTER it comes from greetingOverride when set
+  const override = (input?.greetingOverride ?? '').trim()
+  const flavour = override || localize(preset.greeting, opts.lang)
 
   if (opts.lang === 'hi') {
     const name = opts.name ? ` ${opts.name}` : ''
@@ -573,5 +584,7 @@ export function personaWelcome(
   input?: Partial<PersonalitySettings> | null,
   lang: PersonaLang = 'en'
 ): string {
+  const override = (input?.greetingOverride ?? '').trim()
+  if (override) return override
   return localize(resolvePreset(normalizePersonality(input).presetId).greeting, lang)
 }

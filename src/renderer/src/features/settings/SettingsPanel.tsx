@@ -1662,6 +1662,23 @@ export function SettingsPanel(): React.JSX.Element {
           textInput(settings.userName, (v) => void update({ userName: v }), 'How CRONUS addresses you')
       },
       {
+        id: 'greeting',
+        label: 'Startup Greeting',
+        group: 'personal',
+        hint: 'What she says at boot after your name — empty uses the persona line',
+        keywords: 'greeting boot welcome startup hello online salutation',
+        render: () =>
+          textInput(
+            settings.personality.greetingOverride ?? '',
+            (v) =>
+              void update({
+                personality: { ...settings.personality, greetingOverride: v }
+              }),
+            // placeholder shows what the active persona would say instead
+            resolvePreset(settings.personality.presetId).greeting.en
+          )
+      },
+      {
         id: 'personality',
         label: 'Personality',
         group: 'personal',
