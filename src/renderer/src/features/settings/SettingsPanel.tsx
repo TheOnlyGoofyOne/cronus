@@ -1643,6 +1643,17 @@ export function SettingsPanel(): React.JSX.Element {
             </div>
           ) : (
             <div className="flex flex-col gap-1.5">
+              {/* SAVED-STATE TRUTH (Alan, 2026-12-28): when an account is stored
+                  but the token can't be decrypted (key mismatch), the row used
+                  to render "never connected" — a lie. Now it shows the saved
+                  identity under the re-entry form so the user KNOWS it's there. */}
+              {(settings.github.login || settings.github.token) && (
+                <p className="font-ui text-[10px] leading-tight text-[var(--accent-bright)]">
+                  {settings.github.token
+                    ? `Token stored for ${settings.github.name || settings.github.login} (@${settings.github.login}) — finish connecting to activate.`
+                    : `Saved: ${settings.github.name || settings.github.login} (@${settings.github.login}) — token is stored but unreadable (encryption key mismatch). Re-enter it below to reconnect. Nothing was deleted.`}
+                </p>
+              )}
               <div className="flex items-center gap-2">
                 <input
                   type="password"
