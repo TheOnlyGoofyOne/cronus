@@ -38,16 +38,16 @@ function smoothstep(min: number, max: number, value: number): number {
 }
 
 /**
- * THE FACE IN THE CLOUDS — procedural anatomical face mesh (Gemini, Dec 20).
- * A high-res plane tapered into a head silhouette (wide cranium, tapered jaw),
- * then sculpted with gaussian reliefs: brow ridge, eye sockets (with eyeball
- * mounds so they read as eyes, not voids), nose bridge/tip/wings, cheekbones
- * and hollows, lips and chin, temple and jawline definition. Edges curve
- * backward in Z so the perimeter stays tucked inside the membrane and only the
- * features (nose, brow) break through when the face surfaces.
+ * THE FACE IN THE CLOUDS — procedural feminine face mesh (Gemini sculpt v2,
+ * Dec 28, over the Dec 20 original). Slender ellipsoidal base (0.62 ratio, was
+ * 0.72) with backward-tucked perimeter edges, soft arched brow, almond eyes
+ * with upper-lid relief, low-bridge rounded nose, curved dental arch, high
+ * cheekbones with soft taper, labiomental fold, and balanced feminine lips
+ * and chin. Edges bow backward in Z so the perimeter stays tucked inside the
+ * membrane and only the features (nose, brow) break through as it surfaces.
  */
 function buildFaceGeometry(height: number, segX = 96, segY = 128): THREE.BufferGeometry {
-  const width = height * 0.72
+  const width = height * 0.62
   const geo = new THREE.PlaneGeometry(width, height, segX, segY)
   const pos = geo.attributes.position as THREE.BufferAttribute
 
@@ -59,56 +59,91 @@ function buildFaceGeometry(height: number, segX = 96, segY = 128): THREE.BufferG
     const nx = x / (width * 0.5)
     const ny = y / (height * 0.5)
 
-    // 1. taper the grid into a head silhouette (wider cranium, tapered jaw)
-    const jawTaper = ny < 0 ? 1.0 - 0.38 * Math.pow(Math.abs(ny), 1.45) : 1.0 - 0.14 * Math.pow(ny, 2.2)
-    x *= jawTaper
+    // 1. slender oval silhouette — clean temple + V-line jaw taper
+    const upperTaper = ny > 0 ? 1.0 - 0.19 * Math.pow(ny, 2.1) : 1.0
+    const lowerTaper = ny < 0 ? 1.0 - 0.48 * Math.pow(Math.abs(ny), 1.38) : 1.0
+    x *= upperTaper * lowerTaper
 
-    // pull the bottom corners up slightly to round the chin
-    const chinCurve = Math.pow(Math.abs(nx), 2.2) * (ny < -0.3 ? (ny + 0.3) * 0.25 : 0)
-    y -= chinCurve * (height * 0.5)
+    // round the bottom corners smoothly into a delicate chin
+    const chinLift = Math.pow(Math.abs(nx), 2.0) * (ny < -0.22 ? (ny + 0.22) * 0.30 : 0)
+    y -= chinLift * (height * 0.5)
 
     // re-evaluate normalised X after tapering
     const anx = Math.abs(x / (width * 0.5))
 
-    // 2. cranial + facial base curvature (edges bow backward, -Z)
-    const radialDist = Math.min(1.2, Math.hypot(anx * 1.05, ny * 0.92))
-    let z = Math.cos(radialDist * Math.PI * 0.46) * 0.34
+    // 2. slimmer cranial + facial dome (tighter side wrap, no blockiness)
+    const rx = anx * 1.15
+    const ry = ny * 0.94
+    const r2 = rx * rx + ry * ry
+    let z = r2 < 1.0 ? Math.sqrt(1.0 - r2) * 0.31 : -Math.pow(r2 - 1.0, 0.85) * 0.28
 
-    // 3. forehead + brow ridge (incl. glabella between the brows)
-    const forehead = gaussian2D(anx, ny, 0.0, 0.52, 0.55, 0.28) * 0.06
-    const browRidge =
-      gaussian2D(anx, ny, 0.24, 0.25, 0.28, 0.075) * 0.065 +
-      gaussian2D(anx, ny, 0.0, 0.23, 0.14, 0.06) * 0.045
+    // taper lower-side thickness so the jaw doesn't read thick in profile
+    const lowerFlatten = smoothstep(0.05, -0.85, ny) * smoothstep(0.65, 0.0, anx)
+    z -= lowerFlatten * 0.048
+    const jawBevel = smoothstep(-0.10, -0.75, ny) * smoothstep(0.28, 0.78, anx)
+    z -= jawBevel * 0.042
 
-    // 4. eye sockets (deep stylized recesses) + eyeball mound so it reads as an eye
-    const eyeSocket = gaussian2D(anx, ny, 0.32, 0.12, 0.16, 0.095) * -0.115
-    const eyeMound = gaussian2D(anx, ny, 0.31, 0.115, 0.085, 0.055) * 0.032
+    // 3. forehead + gentle arched brow
+    const forehead = gaussian2D(anx, ny, 0.0, 0.52, 0.50, 0.26) * 0.028
+    const browY = 0.255 + 0.026 * smoothstep(0.10, 0.36, anx)
+    const browArch = gaussian2D(anx, ny, 0.25, browY, 0.20, 0.046) * 0.022
+    const glabella = gaussian2D(anx, ny, 0.0, 0.23, 0.095, 0.042) * 0.006
 
-    // 5. nose bridge, tip & wings, philtrum
-    const noseVerticalMask = smoothstep(0.28, 0.15, ny) * smoothstep(-0.22, -0.1, ny)
-    const noseBridge = Math.exp(-0.5 * Math.pow(anx / 0.085, 2)) * noseVerticalMask * 0.11
-    const noseTip = gaussian2D(anx, ny, 0.0, -0.11, 0.095, 0.075) * 0.095
-    const noseWings = gaussian2D(anx, ny, 0.115, -0.13, 0.065, 0.05) * 0.035
-    const philtrum = gaussian2D(anx, ny, 0.0, -0.22, 0.045, 0.06) * -0.015
+    // 4. eye sockets + almond eyeball mounds with upper-lid relief
+    const eyeSocket = gaussian2D(anx, ny, 0.30, 0.125, 0.15, 0.086) * -0.076
+    const eyeBall = gaussian2D(anx, ny, 0.295, 0.122, 0.086, 0.046) * 0.036
+    const upperLid = gaussian2D(anx, ny, 0.295, 0.146, 0.092, 0.021) * 0.013
 
-    // 6. cheekbones + hollows
-    const cheekbone = gaussian2D(anx, ny, 0.44, -0.03, 0.2, 0.13) * 0.068
-    const cheekHollow = gaussian2D(anx, ny, 0.42, -0.32, 0.18, 0.18) * -0.035
+    // 5. soft rounded nose — low bridge, gentle slope, rounded tip
+    const noseSpan = smoothstep(0.21, 0.10, ny) * smoothstep(-0.155, -0.085, ny)
+    const tNose = smoothstep(0.19, -0.105, ny)
+    const bridgeHalfW = 0.056 + 0.032 * tNose
+    const bridgeProfile = 0.010 + 0.036 * Math.pow(tNose, 1.05)
+    const noseBridge = Math.exp(-0.5 * Math.pow(anx / bridgeHalfW, 2)) * noseSpan * bridgeProfile
+    const noseTip = gaussian2D(anx, ny, 0.0, -0.105, 0.105, 0.088) * 0.022
+    const nostrils = gaussian2D(anx, ny, 0.105, -0.126, 0.056, 0.042) * 0.018
+    const philtrum = gaussian2D(anx, ny, 0.0, -0.205, 0.034, 0.046) * -0.008
 
-    // 7. lips + chin
-    const upperLip = gaussian2D(anx, ny, 0.0, -0.31, 0.17, 0.045) * 0.038
-    const lipPart = gaussian2D(anx, ny, 0.0, -0.36, 0.16, 0.022) * -0.022
-    const lowerLip = gaussian2D(anx, ny, 0.0, -0.41, 0.14, 0.045) * 0.034
-    const chin = gaussian2D(anx, ny, 0.0, -0.62, 0.18, 0.13) * 0.055
+    // 6. high cheekbones, temple bevel, soft cheek taper
+    const temple = gaussian2D(anx, ny, 0.62, 0.24, 0.16, 0.20) * -0.022
+    const cheekbone = gaussian2D(anx, ny, 0.37, 0.015, 0.16, 0.105) * 0.046
+    const cheekSoftHollow = gaussian2D(anx, ny, 0.36, -0.28, 0.14, 0.15) * -0.018
 
-    // 8. temple + jawline definition
-    const temple = gaussian2D(anx, ny, 0.68, 0.25, 0.18, 0.22) * -0.03
+    // 7. curved dental arch + balanced rounded feminine lips
+    const dentalArch = gaussian2D(anx, ny, 0.0, -0.34, 0.20, 0.135) * 0.025
+    const upperLip =
+      gaussian2D(anx, ny, 0.044, -0.292, 0.085, 0.038) * 0.021 +
+      gaussian2D(anx, ny, 0.0, -0.302, 0.15, 0.042) * 0.017
+    const lipLine = gaussian2D(anx, ny, 0.0, -0.348, 0.15, 0.016) * -0.022
+    const mouthCorners = gaussian2D(anx, ny, 0.162, -0.352, 0.036, 0.028) * -0.013
+    const lowerLip = gaussian2D(anx, ny, 0.0, -0.396, 0.13, 0.052) * 0.031
+
+    // 8. labiomental fold + delicate rounded chin
+    const chinFold = gaussian2D(anx, ny, 0.0, -0.475, 0.105, 0.032) * -0.013
+    const chin = gaussian2D(anx, ny, 0.0, -0.585, 0.125, 0.10) * 0.042
 
     // combine all anatomical reliefs
     z +=
-      forehead + browRidge + eyeSocket + eyeMound + noseBridge + noseTip +
-      noseWings + philtrum + cheekbone + cheekHollow + upperLip + lipPart +
-      lowerLip + chin + temple
+      forehead +
+      browArch +
+      glabella +
+      eyeSocket +
+      eyeBall +
+      upperLid +
+      noseBridge +
+      noseTip +
+      nostrils +
+      philtrum +
+      temple +
+      cheekbone +
+      cheekSoftHollow +
+      dentalArch +
+      upperLip +
+      lipLine +
+      mouthCorners +
+      lowerLip +
+      chinFold +
+      chin
 
     // scale Z depth proportionally to face height
     z *= height * 0.72
@@ -116,7 +151,7 @@ function buildFaceGeometry(height: number, segX = 96, segY = 128): THREE.BufferG
     pos.setXYZ(i, x, y, z)
   }
 
-  // center Z-origin so the nose tip sits around z = +0.32 * height
+  // center Z-origin so the face sits symmetric about the membrane plane
   geo.computeBoundingBox()
   const bb = geo.boundingBox
   if (bb) geo.translate(0, 0, -(bb.max.z + bb.min.z) * 0.5)
