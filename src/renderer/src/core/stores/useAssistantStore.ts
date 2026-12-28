@@ -72,8 +72,37 @@ export interface UIMessage extends ChatMessage {
   }
 }
 
-/** how many past messages travel to the model as context */
+/** Legacy fallback: while the provider window is unknown (no receipt yet),
+ *  the old fixed 30-message slice still applies. COMPACT-1 (2026-12-28,
+ *  CRN-11 spine on LEARN-59) replaced it with a TOKEN budget whenever the
+ *  window is known — message counts were a guess dressed as a setting. */
 const CONTEXT_WINDOW = 30
+
+/** COMPACT-1: the history budget is measured in TOKENS. Window comes from
+ *  the most recent provider receipt (usage.contextWindow). */
+const COMPACT_BUFFER_PCT = 0.15 // keep this share of the window free (OpenCode default)
+const COMPACT_BUFFER_FLOOR = 16_000 // ...but never less than 16K tokens
+/** system prompt + tool schemas + memory recall — measured ~40k in the
+ *  12/26 forensics; the history budget must leave room for it */
+const HISTORY_OVERHEAD_EST = 45_000
+
+const estimateTokens = (s: string | undefined): number => Math.ceil((s?.length ?? 0) / 4)
+
+/** walk backwards from the newest message, keeping newest-first while it
+ *  fits the budget (always keeps at least the newest message) */
+function budgetTrim(messages: UIMessage[], budget: number): { kept: ChatMessage[]; used: number } {
+  const kept: ChatMessage[] = []
+  let used = 0
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    const cost = estimateTokens(m.content) + 8 // +8 = per-message wire overhead (house estimator)
+    if (used + cost > budget && kept.length > 0) break
+    const { role, content, attachments } = m
+    kept.unshift({ role, content, attachments })
+    used += cost
+  }
+  return { kept, used }
+}
 
 interface AssistantStore {
   state: AssistantState
@@ -383,10 +412,31 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
 
     // build history from the (translated) messages, dropping the empty
     // assistant placeholder we just added
-    const history: ChatMessage[] = get()
+    const candidates = get()
       .messages.filter((m) => !m.error && !m.tool && !m.ephemeral && (m.content !== '' || m.attachments?.length))
-      .map(({ role, content, attachments }) => ({ role, content, attachments }))
-      .slice(-CONTEXT_WINDOW)
+    // COMPACT-1: token-budget trim. Window = the most recent provider
+    // receipt; unknown (fresh app, no reply yet) falls back to the legacy
+    // 30-message slice until the first receipt lands.
+    let history: ChatMessage[]
+    const windowTokens =
+      [...candidates].reverse().find((m) => m.usage?.contextWindow)?.usage?.contextWindow ?? 0
+    if (windowTokens > 0) {
+      const buffer = Math.max(COMPACT_BUFFER_FLOOR, Math.round(windowTokens * COMPACT_BUFFER_PCT))
+      const budget = Math.max(windowTokens - buffer - HISTORY_OVERHEAD_EST, 1)
+      const { kept, used } = budgetTrim(candidates, budget)
+      if (kept.length < candidates.length) {
+        // eslint-disable-next-line no-console
+        console.info(
+          `[compaction] budget trim: kept ${kept.length}/${candidates.length} messages, ` +
+            `~${used}/${budget} tokens (window ${windowTokens})`
+        )
+      }
+      history = kept
+    } else {
+      history = candidates
+        .map(({ role, content, attachments }) => ({ role, content, attachments }))
+        .slice(-CONTEXT_WINDOW)
+    }
 
     await window.cronus.ai.chat({
       requestId,
