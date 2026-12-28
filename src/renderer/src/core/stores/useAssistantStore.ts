@@ -474,12 +474,14 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
         } else {
           let ok = false
           let errMsg = ''
+          let summary = ''
           try {
             const res = await window.cronus.ai.compact(
               evicted.map((m) => ({ role: m.role, content: m.content }))
             )
             ok = res.ok
             errMsg = res.error ?? ''
+            summary = res.summary ?? ''
           } catch (err) {
             errMsg = err instanceof Error ? err.message : String(err)
           }
@@ -488,7 +490,14 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
           if (ok) {
             set({ compactFailures: 0 })
             history = tail
-            pushNotice(COMPACT_NOTICE)
+            // notice + the handoff record itself: the locked one-liner stays
+            // verbatim on top, the actual summary rides beneath it (Alan's
+            // ruling 2026-12-28 — the artifact IS the point, not just a
+            // pointer to it). Ephemeral like the line; the durable record
+            // lives in cronus-memory.db.
+            pushNotice(
+              summary ? `${COMPACT_NOTICE}\n\n---\n\n${summary}` : COMPACT_NOTICE
+            )
           } else {
             const failures = get().compactFailures + 1
             set({ compactFailures: failures })
