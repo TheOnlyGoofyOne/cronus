@@ -378,8 +378,6 @@ function migrateFromJarvisX(): void {
   const newDir = app.getPath('userData')
   const oldDir = join(app.getPath('appData'), 'JARVIS X')
   if (!existsSync(oldDir)) return
-  const stripEnc = (v: unknown): string =>
-    typeof v === 'string' && !v.startsWith('enc:') ? v : ''
   try {
     const oldSettings = join(oldDir, 'jarvis-settings.json')
     const newSettings = join(newDir, 'cronus-settings.json')
@@ -390,15 +388,11 @@ function migrateFromJarvisX(): void {
       !existsSync(newSettings) &&
       !existsSync(`${newSettings}.bak`)
     ) {
+      // NUKE (2026-12-28): the legacy apiKeys strip is gone — those fields no
+      // longer exist; SettingsService strips any dead legacy keys it finds.
       const s = JSON.parse(readFileSync(oldSettings, 'utf-8')) as Record<string, unknown>
-      const apiKeys = (s.apiKeys ?? {}) as Record<string, unknown>
-      s.apiKeys = {
-        anthropic: stripEnc(apiKeys.anthropic),
-        openai: stripEnc(apiKeys.openai),
-        gemini: stripEnc(apiKeys.gemini)
-      }
       writeFileSync(newSettings, JSON.stringify(s, null, 2), 'utf-8')
-      console.log('[migrate] settings copied (encrypted keys require re-entry)')
+      console.log('[migrate] settings copied')
     }
     for (const [oldName, newName] of [
       ['jarvis-memory.db', 'cronus-memory.db'],

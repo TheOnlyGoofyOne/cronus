@@ -81,7 +81,6 @@ function toWire(system: string | undefined, messages: AgentMessage[]): OpenAIMes
 }
 
 export const openaiProvider: AIProvider = {
-  id: 'openai',
   supportsTools: true,
 
   async streamChat(req, ctx, emit, signal) {
@@ -101,7 +100,9 @@ export const openaiProvider: AIProvider = {
     }
     const url = hasRootPath ? `${base}/chat/completions` : `${base}/v1/chat/completions`
     if (!ctx.apiKey && !ctx.baseUrl) {
-      throw new Error('OpenAI API key is not set (Settings → AI Providers)')
+      throw new Error(
+        'No connection configured — add a model connection in Settings → Intelligence (Model Library)'
+      )
     }
 
     // local server: learn its real context window once (for the 📐 gauge)

@@ -18,13 +18,6 @@ const LEVELS: { id: ReasoningLevel; label: string }[] = [
   { id: 'xhigh', label: 'Extra high' }
 ]
 
-const PROVIDER_LABELS: Record<string, string> = {
-  anthropic: 'Claude',
-  openai: 'GPT',
-  gemini: 'Gemini',
-  ollama: 'Ollama'
-}
-
 export interface BrainInfo {
   label: string
   sub: string
@@ -35,8 +28,8 @@ export interface BrainInfo {
   defaultLevel?: ReasoningLevel
 }
 
-/** The brain actually active RIGHT NOW — the library wins, legacy provider/
- *  model is the fallback until the legacy fields are retired. */
+/** The brain actually active RIGHT NOW — NUKE (2026-12-28): the Model
+ *  Library is the ONLY source; no brain = an honest empty chip. */
 export function activeBrain(settings: Settings): BrainInfo {
   const lib = settings.modelLibrary
   const model = lib?.activeModelId
@@ -52,8 +45,8 @@ export function activeBrain(settings: Settings): BrainInfo {
     }
   }
   return {
-    label: `${PROVIDER_LABELS[settings.provider] ?? settings.provider} · ${settings.model}`,
-    sub: 'legacy provider settings',
+    label: 'No brain',
+    sub: 'add a model in Settings → Intelligence',
     contextWindow: 0,
     levels: [],
     defaultLevel: undefined

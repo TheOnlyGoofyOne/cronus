@@ -76,7 +76,6 @@ export const cronusApi = {
     /** COMPACT: summarize the evicted messages into the session record */
     compact: (evicted: CompactMessage[]): Promise<CompactResult> =>
       ipcRenderer.invoke(IPC.AI_COMPACT, evicted),
-    listOllamaModels: (): Promise<string[]> => ipcRenderer.invoke(IPC.OLLAMA_LIST_MODELS),
     /** MODEL-1b: auto-probe a connection (base URL + optional key) */
     probe: (baseUrl: string, apiKey?: string): Promise<ProbeResult> =>
       ipcRenderer.invoke(IPC.MODEL_PROBE, { baseUrl, apiKey }),

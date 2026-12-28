@@ -5,8 +5,6 @@ import { DEFAULT_PERSONALITY, type PersonalitySettings } from './personality'
 export type { PersonalitySettings } from './personality'
 import type { ToolGroupId } from './tools'
 
-export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'ollama'
-
 export type ThemeId = 'cyber-blue' | 'cosmic-blue' | 'crimson' | 'nebula-purple' | 'emerald' | 'arctic-white'
 
 export type AssistantState = 'idle' | 'listening' | 'thinking' | 'speaking'
@@ -102,8 +100,6 @@ export const ASSISTANT_MODES: { id: AssistantMode; label: string; hint: string }
 
 export interface ChatRequest {
   requestId: string
-  provider: ProviderId
-  model: string
   messages: ChatMessage[]
   system?: string
   mode?: AssistantMode
@@ -487,23 +483,6 @@ export interface ModelLibrary {
 }
 
 export interface Settings {
-  provider: ProviderId
-  /** the active model (for the current provider) */
-  model: string
-  /** the chosen model per provider — so switching providers restores your
-   *  last model for that provider instead of resetting to a default */
-  providerModels: Record<ProviderId, string>
-  apiKeys: { anthropic: string; openai: string; gemini: string }
-  /** Optional custom base URL for the OpenAI provider — point it at any
-   *  OpenAI-compatible local server (e.g. Basalt: http://127.0.0.1:8080).
-   *  Empty = api.openai.com. Local servers need no API key. */
-  openaiBaseUrl: string
-  ollamaUrl: string
-  /** Ollama context window in tokens — larger = more room for agentic
-   *  tool use (needs more VRAM). Acts as a baseline: the Ollama provider
-   *  automatically raises it to fit the active tool payload (so tool
-   *  definitions never truncate), but a larger value here always wins. */
-  ollamaNumCtx: number
   theme: ThemeId
   soundEnabled: boolean
   /** the centrepiece of the main view — the avatar or the classic orb */
@@ -550,9 +529,9 @@ export interface Settings {
   showUsageReceipts?: boolean
   /** the Phone Portal (CRN-5) — see PortalSettings */
   portal?: PortalSettings
-  /** MODEL-1: the Model Library — connections, models, active brain.
-   *  Legacy fields (provider/model/apiKeys/URLs) stay until the library UI
-   *  (MODEL-1c..e) fully replaces them; migration seeds this once. */
+  /** MODEL-1: the Model Library — the ONLY brain source (the legacy provider
+   *  stack was nuked 2026-12-28: no native adapters, no default models —
+   *  users add their own connections + models, local or cloud, OpenAI dialect) */
   modelLibrary?: ModelLibrary
   /** the assistant's persona — how it talks (preset + trait dials + nickname) */
   personality: PersonalitySettings
@@ -734,43 +713,11 @@ export interface McpPeerInfo {
   toolCount?: number
 }
 
-export const DEFAULT_MODELS: Record<ProviderId, string> = {
-  anthropic: 'claude-sonnet-5',
-  openai: 'gpt-4o',
-  gemini: 'gemini-2.0-flash',
-  ollama: 'llama3.2'
-}
-
-/**
- * Popular models offered in each provider's picker. The list is a
- * convenience — the field also accepts any custom model id the user
- * types. Ollama is populated live from the local server (installed
- * models), so its curated list is empty.
- */
-export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
-  anthropic: [
-    'claude-opus-4-8',
-    'claude-sonnet-5',
-    'claude-haiku-4-5',
-    'claude-opus-4-7',
-    'claude-fable-5'
-  ],
-  openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'o3', 'o4-mini'],
-  gemini: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'],
-  ollama: []
-}
-
 export const DEFAULT_SETTINGS: Settings = {
-  // MODEL-1: zero presets — the library starts empty; the one-time legacy
-  // migration (seedLibraryFromLegacy) carries over configured evidence only
+  // MODEL-1: zero presets — the library starts empty; every user adds their
+  // own connections + models (Settings → Intelligence). The legacy provider
+  // defaults (DEFAULT_MODELS/PROVIDER_MODELS) were deleted with the nuke.
   modelLibrary: { seeded: false, connections: [], models: [] },
-  provider: 'anthropic',
-  model: DEFAULT_MODELS.anthropic,
-  providerModels: { ...DEFAULT_MODELS },
-  apiKeys: { anthropic: '', openai: '', gemini: '' },
-  openaiBaseUrl: '',
-  ollamaUrl: 'http://localhost:11434',
-  ollamaNumCtx: 8192,
   theme: 'cyber-blue',
   soundEnabled: true,
   coreVisual: 'avatar',

@@ -184,7 +184,7 @@
   var pending={}, reqSeq=0;
   var sessions=[], activeId=null;
   var streamReqId=null, streamBubble=null, streamText='';
-  var publicSettings={provider:'ollama',model:'',mode:'chat',userName:''};
+  var publicSettings={brain:'',mode:'chat',userName:''}; // nuke 2026-12-28: provider/model gone — brain label from the Model Library
   var approvals=[];
   var historyMsgs=[]; // canonical [user/assistant] turns of the ACTIVE session
 
@@ -468,7 +468,7 @@
     var payload=historyMsgs.concat([{role:'user',content:text}]);
     historyMsgs.push({role:'user',content:text});
     req('ai.chat',{
-      requestId:rid, provider:publicSettings.provider, model:publicSettings.model,
+      requestId:rid,
       messages:payload, mode:currentMode
     }).catch(function(e){
       var b=addMsg('err'); b.textContent='⚠ '+(e.message||'chat failed');

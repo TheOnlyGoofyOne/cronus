@@ -1,12 +1,9 @@
-import type { Attachment, ProviderId, ReasoningLevel } from '@shared/types'
+import type { Attachment, ReasoningLevel } from '@shared/types'
 import type { AgentMessage, ToolCall, ToolDef } from '@shared/tools'
 
 export interface ProviderContext {
   apiKey: string
   baseUrl?: string
-  /** Ollama context window (num_ctx) — must fit the big system prompt +
-   *  tool definitions + tool results, or the model loses its tools */
-  numCtx?: number
 }
 
 /** One streamed model turn in the agent loop. */
@@ -52,7 +49,6 @@ export interface TurnResult {
  * deltas, and returns any tool calls the model made.
  */
 export interface AIProvider {
-  id: ProviderId
   /** whether this provider implementation supports tool use */
   supportsTools: boolean
   streamChat(

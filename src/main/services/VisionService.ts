@@ -3,46 +3,57 @@ import type { SettingsService } from './SettingsService'
 const MAX_TOKENS = 1024
 
 /**
- * "Cronus can see": one-shot multimodal analysis of a PNG using the
- * active provider (Claude / GPT / Gemini). Separate from the streaming
- * agent loop — a vision call is a tool, its answer a tool result.
+ * "Cronus can see": one-shot multimodal analysis of a PNG through the
+ * Model Library's ACTIVE brain. Separate from the streaming agent loop — a
+ * vision call is a tool, its answer a tool result.
+ *
+ * NUKE (2026-12-28): one path, the OpenAI dialect (image_url content parts).
+ * The three native-provider methods (Claude/GPT/Gemini) died with the legacy
+ * stack — vision now rides the same connection + wire id as chat, so any
+ * library model that accepts image parts can see. If the active brain can't,
+ * the error says so honestly.
  */
 export class VisionService {
   constructor(private readonly settings: SettingsService) {}
 
   async analyze(pngBase64: string, question: string): Promise<string> {
-    const s = this.settings.get()
     const q = question.trim() || 'Describe what you see on this screen, concisely.'
-
-    switch (s.provider) {
-      case 'anthropic':
-        return this.anthropic(s.apiKeys.anthropic, s.model, pngBase64, q)
-      case 'openai':
-        return this.openai(s.apiKeys.openai, s.model, pngBase64, q)
-      case 'gemini':
-        return this.gemini(s.apiKeys.gemini, s.model, pngBase64, q)
-      default:
-        throw new Error('Vision needs Claude, GPT or Gemini as the active provider')
+    const s = this.settings.get()
+    const lib = s.modelLibrary
+    const model = lib?.activeModelId
+      ? lib.models.find((m) => m.id === lib.activeModelId)
+      : undefined
+    const conn = model ? lib?.connections.find((c) => c.id === model.connectionId) : undefined
+    if (!model || !conn) {
+      throw new Error(
+        'Vision needs an active brain — add and activate a model in Settings → Intelligence (Model Library).'
+      )
     }
-  }
-
-  private async anthropic(key: string, model: string, data: string, q: string): Promise<string> {
-    if (!key) throw new Error('Anthropic API key is not set')
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    // same base-URL path rule as the chat client: a bare host keeps the
+    // legacy /v1 append; an SDK-style base that already carries an API-root
+    // path (.../v1 etc.) IS the root — append only the endpoint.
+    const base = (conn.baseUrl || '').replace(/\/+$/, '')
+    let hasRootPath = false
+    try {
+      hasRootPath = new URL(base).pathname.replace(/\/+$/, '').length > 0
+    } catch {
+      /* unparseable — treat as bare host */
+    }
+    const url = `${base}/${hasRootPath ? '' : 'v1/'}chat/completions`
+    const res = await fetch(url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01'
+        ...(conn.apiKey ? { authorization: `Bearer ${conn.apiKey}` } : {})
       },
       body: JSON.stringify({
-        model,
+        model: model.wireId,
         max_tokens: MAX_TOKENS,
         messages: [
           {
             role: 'user',
             content: [
-              { type: 'image', source: { type: 'base64', media_type: 'image/png', data } },
+              { type: 'image_url', image_url: { url: `data:image/png;base64,${pngBase64}` } },
               { type: 'text', text: q }
             ]
           }
@@ -50,59 +61,8 @@ export class VisionService {
       }),
       signal: AbortSignal.timeout(60_000)
     })
-    if (!res.ok) throw new Error(`Anthropic vision error ${res.status}`)
-    const body = (await res.json()) as { content?: { type: string; text?: string }[] }
-    return body.content?.find((c) => c.type === 'text')?.text ?? '(no answer)'
-  }
-
-  private async openai(key: string, model: string, data: string, q: string): Promise<string> {
-    if (!key) throw new Error('OpenAI API key is not set')
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model,
-        max_tokens: MAX_TOKENS,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'image_url', image_url: { url: `data:image/png;base64,${data}` } },
-              { type: 'text', text: q }
-            ]
-          }
-        ]
-      }),
-      signal: AbortSignal.timeout(60_000)
-    })
-    if (!res.ok) throw new Error(`OpenAI vision error ${res.status}`)
+    if (!res.ok) throw new Error(`Vision error ${res.status} from ${model.label} — the model may not accept images`)
     const body = (await res.json()) as { choices?: { message?: { content?: string } }[] }
     return body.choices?.[0]?.message?.content ?? '(no answer)'
-  }
-
-  private async gemini(key: string, model: string, data: string, q: string): Promise<string> {
-    if (!key) throw new Error('Gemini API key is not set')
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [{ inline_data: { mime_type: 'image/png', data } }, { text: q }]
-            }
-          ]
-        }),
-        signal: AbortSignal.timeout(60_000)
-      }
-    )
-    if (!res.ok) throw new Error(`Gemini vision error ${res.status}`)
-    const body = (await res.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[]
-    }
-    return (
-      body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') || '(no answer)'
-    )
   }
 }

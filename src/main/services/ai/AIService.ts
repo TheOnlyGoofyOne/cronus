@@ -16,7 +16,6 @@ import type {
   CompactResult,
   NotificationPayload,
   PersonalitySettings,
-  ProviderId,
   VoiceLanguageId
 } from '@shared/types'
 import { buildPersonaPrompt } from '@shared/personality'
@@ -31,10 +30,7 @@ import type {
 } from '@shared/tools'
 import { TOOL_GROUP_MEMBERS } from '@shared/tools'
 import type { AIProvider, ProviderContext } from './types'
-import { anthropicProvider } from './providers/anthropic'
 import { openaiProvider } from './providers/openai'
-import { geminiProvider } from './providers/gemini'
-import { ollamaProvider } from './providers/ollama'
 import { AGENTS, AGENT_ROLE_NAMES } from './agents'
 import type { SettingsService } from '../SettingsService'
 import type { ToolRegistry, ToolExecContext } from '../tools/ToolRegistry'
@@ -138,12 +134,10 @@ After acting, state the outcome in one or two sentences and stop. Never end a re
  * until the model answers in plain text. Everything is abortable.
  */
 export class AIService {
-  private readonly providers: Record<ProviderId, AIProvider> = {
-    anthropic: anthropicProvider,
-    openai: openaiProvider,
-    gemini: geminiProvider,
-    ollama: ollamaProvider
-  }
+  /** NUKE (2026-12-28): the legacy provider stack is gone — the
+   *  OpenAI-dialect client is the ONLY brain path, fed by the Model
+   *  Library's active model (connections + keys live there now). */
+  private readonly provider: AIProvider = openaiProvider
 
   private readonly inflight = new Map<string, AbortController>()
   private readonly pendingApprovals = new Map<
@@ -216,15 +210,28 @@ export class AIService {
   }
 
   async chat(win: BrowserWindow | null, req: ChatRequest): Promise<void> {
-    // MODEL-1b: library route wins when it resolves; legacy fields otherwise
+    // NUKE: the Model Library is the ONLY brain source — no legacy fallback.
+    // Unresolved route is a VISIBLE error, never a silent guess.
     const route = this.libraryRoute()
-    const provider = route ? this.providers.openai : this.providers[req.provider]
-    const activeModel = route ? route.model : req.model
+    if (!route) {
+      this.emit(
+        IPC.AI_ERROR,
+        {
+          requestId: req.requestId,
+          message:
+            'No active brain — add a connection and model in Settings → Intelligence (Model Library).'
+        } satisfies AIErrorEvent,
+        win
+      )
+      return
+    }
+    const provider = this.provider
+    const activeModel = route.model
     const controller = new AbortController()
     this.inflight.set(req.requestId, controller)
 
     const s = this.settings.get()
-    const ctx = route ? route.ctx : this.providerCtx(req.provider)
+    const ctx = route.ctx
     const workspaceRoot = await this.workspace.getRoot()
     // Autonomous Builder only takes effect in agent/ultra mode — chat never
     // auto-runs terminal/file mutations.
@@ -235,7 +242,6 @@ export class AIService {
       win,
       requestId: req.requestId,
       signal: controller.signal,
-      provider: route ? 'openai' : req.provider,
       model: activeModel,
       depth: 0,
       workspaceRoot,
@@ -304,11 +310,12 @@ export class AIService {
         s.personality
       ) + recalled + summarySection
     const maxRounds = mode === 'agent' || mode === 'ultra' ? MAX_AGENT_ROUNDS : MAX_TOOL_ROUNDS
-    // Local models get a curated toolset in chat mode (see ToolRegistry.defsFor);
-    // frontier providers always get the full catalog. Then the user's
-    // Settings → Tools group toggles prune further — a group toggled off
-    // disappears entirely (missing flag = on, so only explicit `false` hides).
-    let toolDefs = provider.supportsTools ? this.tools.defsFor(req.provider, mode) : undefined
+    // NUKE: every model gets the full tool catalog — the Ollama-curated local
+    // toolsets died with the legacy stack (small local models may want a
+    // curated set again: v2 concern). The user's Settings → Tools group
+    // toggles prune further — a group toggled off disappears entirely
+    // (missing flag = on, so only explicit `false` hides).
+    let toolDefs = provider.supportsTools ? this.tools.defsFor(mode) : undefined
     // MCP peers' tools merge in under their real names — same "merged, not
     // wrapped" pattern as skillsIndex(): pulled fresh every request so a peer
     // added/removed mid-session is live on the next turn.
@@ -462,7 +469,7 @@ export class AIService {
       // Research mode (and Ultra when it decided to research) → persist the
       // detailed answer to Notes so the user keeps it.
       if (fullText.trim() && (mode === 'research' || (mode === 'ultra' && researchUsed))) {
-        void this.saveResearchNote(win, lastUser?.content ?? '', fullText, req.provider, req.model)
+        void this.saveResearchNote(win, lastUser?.content ?? '', fullText)
       }
       this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
     } catch (err) {
@@ -500,8 +507,10 @@ export class AIService {
   async translate(text: string, target: VoiceLanguageId): Promise<string> {
     const clean = text.trim()
     if (!clean) return clean
-    const s = this.settings.get()
-    const provider = this.providers[s.provider]
+    // NUKE: the active library brain does the translating; no brain = no-op
+    const route = this.libraryRoute()
+    if (!route) return clean
+    const provider = this.provider
     const langName = target === 'hi' ? 'Hindi (Devanagari script)' : 'English'
     const system =
       `You are a translation engine. Translate the user's message into ${langName}. ` +
@@ -511,8 +520,8 @@ export class AIService {
     let out = ''
     try {
       await provider.streamChat(
-        { model: s.model, system, messages: [{ role: 'user', content: clean }], tools: undefined },
-        this.providerCtx(s.provider),
+        { model: route.model, system, messages: [{ role: 'user', content: clean }], tools: undefined },
+        route.ctx,
         (d) => {
           out += d
         },
@@ -538,10 +547,11 @@ export class AIService {
   async compactConversation(evicted: CompactMessage[]): Promise<CompactResult> {
     const clean = evicted.filter((m) => m.content.trim())
     if (clean.length === 0) return { ok: false, error: 'nothing to summarize' }
-    const s = this.settings.get()
-    // MODEL-1b: the summarizer brain follows the library's active model too
+    // NUKE: the summarizer brain IS the library's active model — no legacy path
     const route = this.libraryRoute()
-    const provider = route ? this.providers.openai : this.providers[s.provider]
+    if (!route)
+      return { ok: false, error: 'no active brain — add a model in Settings → Intelligence' }
+    const provider = this.provider
     const prior = this.memory.getSummary()
     const transcript = clean.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n\n')
     const system = [
@@ -564,12 +574,12 @@ export class AIService {
     try {
       await provider.streamChat(
         {
-          model: route ? route.model : s.model,
+          model: route.model,
           system,
           messages: [{ role: 'user', content: `PRIOR SUMMARY (merge):\n${prior || '(none)'}\n\nEXCERPT TO SUMMARIZE:\n${transcript}` }],
           tools: undefined
         },
-        route ? route.ctx : this.providerCtx(s.provider),
+        route.ctx,
         (d) => {
           out += d
         },
@@ -704,8 +714,12 @@ export class AIService {
     const def = AGENTS[role]
     const agentId = randomUUID()
     const { win, requestId } = parent
-    const provider = this.providers[parent.provider]
-    const ctx = this.providerCtx(parent.provider)
+    // NUKE: sub-agents ride the library's active brain like everything else
+    const route = this.libraryRoute()
+    if (!route)
+      return 'Agent failed: no active brain — add a model in Settings → Intelligence.'
+    const provider = this.provider
+    const ctx = route.ctx
     const execCtx: ToolExecContext = { ...parent, depth: parent.depth + 1 }
 
     this.sendAgentEvent(win, { requestId, agentId, role, status: 'started', task })
@@ -743,23 +757,12 @@ export class AIService {
     }
   }
 
-  private providerCtx(provider: ProviderId): ProviderContext {
-    const s = this.settings.get()
-    return {
-      apiKey: provider === 'ollama' ? '' : s.apiKeys[provider as keyof typeof s.apiKeys] ?? '',
-      baseUrl:
-        provider === 'ollama' ? s.ollamaUrl : provider === 'openai' ? s.openaiBaseUrl || undefined : undefined,
-      numCtx: provider === 'ollama' ? s.ollamaNumCtx : undefined
-    }
-  }
-
   /**
-   * MODEL-1b: when the Model Library has a resolvable active model, the
-   * library WINS over the legacy provider/model fields — every dialect ships
-   * through the one OpenAI-compatible client (the connection's baseUrl +
-   * key + the model's wire id). The legacy path stays as fallback until the
-   * brain switcher (MODEL-1e) retires it. Returns null when the library is
-   * empty, unseeded, or its activeModelId is stale.
+   * NUKE (2026-12-28): THE route — the Model Library's active model IS the
+   * brain. Every turn (chat, translate, compaction, research reports,
+   * sub-agents) resolves through here; when nothing resolves the caller
+   * surfaces a visible error — there is no legacy fallback anymore.
+   * Returns null when the library is empty or its activeModelId is stale.
    */
   private libraryRoute(): { model: string; ctx: ProviderContext } | null {
     const s = this.settings.get()
@@ -770,7 +773,7 @@ export class AIService {
     if (!model || !conn) return null
     return {
       model: model.wireId,
-      ctx: { apiKey: conn.apiKey || '', baseUrl: conn.baseUrl, numCtx: undefined }
+      ctx: { apiKey: conn.apiKey || '', baseUrl: conn.baseUrl }
     }
   }
 
@@ -850,13 +853,11 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
   private async saveResearchNote(
     win: BrowserWindow | null,
     query: string,
-    content: string,
-    provider: ProviderId,
-    model: string
+    content: string
   ): Promise<void> {
     try {
       // reformat the conversational answer into a clean, structured report doc
-      const report = await this.formatResearchReport(query, content, provider, model)
+      const report = await this.formatResearchReport(query, content)
       // title: the report's first markdown heading, else the user's question
       const heading = /^\s*#{1,3}\s+(.+?)\s*$/m.exec(report)?.[1]
       const title = (heading || query || 'Research')
@@ -884,15 +885,13 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
    * with a title, summary, organized sections and sources, with no chat
    * pleasantries. Falls back to the original text if the pass fails.
    */
-  private async formatResearchReport(
-    query: string,
-    content: string,
-    providerId: ProviderId,
-    model: string
-  ): Promise<string> {
+  private async formatResearchReport(query: string, content: string): Promise<string> {
     const clean = content.trim()
     if (!clean) return clean
-    const provider = this.providers[providerId]
+    // NUKE: the report formatter rides the active library brain
+    const route = this.libraryRoute()
+    if (!route) return clean
+    const provider = this.provider
     const hindi = /[ऀ-ॿ]/.test(clean)
     const date = new Date().toLocaleDateString('en-US', {
       year: 'numeric',
@@ -918,12 +917,12 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     try {
       await provider.streamChat(
         {
-          model,
+          model: route.model,
           system,
           messages: [{ role: 'user', content: `Topic: ${query}\n\nRaw findings:\n${clean}` }],
           tools: undefined
         },
-        this.providerCtx(providerId),
+        route.ctx,
         (d) => {
           out += d
         },

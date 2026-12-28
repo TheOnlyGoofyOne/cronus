@@ -1,56 +1,34 @@
 import type { SettingsService } from './SettingsService'
 
-/**
- * Text embeddings for memory recall. Tries OpenAI first (best quality,
- * needs the key the STT path already uses), then a local Ollama
- * embedding model. Returns null when neither is available — recall then
- * falls back to keyword scoring, so memory still works keyless.
- */
+/** NUKE (2026-12-28): the legacy OpenAI-key branch died with the provider
+ *  stack. Embeddings are now INFRASTRUCTURE, not a brain: nomic-embed-text
+ *  on the local Ollama server (LEARN-59 design) — the localhost constant is
+ *  deliberate, not "hardcoded provider stuff". When Ollama or the model is
+ *  absent, embed() returns null and memory recall falls back to keyword
+ *  scoring, so the app works keyless and serverless. */
+const OLLAMA_BASE = 'http://127.0.0.1:11434'
+
 export class EmbeddingService {
   private ollamaBroken = false
 
   constructor(private readonly settings: SettingsService) {}
 
   async embed(text: string): Promise<number[] | null> {
-    const s = this.settings.get()
-
-    if (s.apiKeys.openai) {
-      try {
-        const res = await fetch('https://api.openai.com/v1/embeddings', {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            authorization: `Bearer ${s.apiKeys.openai}`
-          },
-          body: JSON.stringify({ model: 'text-embedding-3-small', input: text.slice(0, 8000) }),
-          signal: AbortSignal.timeout(15_000)
-        })
-        if (res.ok) {
-          const body = (await res.json()) as { data?: { embedding?: number[] }[] }
-          return body.data?.[0]?.embedding ?? null
-        }
-      } catch {
-        /* fall through to ollama */
+    if (this.ollamaBroken) return null
+    try {
+      const res = await fetch(`${OLLAMA_BASE}/api/embeddings`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'nomic-embed-text', prompt: text.slice(0, 8000) }),
+        signal: AbortSignal.timeout(15_000)
+      })
+      if (res.ok) {
+        const body = (await res.json()) as { embedding?: number[] }
+        if (body.embedding?.length) return body.embedding
       }
-    }
-
-    if (!this.ollamaBroken) {
-      try {
-        const base = s.ollamaUrl.replace(/\/$/, '')
-        const res = await fetch(`${base}/api/embeddings`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ model: 'nomic-embed-text', prompt: text.slice(0, 8000) }),
-          signal: AbortSignal.timeout(15_000)
-        })
-        if (res.ok) {
-          const body = (await res.json()) as { embedding?: number[] }
-          if (body.embedding?.length) return body.embedding
-        }
-        this.ollamaBroken = true // model missing or server absent; stop retrying
-      } catch {
-        this.ollamaBroken = true
-      }
+      this.ollamaBroken = true // model missing or server absent; stop retrying
+    } catch {
+      this.ollamaBroken = true
     }
     return null
   }

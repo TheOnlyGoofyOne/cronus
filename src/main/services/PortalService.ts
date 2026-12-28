@@ -6,7 +6,7 @@ import { app } from 'electron'
 import type { AddressInfo } from 'net'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { IPC, type ApprovalDecision } from '@shared/ipc'
-import type { ChatRequest, ProviderId, AssistantMode, PortalStatus } from '@shared/types'
+import type { ChatRequest, AssistantMode, PortalStatus } from '@shared/types'
 import type { SettingsService } from './SettingsService'
 import type { AIService } from './ai/AIService'
 import type { MemoryService } from './MemoryService'
@@ -42,7 +42,8 @@ import { PORTAL_ASSETS } from './portal/portalAssets'
  *  - The route table is closed: unknown methods get an error, period.
  */
 
-const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'gemini', 'ollama']
+// NUKE (2026-12-28): PROVIDER_IDS died with the legacy stack — the brain is
+// whatever the Model Library says is active, resolved inside AIService.
 const MODE_IDS: AssistantMode[] = ['chat', 'agent', 'research', 'ultra']
 
 /** AI channels mirrored from AIService to authenticated portal sockets. */
@@ -380,12 +381,10 @@ export class PortalService {
         const req = p as unknown as Partial<ChatRequest>
         if (!req.requestId || typeof req.requestId !== 'string') throw new Error('requestId required')
         if (!Array.isArray(req.messages)) throw new Error('messages must be an array')
-        const provider = (PROVIDER_IDS.includes(req.provider as ProviderId) ? req.provider : settings.get().provider) as ProviderId
-        const model = typeof req.model === 'string' && req.model ? req.model : settings.get().model
         const mode = (MODE_IDS.includes(req.mode as AssistantMode) ? req.mode : settings.get().assistantMode) as AssistantMode
         // win = null: portal-initiated turns have no desktop window; the
         // mirror delivers every event to the socket instead.
-        void ai.chat(null, req as ChatRequest & { provider: ProviderId; model: string; mode: AssistantMode })
+        void ai.chat(null, req as ChatRequest & { mode: AssistantMode })
         return req.requestId
       }
       case 'ai.abort':
@@ -406,8 +405,15 @@ export class PortalService {
       case 'settings.public': {
         const s = settings.get()
         return {
-          provider: s.provider,
-          model: s.model,
+          // NUKE: provider/model are gone — the page shows the library's
+          // active brain label instead
+          brain: (() => {
+            const lib = s.modelLibrary
+            const m = lib?.activeModelId
+              ? lib.models.find((x) => x.id === lib.activeModelId)
+              : undefined
+            return m?.label ?? ''
+          })(),
           mode: s.assistantMode,
           userName: s.userName,
           locationLabel: s.location?.label ?? ''

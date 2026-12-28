@@ -36,8 +36,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const next = {
       ...cur,
       ...patch,
-      apiKeys: { ...cur.apiKeys, ...patch.apiKeys },
-      providerModels: { ...cur.providerModels, ...patch.providerModels },
       location: { ...cur.location, ...patch.location },
       voice: { ...cur.voice, ...patch.voice },
       personality: patch.personality

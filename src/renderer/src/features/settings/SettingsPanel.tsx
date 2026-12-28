@@ -1,15 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  DEFAULT_MODELS,
-  PROVIDER_MODELS,
   VOICE_LANGUAGES,
   type GithubIdentity,
   type LibraryModel,
   type ModelConnection,
   type ModelLibrary,
   type ProbeResult,
-  type ProviderId,
   type ReasoningLevel,
   type McpPeerInfo,
   type PortalStatus,
@@ -106,8 +103,6 @@ export function SettingsPanel(): React.JSX.Element {
   const { settings, update } = useSettingsStore()
   const [search, setSearch] = useState('')
   const [activeGroup, setActiveGroup] = useState<GroupId>('personal') // matches GROUPS[0] — Personalization leads
-  const [ollamaModels, setOllamaModels] = useState<string[]>([])
-  const [customModel, setCustomModel] = useState(false)
   const [workspaceRoot, setWorkspaceRoot] = useState('')
   const [notesFolder, setNotesFolder] = useState('')
   const [skills, setSkills] = useState<SkillInfo[]>([])
@@ -227,23 +222,7 @@ export function SettingsPanel(): React.JSX.Element {
     return window.cronus.mcp.onPeerStatus(setMcpPeers)
   }, [activePanel])
 
-  // auto-detect installed Ollama models — refetched every time the panel
-  // opens (and on provider change) so newly-pulled models show up, and a
-  // transient empty result (Ollama not warmed up yet at boot) is retried
-  // instead of leaving the dropdown stuck on a single model
   const settingsOpen = activePanel === 'settings'
-  useEffect(() => {
-    if (settingsOpen && settings.provider === 'ollama') {
-      void window.cronus.ai
-        .listOllamaModels()
-        .then((m) => setOllamaModels((prev) => (m.length ? m : prev)))
-    }
-  }, [settingsOpen, settings.provider])
-
-  // leave "custom" mode automatically when switching providers
-  useEffect(() => {
-    setCustomModel(false)
-  }, [settings.provider])
 
   // resolve the effective workspace folder (default is filled in by main)
   useEffect(() => {
@@ -290,12 +269,6 @@ export function SettingsPanel(): React.JSX.Element {
       void update({ notesFolder: dir })
     })
   }
-
-  const setModel = (model: string): void =>
-    void update({
-      model,
-      providerModels: { ...settings.providerModels, [settings.provider]: model }
-    })
 
   // MODEL-1c: Test-probe a connection and seed the discovered models into the
   // library (Alan's ruling 3: probing fills real context windows). Takes the
@@ -1003,163 +976,6 @@ export function SettingsPanel(): React.JSX.Element {
             </div>
           )
         }
-      },
-      {
-        id: 'provider',
-        label: 'AI Provider',
-        group: 'intelligence',
-        hint: 'The brain CRONUS thinks with',
-        keywords: 'ai provider model claude gpt gemini ollama llm',
-        render: () => (
-          <select
-            value={settings.provider}
-            onChange={(e) => {
-              const provider = e.target.value as ProviderId
-              // restore this provider's last model instead of resetting
-              const model = settings.providerModels[provider] ?? DEFAULT_MODELS[provider]
-              void update({ provider, model })
-            }}
-            className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
-          >
-            <option value="anthropic">Anthropic — Claude</option>
-            <option value="openai">OpenAI — GPT</option>
-            <option value="gemini">Google — Gemini</option>
-            <option value="ollama">Ollama — Local</option>
-          </select>
-        )
-      },
-      {
-        id: 'model',
-        label: 'Model',
-        group: 'intelligence',
-        hint: 'Saved separately for each provider',
-        keywords: 'model name version claude gpt gemini ollama llm dropdown custom',
-        // dropdown of popular models (installed models for Ollama), plus a
-        // "custom" escape hatch to type any model id. Saved per provider.
-        render: () => {
-          const base =
-            settings.provider === 'ollama' ? ollamaModels : PROVIDER_MODELS[settings.provider]
-          // always include the current model so it shows selected even if custom
-          const options = base.includes(settings.model)
-            ? base
-            : [settings.model, ...base].filter(Boolean)
-
-          if (customModel) {
-            return (
-              <div className="flex items-center gap-2">
-                {textInput(settings.model, setModel, DEFAULT_MODELS[settings.provider])}
-                <button
-                  onClick={() => setCustomModel(false)}
-                  className="shrink-0 rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
-                >
-                  List
-                </button>
-              </div>
-            )
-          }
-          return (
-            <select
-              value={settings.model}
-              onChange={(e) => {
-                if (e.target.value === '__custom__') setCustomModel(true)
-                else setModel(e.target.value)
-              }}
-              className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
-            >
-              {options.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-              <option value="__custom__">✎ Custom model…</option>
-            </select>
-          )
-        }
-      },
-      {
-        id: 'key-anthropic',
-        label: 'Anthropic API Key',
-        group: 'intelligence',
-        keywords: 'api key anthropic claude secret',
-        render: () =>
-          textInput(
-            settings.apiKeys.anthropic,
-            (v) => void update({ apiKeys: { ...settings.apiKeys, anthropic: v } }),
-            'sk-ant-…',
-            true
-          )
-      },
-      {
-        id: 'key-openai',
-        label: 'OpenAI API Key',
-        group: 'intelligence',
-        keywords: 'api key openai gpt secret',
-        render: () =>
-          textInput(
-            settings.apiKeys.openai,
-            (v) => void update({ apiKeys: { ...settings.apiKeys, openai: v } }),
-            'sk-…',
-            true
-          )
-      },
-      {
-        id: 'key-gemini',
-        label: 'Gemini API Key',
-        group: 'intelligence',
-        keywords: 'api key gemini google secret',
-        render: () =>
-          textInput(
-            settings.apiKeys.gemini,
-            (v) => void update({ apiKeys: { ...settings.apiKeys, gemini: v } }),
-            'AIza…',
-            true
-          )
-      },
-      {
-        id: 'openai-url',
-        label: 'OpenAI Base URL',
-        group: 'intelligence',
-        hint: 'Leave empty for cloud OpenAI. For local OpenAI-compatible servers (Basalt, LM Studio, vLLM): http://127.0.0.1:8080 — no API key needed.',
-        keywords: 'openai base url endpoint local basalt vllm lmstudio compatible',
-        when: settings.provider === 'openai',
-        render: () =>
-          textInput(
-            settings.openaiBaseUrl,
-            (v) => void update({ openaiBaseUrl: v }),
-            'https://api.openai.com (empty = default)'
-          )
-      },
-      {
-        id: 'ollama-url',
-        label: 'Ollama URL',
-        group: 'intelligence',
-        when: settings.provider === 'ollama',
-        keywords: 'ollama local url endpoint',
-        render: () =>
-          textInput(settings.ollamaUrl, (v) => void update({ ollamaUrl: v }), 'http://localhost:11434')
-      },
-      {
-        id: 'ollama-ctx',
-        label: 'Ollama Context',
-        group: 'intelligence',
-        hint: 'Larger contexts need more VRAM',
-        when: settings.provider === 'ollama',
-        keywords: 'ollama context window num_ctx tokens agentic tools memory size',
-        render: () => (
-          <select
-            value={String(settings.ollamaNumCtx)}
-            onChange={(e) => void update({ ollamaNumCtx: Number(e.target.value) })}
-            className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
-          >
-            <option value="4096">4096 — light (less VRAM)</option>
-            <option value="8192">8192 — recommended for tools</option>
-            <option value="16384">16384 — long tasks (more VRAM)</option>
-            <option value="32768">32768 — big tasks (lots of VRAM)</option>
-            <option value="65536">65536 — huge tasks (VRAM heavy)</option>
-            <option value="98304">98304 — qwen4 full (96K max)</option>
-            <option value="131072">131072 — 128K (over qwen4 max)</option>
-          </select>
-        )
       },
       {
         id: 'voice-replies',
@@ -2523,7 +2339,7 @@ export function SettingsPanel(): React.JSX.Element {
     // "Add MCP Peer" button froze its form to null and painted nothing). The
     // eslint-disable stays ONLY as a guard against future accidental deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, update, ollamaModels, customModel, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting, libForm, libFormEditing, libAddError])
+  }, [settings, update, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting, libForm, libFormEditing, libAddError])
 
   const query = search.trim().toLowerCase()
   const searching = query.length > 0

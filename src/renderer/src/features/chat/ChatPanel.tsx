@@ -601,7 +601,7 @@ export function ChatPanel(): React.JSX.Element {
             )}
           </div>
           <p className="mt-1.5 px-1 font-mono text-[10px] text-dim">
-            {settings.model} · Enter to send · Shift+Enter for newline · 📎 to attach
+            {activeBrain(settings).label} · Enter to send · Shift+Enter for newline · 📎 to attach
           </p>
         </div>
       </Glass>

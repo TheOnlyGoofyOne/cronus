@@ -546,10 +546,10 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
         .slice(-CONTEXT_WINDOW)
     }
 
+    // NUKE (2026-12-28): no provider/model on the wire anymore — the main
+    // process routes through the Model Library's active brain.
     await window.cronus.ai.chat({
       requestId,
-      provider: settings.provider,
-      model: settings.model,
       messages: history,
       mode: settings.assistantMode,
       // MODEL-1e: the session's reasoning override rides every request
