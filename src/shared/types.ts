@@ -135,18 +135,13 @@ export interface WeatherInfo {
 
 export type TtsProviderId = 'windows' | 'elevenlabs' | 'piper' | 'cosyvoice' | 'kokoro'
 
-/** Speech-to-text engine the mic uses. Cloud APIs are built in (they carry
- *  real integrations: keys, translation endpoints, model ids); every
- *  local/network engine is a CUSTOM engine under Voice & Speech → Custom
- *  STT Engines — the two house defaults ship seeded, and anyone else can
- *  add their own server. 'custom' points at customSttEngineId. */
-export type SttProviderId = 'openai' | 'groq' | 'elevenlabs' | 'custom'
-
-export const STT_PROVIDERS: { id: SttProviderId; label: string }[] = [
-  { id: 'openai', label: 'OpenAI Whisper — accurate (OpenAI key)' },
-  { id: 'groq', label: 'Groq Whisper — free & fast (free Groq key)' },
-  { id: 'elevenlabs', label: 'ElevenLabs Scribe — multilingual (ElevenLabs key)' }
-]
+/** Speech-to-text engine the mic uses. CUSTOM ONLY (Alan's ruling,
+ *  2026-12-27): no hardcoded cloud providers, no API keys — every engine is
+ *  an entry in customSttEngines (seeded house defaults + user-added servers)
+ *  and customSttEngineId picks the active one. Legacy provider ids
+ *  ('openai'/'groq'/'elevenlabs'/'local'/'cohere-nano') are migrated onto a
+ *  seeded engine by SettingsService. */
+export type SttProviderId = 'custom'
 
 /** A speech-to-text engine Alan added himself (Voice & Speech settings). */
 export interface CustomSttEngine {
@@ -246,8 +241,6 @@ export interface VoiceSettings {
   customSttEngineId: string
   /** one-time seed migration ran — never re-seed after the user removes one */
   sttSeeded?: boolean
-  /** Groq API key (free Whisper large-v3) — encrypted at rest */
-  groqApiKey: string
   /**
    * Unified conversation language — drives speech-to-text transcription, the
    * reply language, and the wake-word acknowledgement. Independent of the TTS
@@ -270,9 +263,10 @@ export interface VoiceSettings {
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   voiceReplies: true,
   handsFree: false,
-  sttProvider: 'openai',
+  sttProvider: 'custom',
   // house defaults ship as seed custom engines (editable/removable like any
-  // other — a fresh install works offline with no API keys)
+  // other — a fresh install works offline with no API keys). Default picks
+  // the CPU engine so STT never competes with the brain for VRAM.
   customSttEngines: [
     {
       id: 'whisper3cuda',
@@ -287,8 +281,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
       format: 'raw'
     }
   ],
-  customSttEngineId: '',
-  groqApiKey: '',
+  customSttEngineId: 'cohere-nano',
   language: 'en',
   ttsProvider: 'windows',
   cosyUrl: 'http://127.0.0.1:8001',

@@ -5,13 +5,12 @@ import { BUNDLED_VOICES, DEFAULT_SETTINGS, DEFAULT_PORTAL_SETTINGS, DEFAULT_VOIC
 import { normalizePersonality } from '@shared/personality'
 import { decryptOrNull, encryptText, isEncrypted } from './secureText'
 
-type SecretKey = 'anthropic' | 'openai' | 'gemini' | 'elevenLabsKey' | 'groqKey' | 'githubToken'
+type SecretKey = 'anthropic' | 'openai' | 'gemini' | 'elevenLabsKey' | 'githubToken'
 const SECRET_KEYS: SecretKey[] = [
   'anthropic',
   'openai',
   'gemini',
   'elevenLabsKey',
-  'groqKey',
   'githubToken'
 ]
 
@@ -71,7 +70,6 @@ export class SettingsService {
       }
     }
     if (patch.voice?.elevenLabsKey !== undefined) this.locked.delete('elevenLabsKey')
-    if (patch.voice?.groqApiKey !== undefined) this.locked.delete('groqKey')
     if (patch.github?.token !== undefined) this.locked.delete('githubToken')
 
     // personality has a nested traits map — deep-merge so a partial patch
@@ -225,20 +223,29 @@ export class SettingsService {
           merged.voice.customSttEngines = [...merged.voice.customSttEngines, seed]
         }
       }
-      const legacy = merged.voice.sttProvider as string
-      if (legacy === 'local' || legacy === 'cohere-nano') {
-        const port = legacy === 'local' ? ':8901' : ':8902'
-        const match = merged.voice.customSttEngines.find((e) => e.baseUrl.includes(port))
-        merged.voice.sttProvider = 'custom'
-        merged.voice.customSttEngineId = match?.id ?? ''
-      }
       merged.voice.sttSeeded = true
+    }
+    // migrate: cloud STT providers were yanked entirely (Alan's custom-only
+    // ruling, 2026-12-27) — every legacy selection lands on the closest
+    // seeded engine (:8901 for 'local', :8902 for 'cohere-nano', else the
+    // CPU default), runs regardless of the seed flag
+    if ((merged.voice.sttProvider as string) !== 'custom') {
+      const legacy = merged.voice.sttProvider as string
+      const port = legacy === 'local' ? ':8901' : legacy === 'cohere-nano' ? ':8902' : ''
+      const match = port
+        ? merged.voice.customSttEngines.find((e) => e.baseUrl.includes(port))
+        : undefined
+      merged.voice.sttProvider = 'custom'
+      merged.voice.customSttEngineId =
+        match?.id ??
+        (merged.voice.customSttEngines.some((e) => e.id === 'cohere-nano')
+          ? 'cohere-nano'
+          : (merged.voice.customSttEngines[0]?.id ?? ''))
     }
     this.resolveSecret(merged, 'anthropic', merged.apiKeys.anthropic)
     this.resolveSecret(merged, 'openai', merged.apiKeys.openai)
     this.resolveSecret(merged, 'gemini', merged.apiKeys.gemini)
     this.resolveSecret(merged, 'elevenLabsKey', merged.voice.elevenLabsKey)
-    this.resolveSecret(merged, 'groqKey', merged.voice.groqApiKey)
     this.resolveSecret(merged, 'githubToken', merged.github.token)
     if (this.locked.size > 0) {
       console.warn(
@@ -263,7 +270,6 @@ export class SettingsService {
 
   private assignSecret(target: Settings, key: SecretKey, value: string): void {
     if (key === 'elevenLabsKey') target.voice.elevenLabsKey = value
-    else if (key === 'groqKey') target.voice.groqApiKey = value
     else if (key === 'githubToken') target.github.token = value
     else target.apiKeys[key] = value
   }
@@ -295,8 +301,7 @@ export class SettingsService {
       },
       voice: {
         ...this.cache.voice,
-        elevenLabsKey: this.secretForDisk('elevenLabsKey', this.cache.voice.elevenLabsKey),
-        groqApiKey: this.secretForDisk('groqKey', this.cache.voice.groqApiKey)
+        elevenLabsKey: this.secretForDisk('elevenLabsKey', this.cache.voice.elevenLabsKey)
       },
       github: {
         ...this.cache.github,

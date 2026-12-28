@@ -5,7 +5,6 @@ import {
   DEFAULT_MODELS,
   ELEVEN_MODELS,
   PROVIDER_MODELS,
-  STT_PROVIDERS,
   VOICE_LANGUAGES,
   type ElevenVoice,
   type GithubIdentity,
@@ -15,7 +14,6 @@ import {
   type PortalSettings,
   type Settings,
   type SkillInfo,
-  type SttProviderId,
   type ThemeId,
   type TtsProviderId,
   type VoiceLanguageId
@@ -547,46 +545,31 @@ export function SettingsPanel(): React.JSX.Element {
         label: 'Speech-to-Text Engine',
         group: 'voice',
         keywords:
-          'speech to text stt transcription mic whisper openai groq elevenlabs scribe free source voice input dictation',
+          'speech to text stt transcription mic whisper source voice input dictation custom engine local server',
         render: () => {
+          // custom-only (Alan's ruling 2026-12-27): no built-in cloud
+          // providers — the dropdown IS the custom engine list
           const engines = settings.voice.customSttEngines
-          const value =
-            settings.voice.sttProvider === 'custom' && settings.voice.customSttEngineId
-              ? `custom:${settings.voice.customSttEngineId}`
-              : settings.voice.sttProvider
           return (
             <select
-              value={value}
-              onChange={(e) => {
-                const v = e.target.value
-                if (v.startsWith('custom:')) {
-                  void update({
-                    voice: {
-                      ...settings.voice,
-                      sttProvider: 'custom',
-                      customSttEngineId: v.slice('custom:'.length)
-                    }
-                  })
-                } else {
-                  void update({ voice: { ...settings.voice, sttProvider: v as SttProviderId } })
-                }
-              }}
+              value={settings.voice.customSttEngineId}
+              onChange={(e) =>
+                void update({
+                  voice: {
+                    ...settings.voice,
+                    sttProvider: 'custom',
+                    customSttEngineId: e.target.value
+                  }
+                })
+              }
               className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
             >
-              {STT_PROVIDERS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
+              {engines.length === 0 && <option value="">No engines — add one below</option>}
+              {engines.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
                 </option>
               ))}
-              {engines.length > 0 && (
-                <optgroup label="Custom engines">
-                  {engines.map((e) => (
-                    <option key={e.id} value={`custom:${e.id}`}>
-                      {e.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
             </select>
           )
         }
@@ -803,31 +786,6 @@ export function SettingsPanel(): React.JSX.Element {
         }
       },
       {
-        id: 'groq-key',
-        label: 'Groq API Key',
-        group: 'voice',
-        keywords: 'groq api key whisper stt speech free source secret',
-        when: settings.voice.sttProvider === 'groq',
-        render: () => (
-          <div className="flex flex-col gap-1.5">
-            {textInput(
-              settings.voice.groqApiKey,
-              (v) => void update({ voice: { ...settings.voice, groqApiKey: v } }),
-              'gsk_…',
-              true
-            )}
-            <button
-              onClick={() =>
-                void window.cronus.commands.run('open-url', 'https://console.groq.com/keys')
-              }
-              className="self-start font-ui text-[10px] text-dim underline-offset-2 hover:text-body hover:underline"
-            >
-              Get a free Groq API key →
-            </button>
-          </div>
-        )
-      },
-      {
         id: 'tts-provider',
         label: 'Voice Engine',
         group: 'voice',
@@ -854,11 +812,10 @@ export function SettingsPanel(): React.JSX.Element {
         id: 'elevenlabs-key',
         label: 'ElevenLabs API Key',
         group: 'voice',
-        keywords: 'elevenlabs api key voice tts stt scribe speech secret',
-        // needed for ElevenLabs TTS and/or ElevenLabs speech-to-text
-        when:
-          settings.voice.ttsProvider === 'elevenlabs' ||
-          settings.voice.sttProvider === 'elevenlabs',
+        keywords: 'elevenlabs api key voice tts speech secret',
+        // needed for ElevenLabs TTS only — STT is custom-engine-only now
+        // (Alan's ruling 2026-12-27; the Scribe provider was removed)
+        when: settings.voice.ttsProvider === 'elevenlabs',
         render: () =>
           textInput(
             settings.voice.elevenLabsKey,
