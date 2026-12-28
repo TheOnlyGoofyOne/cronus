@@ -397,8 +397,6 @@ function migrateFromJarvisX(): void {
         openai: stripEnc(apiKeys.openai),
         gemini: stripEnc(apiKeys.gemini)
       }
-      const voice = s.voice as Record<string, unknown> | undefined
-      if (voice) voice.elevenLabsKey = stripEnc(voice.elevenLabsKey)
       writeFileSync(newSettings, JSON.stringify(s, null, 2), 'utf-8')
       console.log('[migrate] settings copied (encrypted keys require re-entry)')
     }

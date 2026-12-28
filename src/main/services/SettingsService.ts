@@ -1,18 +1,12 @@
 import { app } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join, dirname } from 'path'
-import { BUNDLED_VOICES, DEFAULT_SETTINGS, DEFAULT_PORTAL_SETTINGS, DEFAULT_VOICE_SETTINGS, voiceLanguageOf, type Settings } from '@shared/types'
+import { DEFAULT_SETTINGS, DEFAULT_PORTAL_SETTINGS, DEFAULT_VOICE_SETTINGS, voiceLanguageOf, type Settings } from '@shared/types'
 import { normalizePersonality } from '@shared/personality'
 import { decryptOrNull, encryptText, isEncrypted } from './secureText'
 
-type SecretKey = 'anthropic' | 'openai' | 'gemini' | 'elevenLabsKey' | 'githubToken'
-const SECRET_KEYS: SecretKey[] = [
-  'anthropic',
-  'openai',
-  'gemini',
-  'elevenLabsKey',
-  'githubToken'
-]
+type SecretKey = 'anthropic' | 'openai' | 'gemini' | 'githubToken'
+const SECRET_KEYS: SecretKey[] = ['anthropic', 'openai', 'gemini', 'githubToken']
 
 /**
  * Persists a single JSON settings document under userData. API keys are
@@ -69,7 +63,6 @@ export class SettingsService {
         if (patch.apiKeys[k] !== undefined) this.locked.delete(k)
       }
     }
-    if (patch.voice?.elevenLabsKey !== undefined) this.locked.delete('elevenLabsKey')
     if (patch.github?.token !== undefined) this.locked.delete('githubToken')
 
     // personality has a nested traits map — deep-merge so a partial patch
@@ -193,22 +186,11 @@ export class SettingsService {
     // migrate the old hard-coded Ollama default → the new one
     if (merged.providerModels.ollama === 'llama3.1') merged.providerModels.ollama = 'llama3.2'
     if (merged.provider === 'ollama' && merged.model === 'llama3.1') merged.model = 'llama3.2'
-    // migrate old absolute Piper paths → the bundled voice picker: if the
-    // stored model path names a bundled voice, adopt it as piperVoiceId and
-    // drop the absolute paths so the new voice dropdown drives synthesis
-    if (raw.voice?.piperVoiceId === undefined && merged.voice.piperModelPath) {
-      const stem = merged.voice.piperModelPath.replace(/\\/g, '/').split('/').pop()?.replace(/\.onnx$/i, '')
-      const known = BUNDLED_VOICES.find((v) => v.id === stem)
-      if (known) {
-        merged.voice.piperVoiceId = known.id
-        merged.voice.piperPath = ''
-        merged.voice.piperModelPath = ''
-      }
-    }
     // migrate: seed the new unified conversation language from the previously
     // selected voice (a Hindi Piper voice → 'hi') so existing users keep it
     if (raw.voice?.language === undefined) {
-      merged.voice.language = voiceLanguageOf(merged.voice.piperVoiceId)
+      const legacyPiperVoice = (merged.voice as { piperVoiceId?: string }).piperVoiceId
+      merged.voice.language = voiceLanguageOf(legacyPiperVoice ?? '')
     }
     // migrate: local STT engines are no longer hardcoded providers — they are
     // seeded DEFAULT custom engines (one-time: sttSeeded flag, URL-heuristic
@@ -242,10 +224,52 @@ export class SettingsService {
           ? 'cohere-nano'
           : (merged.voice.customSttEngines[0]?.id ?? ''))
     }
+    // migrate: TTS follows the same custom-engines ruling as STT (Alan,
+    // 2026-12-28) — Kokoro is seeded as the first custom engine (one-time,
+    // URL-heuristic so a user's own kokoro on another port is not duplicated)
+    if (merged.voice.ttsSeeded !== true) {
+      const haveUrls = new Set(
+        merged.voice.customTtsEngines.map((e) => e.baseUrl.replace(/\/+$/, ''))
+      )
+      for (const seed of DEFAULT_VOICE_SETTINGS.customTtsEngines) {
+        if (!haveUrls.has(seed.baseUrl)) {
+          merged.voice.customTtsEngines = [...merged.voice.customTtsEngines, seed]
+        }
+      }
+      merged.voice.ttsSeeded = true
+    }
+    // migrate: legacy TTS provider ids — 'kokoro' lands on the kokoro custom
+    // engine (carrying its old voice id over), 'elevenlabs'/'piper' fall back
+    // to Windows SAPI (the safe offline option)
+    const legacyTts = merged.voice.ttsProvider as string
+    if (legacyTts === 'kokoro') {
+      const legacyVoice = (merged.voice as { kokoroVoiceId?: string }).kokoroVoiceId
+      merged.voice.customTtsEngines = merged.voice.customTtsEngines.map((e) =>
+        e.format === 'kokoro' && legacyVoice && !e.voiceId ? { ...e, voiceId: legacyVoice } : e
+      )
+      const kokoroEngine = merged.voice.customTtsEngines.find((e) => e.format === 'kokoro')
+      merged.voice.ttsProvider = 'custom'
+      merged.voice.customTtsEngineId =
+        kokoroEngine?.id ?? (merged.voice.customTtsEngines[0]?.id ?? '')
+    } else if (legacyTts === 'elevenlabs' || legacyTts === 'piper') {
+      merged.voice.ttsProvider = 'windows'
+    }
+    // strip the dead legacy fields so they never ride a persist again
+    const legacy = merged.voice as unknown as Partial<Record<string, unknown>>
+    for (const k of [
+      'kokoroUrl',
+      'kokoroVoiceId',
+      'elevenLabsKey',
+      'elevenLabsVoiceId',
+      'elevenLabsModel',
+      'piperVoiceId',
+      'piperPath',
+      'piperModelPath'
+    ])
+      delete legacy[k]
     this.resolveSecret(merged, 'anthropic', merged.apiKeys.anthropic)
     this.resolveSecret(merged, 'openai', merged.apiKeys.openai)
     this.resolveSecret(merged, 'gemini', merged.apiKeys.gemini)
-    this.resolveSecret(merged, 'elevenLabsKey', merged.voice.elevenLabsKey)
     this.resolveSecret(merged, 'githubToken', merged.github.token)
     if (this.locked.size > 0) {
       console.warn(
@@ -269,8 +293,7 @@ export class SettingsService {
   }
 
   private assignSecret(target: Settings, key: SecretKey, value: string): void {
-    if (key === 'elevenLabsKey') target.voice.elevenLabsKey = value
-    else if (key === 'githubToken') target.github.token = value
+    if (key === 'githubToken') target.github.token = value
     else target.apiKeys[key] = value
   }
 
@@ -298,10 +321,6 @@ export class SettingsService {
         anthropic: this.secretForDisk('anthropic', this.cache.apiKeys.anthropic),
         openai: this.secretForDisk('openai', this.cache.apiKeys.openai),
         gemini: this.secretForDisk('gemini', this.cache.apiKeys.gemini)
-      },
-      voice: {
-        ...this.cache.voice,
-        elevenLabsKey: this.secretForDisk('elevenLabsKey', this.cache.voice.elevenLabsKey)
       },
       github: {
         ...this.cache.github,

@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  BUNDLED_VOICES,
   DEFAULT_MODELS,
-  ELEVEN_MODELS,
   PROVIDER_MODELS,
   VOICE_LANGUAGES,
-  type ElevenVoice,
   type GithubIdentity,
   type ProviderId,
   type McpPeerInfo,
@@ -104,8 +101,6 @@ export function SettingsPanel(): React.JSX.Element {
   const { settings, update } = useSettingsStore()
   const [search, setSearch] = useState('')
   const [activeGroup, setActiveGroup] = useState<GroupId>('personal') // matches GROUPS[0] — Personalization leads
-  const [availableVoiceIds, setAvailableVoiceIds] = useState<string[]>([])
-  const [elevenVoices, setElevenVoices] = useState<ElevenVoice[]>([])
   const [ollamaModels, setOllamaModels] = useState<string[]>([])
   const [customModel, setCustomModel] = useState(false)
   const [workspaceRoot, setWorkspaceRoot] = useState('')
@@ -165,14 +160,24 @@ export function SettingsPanel(): React.JSX.Element {
   const [sttAddError, setSttAddError] = useState('')
   /** per-engine Test results keyed by engine id */
   const [sttTests, setSttTests] = useState<Record<string, { ok: boolean; detail: string }>>({})
+  // custom TTS engine form state (mirrors the STT form pattern exactly)
+  const [ttsForm, setTtsForm] = useState<{
+    name: string
+    url: string
+    voice: string
+    format: 'kokoro' | 'openai' | 'pocket'
+  } | null>(null)
+  /** id of the engine being edited (Edit button) — null = adding new / closed */
+  const [ttsFormEditing, setTtsFormEditing] = useState<string | null>(null)
+  /** the form needs full width whether adding or editing */
+  const ttsFormOpen = ttsForm !== null
+  const [ttsAddError, setTtsAddError] = useState('')
+  /** per-engine Test results keyed by engine id */
+  const [ttsTests, setTtsTests] = useState<Record<string, { ok: boolean; detail: string }>>({})
   const [ghIdentity, setGhIdentity] = useState<GithubIdentity | null>(null)
   const [ghToken, setGhToken] = useState('')
   const [ghBusy, setGhBusy] = useState(false)
   const [ghError, setGhError] = useState('')
-
-  useEffect(() => {
-    void window.cronus.voice.listAvailableVoices().then(setAvailableVoiceIds)
-  }, [])
 
   // skills are rebuilt from disk on every call — refetch each time the panel
   // opens so a SKILL.md she saved mid-session shows up here right away
@@ -189,19 +194,6 @@ export function SettingsPanel(): React.JSX.Element {
     if (activePanel !== 'settings') return
     return window.cronus.mcp.onPeerStatus(setMcpPeers)
   }, [activePanel])
-
-  // fetch the ElevenLabs account voices when the panel is open on that engine
-  // (and whenever the key changes), so the voice picker lists real voices
-  const elevenKey = settings.voice.elevenLabsKey
-  const settingsOpenForEleven =
-    activePanel === 'settings' && settings.voice.ttsProvider === 'elevenlabs'
-  useEffect(() => {
-    if (settingsOpenForEleven && elevenKey) {
-      void window.cronus.voice
-        .listElevenLabsVoices()
-        .then((v) => setElevenVoices((prev) => (v.length ? v : prev)))
-    }
-  }, [settingsOpenForEleven, elevenKey])
 
   // auto-detect installed Ollama models — refetched every time the panel
   // opens (and on provider change) so newly-pulled models show up, and a
@@ -273,42 +265,11 @@ export function SettingsPanel(): React.JSX.Element {
       providerModels: { ...settings.providerModels, [settings.provider]: model }
     })
 
-  // only offer voices whose model actually shipped (all 4 do, but this
-  // stays correct if a build omits one); fall back to the full list until
-  // the async check returns so the dropdown is never empty
-  const voices =
-    availableVoiceIds.length > 0
-      ? BUNDLED_VOICES.filter((v) => availableVoiceIds.includes(v.id))
-      : BUNDLED_VOICES
   const lang = settings.voice.language
-  // the Piper voice shown always matches the chosen language
-  const currentVoice =
-    voices.find((v) => v.id === settings.voice.piperVoiceId && v.language === lang) ??
-    voices.find((v) => v.language === lang) ??
-    voices[0]
 
-  // selecting a voice also clears any legacy custom path so the id wins
-  const selectVoice = (id: string): void =>
-    void update({ voice: { ...settings.voice, piperVoiceId: id, piperPath: '', piperModelPath: '' } })
-
-  // unified language: sets STT + reply language, and keeps the Piper voice in-language
-  const selectLanguage = (next: VoiceLanguageId): void => {
-    const piperVoice = voices.find((v) => v.language === next)?.id ?? settings.voice.piperVoiceId
-    void update({
-      voice: {
-        ...settings.voice,
-        language: next,
-        piperVoiceId: piperVoice,
-        piperPath: '',
-        piperModelPath: ''
-      }
-    })
-  }
-
-  const setElevenVoiceId = (id: string): void =>
-    void update({ voice: { ...settings.voice, elevenLabsVoiceId: id } })
-  const setElevenModel = (m: string): void =>
-    void update({ voice: { ...settings.voice, elevenLabsModel: m } })
+  // unified language: sets both STT transcription and the reply language
+  const selectLanguage = (next: VoiceLanguageId): void =>
+    void update({ voice: { ...settings.voice, language: next } })
 
   const rows = useMemo((): SettingRow[] => {
     const textInput = (
@@ -789,115 +750,277 @@ export function SettingsPanel(): React.JSX.Element {
         id: 'tts-provider',
         label: 'Voice Engine',
         group: 'voice',
-        keywords: 'voice tts engine elevenlabs piper windows sapi cosyvoice sasha kokoro heart fast speech synthesis',
-        render: () => (
-          <select
-            value={settings.voice.ttsProvider}
-            onChange={(e) =>
-              void update({
-                voice: { ...settings.voice, ttsProvider: e.target.value as TtsProviderId }
-              })
-            }
-            className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
-          >
-            <option value="windows">Windows — built-in (offline)</option>
-            <option value="elevenlabs">ElevenLabs — premium multilingual (API key)</option>
-            <option value="piper">Piper — neural (offline, bundled)</option>
-            <option value="cosyvoice">CosyVoice — Sasha (local GPU, :8001)</option>
-            <option value="kokoro">Kokoro — fast acks (local, :8002)</option>
-          </select>
-        )
-      },
-      {
-        id: 'elevenlabs-key',
-        label: 'ElevenLabs API Key',
-        group: 'voice',
-        keywords: 'elevenlabs api key voice tts speech secret',
-        // needed for ElevenLabs TTS only — STT is custom-engine-only now
-        // (Alan's ruling 2026-12-27; the Scribe provider was removed)
-        when: settings.voice.ttsProvider === 'elevenlabs',
-        render: () =>
-          textInput(
-            settings.voice.elevenLabsKey,
-            (v) => void update({ voice: { ...settings.voice, elevenLabsKey: v } }),
-            'xi-… or sk-…',
-            true
-          )
-      },
-      {
-        id: 'elevenlabs-voice',
-        label: 'ElevenLabs Voice',
-        group: 'voice',
-        keywords: 'elevenlabs voice id tts janet multilingual dropdown account',
-        when: settings.voice.ttsProvider === 'elevenlabs',
-        // a dropdown of the account's voices when we could fetch them; a plain
-        // id field otherwise (no/invalid key, offline) so it's never a dead end
-        render: () =>
-          elevenVoices.length > 0 ? (
+        keywords:
+          'voice tts engine windows sapi cosyvoice sasha kokoro pocket custom speech synthesis mouth',
+        render: () => {
+          // custom-engines ruling (same as STT): built-ins + the custom engine
+          // list; picking a custom engine switches ttsProvider to 'custom'
+          const engines = settings.voice.customTtsEngines
+          const selected =
+            settings.voice.ttsProvider === 'custom'
+              ? `custom:${settings.voice.customTtsEngineId}`
+              : settings.voice.ttsProvider
+          return (
             <select
-              value={
-                elevenVoices.some((v) => v.id === settings.voice.elevenLabsVoiceId)
-                  ? settings.voice.elevenLabsVoiceId
-                  : ''
-              }
-              onChange={(e) => setElevenVoiceId(e.target.value)}
+              value={selected}
+              onChange={(e) => {
+                const v = e.target.value
+                if (v.startsWith('custom:')) {
+                  void update({
+                    voice: {
+                      ...settings.voice,
+                      ttsProvider: 'custom',
+                      customTtsEngineId: v.slice('custom:'.length)
+                    }
+                  })
+                } else {
+                  void update({
+                    voice: { ...settings.voice, ttsProvider: v as TtsProviderId }
+                  })
+                }
+              }}
               className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
             >
-              {!elevenVoices.some((v) => v.id === settings.voice.elevenLabsVoiceId) && (
-                <option value="">Select a voice…</option>
-              )}
-              {elevenVoices.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                  {v.accent ? ` · ${v.accent}` : ''}
+              <option value="windows">Windows — built-in (offline)</option>
+              <option value="cosyvoice">CosyVoice — Sasha (local GPU, :8001)</option>
+              {engines.length > 0 && <option disabled>──────────</option>}
+              {engines.map((e) => (
+                <option key={e.id} value={`custom:${e.id}`}>
+                  {e.name}
                 </option>
               ))}
             </select>
-          ) : (
-            textInput(settings.voice.elevenLabsVoiceId, setElevenVoiceId, 'voice id (add key to list)')
           )
+        }
       },
       {
-        id: 'elevenlabs-model',
-        label: 'ElevenLabs Model',
+        id: 'tts-custom-list',
+        label: 'Custom Voice Engines',
         group: 'voice',
-        keywords: 'elevenlabs model turbo flash multilingual v2 quality latency credits',
-        when: settings.voice.ttsProvider === 'elevenlabs',
-        render: () => (
-          <select
-            value={settings.voice.elevenLabsModel}
-            onChange={(e) => setElevenModel(e.target.value)}
-            className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
-          >
-            {ELEVEN_MODELS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        )
+        hint: (
+          <>
+            Engines you added yourself. <b>kokoro</b> posts {'{url}'}/v1/audio/speech (JSON → base64
+            wav); <b>openai</b> same route, raw wav back; <b>pocket</b> posts multipart {'{url}'}/tts
+            (text + voice file/preset — Kyutai Pocket TTS style).
+          </>
+        ),
+        keywords:
+          'custom tts voice engine kokoro pocket openai url test speech synthesis mouth vera',
+        render: () => {
+          const engines = settings.voice.customTtsEngines
+          if (engines.length === 0) {
+            return <span className="font-ui text-[11px] text-dim">none yet — add one below</span>
+          }
+          return (
+            <div className="flex flex-col gap-2 pt-1">
+              {engines.map((e) => {
+                const test = ttsTests[e.id]
+                return (
+                  <div key={e.id} className="flex items-center gap-2">
+                    <span className="font-ui text-xs font-semibold text-body">{e.name}</span>
+                    <span className="max-w-52 truncate font-mono text-[10px] text-dim">
+                      {e.baseUrl} · {e.format}
+                      {e.voiceId ? ` · ${e.voiceId}` : ''}
+                    </span>
+                    {test && (
+                      <span
+                        className={
+                          test.ok
+                            ? 'font-ui text-[10px] text-emerald-300'
+                            : 'font-ui text-[10px] text-red-300'
+                        }
+                      >
+                        {test.detail}
+                      </span>
+                    )}
+                    <button
+                      onClick={() => {
+                        setTtsTests((prev) => ({
+                          ...prev,
+                          [e.id]: { ok: false, detail: 'testing…' }
+                        }))
+                        void window.cronus.voice
+                          .testStt(e.baseUrl)
+                          .then((r) =>
+                            setTtsTests((prev) => ({
+                              ...prev,
+                              [e.id]: { ok: r.ok, detail: r.detail }
+                            }))
+                          )
+                      }}
+                      className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                    >
+                      Test
+                    </button>
+                    <button
+                      onClick={() => {
+                        setTtsForm({ name: e.name, url: e.baseUrl, voice: e.voiceId, format: e.format })
+                        setTtsFormEditing(e.id)
+                        setTtsAddError('')
+                      }}
+                      className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => {
+                        const remaining = settings.voice.customTtsEngines.filter((x) => x.id !== e.id)
+                        void update({
+                          voice: {
+                            ...settings.voice,
+                            customTtsEngines: remaining,
+                            customTtsEngineId:
+                              settings.voice.customTtsEngineId === e.id
+                                ? (remaining[0]?.id ?? '')
+                                : settings.voice.customTtsEngineId
+                          }
+                        })
+                        setTtsTests((prev) =>
+                          Object.fromEntries(Object.entries(prev).filter(([k]) => k !== e.id))
+                        )
+                      }}
+                      className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )
+        }
       },
       {
-        id: 'piper-voice',
-        label: 'Piper Voice',
+        id: 'tts-custom-add',
+        label: 'Add Custom Voice Engine',
         group: 'voice',
-        keywords: 'piper voice select male female hindi english neural offline bundled hfc pratham priyamvada',
-        when: settings.voice.ttsProvider === 'piper',
-        render: () => (
-          <select
-            value={currentVoice?.id ?? ''}
-            onChange={(e) => selectVoice(e.target.value)}
-            className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
-          >
-            {voices
-              .filter((v) => v.language === lang)
-              .map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.label}
-                </option>
-              ))}
-          </select>
-        )
+        hint: (
+          <>
+            Name + base URL + voice + wire format. Test probes {'{url}'}/health from the main
+            process.
+          </>
+        ),
+        keywords: 'custom tts voice engine add url format kokoro openai pocket test speech synthesize',
+        render: () => {
+          if (!ttsForm) {
+            return (
+              <button
+                onClick={() => {
+                  setTtsFormEditing(null)
+                  setTtsForm({ name: '', url: '', voice: '', format: 'kokoro' })
+                  setTtsAddError('')
+                }}
+                className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+              >
+                + Add Engine
+              </button>
+            )
+          }
+          const submit = (): void => {
+            const name = ttsForm.name.trim()
+            const url = ttsForm.url.trim().replace(/\/+$/, '')
+            const voice = ttsForm.voice.trim()
+            if (!name) return setTtsAddError('Give the engine a name.')
+            if (!/^https?:\/\//i.test(url))
+              return setTtsAddError('Base URL must start with http:// or https://')
+            setTtsAddError('')
+            const slug = name
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '')
+            const id = ttsFormEditing ?? (slug || 'engine')
+            const list = settings.voice.customTtsEngines
+            const next = ttsFormEditing
+              ? list.map((e) =>
+                  e.id === ttsFormEditing
+                    ? { ...e, id, name, baseUrl: url, voiceId: voice, format: ttsForm.format }
+                    : e
+                )
+              : [...list, { id, name, baseUrl: url, voiceId: voice, format: ttsForm.format }]
+            void update({ voice: { ...settings.voice, customTtsEngines: next } })
+            setTtsForm(null)
+            setTtsFormEditing(null)
+          }
+          const inputCls =
+            'w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 font-mono text-xs text-body outline-none focus:border-[var(--accent-dim)]'
+          const field = (label: string, el: React.JSX.Element): React.JSX.Element => (
+            <label className="flex flex-col gap-1">
+              <span className="font-ui text-[10px] font-bold uppercase tracking-widest text-dim">
+                {label}
+              </span>
+              {el}
+            </label>
+          )
+          return (
+            <div className="flex w-full flex-col gap-3 pt-1">
+              <div className="flex gap-3">
+                {field(
+                  'Name',
+                  <input
+                    className={inputCls}
+                    placeholder="Pocket TTS"
+                    value={ttsForm.name}
+                    onChange={(e) => setTtsForm({ ...ttsForm, name: e.target.value })}
+                  />
+                )}
+                {field(
+                  'Base URL',
+                  <input
+                    className={inputCls}
+                    placeholder="http://127.0.0.1:8094"
+                    value={ttsForm.url}
+                    onChange={(e) => setTtsForm({ ...ttsForm, url: e.target.value })}
+                  />
+                )}
+                {field(
+                  'Voice',
+                  <input
+                    className={inputCls}
+                    placeholder="af_heart · vera · C:\\voices\\oscar03.safetensors"
+                    value={ttsForm.voice}
+                    onChange={(e) => setTtsForm({ ...ttsForm, voice: e.target.value })}
+                  />
+                )}
+                {field(
+                  'Format',
+                  <select
+                    className={inputCls}
+                    value={ttsForm.format}
+                    onChange={(e) =>
+                      setTtsForm({
+                        ...ttsForm,
+                        format: e.target.value as 'kokoro' | 'openai' | 'pocket'
+                      })
+                    }
+                  >
+                    <option value="kokoro">kokoro — JSON /v1/audio/speech → base64</option>
+                    <option value="openai">openai — JSON /v1/audio/speech → raw wav</option>
+                    <option value="pocket">pocket — multipart /tts (voice file or preset)</option>
+                  </select>
+                )}
+              </div>
+              {ttsAddError && <p className="font-ui text-[11px] text-red-300">{ttsAddError}</p>}
+              <div className="flex gap-2">
+                <button
+                  onClick={submit}
+                  className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+                >
+                  {ttsFormEditing ? 'Save Engine' : 'Add Engine'}
+                </button>
+                <button
+                  onClick={() => {
+                    setTtsForm(null)
+                    setTtsFormEditing(null)
+                    setTtsAddError('')
+                  }}
+                  className="rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] text-dim transition-colors hover:text-body"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )
+        }
       },
       {
         id: 'workspace',
@@ -1683,7 +1806,7 @@ export function SettingsPanel(): React.JSX.Element {
     // "Add MCP Peer" button froze its form to null and painted nothing). The
     // eslint-disable stays ONLY as a guard against future accidental deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, update, availableVoiceIds, elevenVoices, ollamaModels, customModel, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests])
+  }, [settings, update, ollamaModels, customModel, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests])
 
   const query = search.trim().toLowerCase()
   const searching = query.length > 0
@@ -1749,12 +1872,15 @@ export function SettingsPanel(): React.JSX.Element {
     }
     // The expanded Add/Edit MCP Peer form needs the full row width — the standard
     // label|hint|shrink-0-control shell crushes it into a vertical ribbon. Same
-    // for the custom STT engine list: full-width card so the label + format
-    // explanation sit ABOVE the servers and the list pins left (Alan, 2026-12-27).
+    // for the custom STT/TTS engine lists: full-width card so the label + format
+    // explanation sit ABOVE the servers and the list pins left (Alan, 2026-12-27,
+    // TTS 2026-12-28).
     if (
       row.id === 'stt-custom-list' ||
+      row.id === 'tts-custom-list' ||
       (row.id === 'mcp-add' && mcpFormOpen) ||
-      (row.id === 'stt-custom-add' && sttFormOpen)
+      (row.id === 'stt-custom-add' && sttFormOpen) ||
+      (row.id === 'tts-custom-add' && ttsFormOpen)
     ) {
       return (
         <div
@@ -1897,7 +2023,8 @@ export function SettingsPanel(): React.JSX.Element {
                               (r) =>
                                 !(r.id === 'mcp-add' && mcpFormOpen) &&
                                 !(r.id === `mcp-${mcpFormEditing}` && mcpFormOpen) &&
-                                !(r.id === 'stt-custom-add' && sttFormOpen)
+                                !(r.id === 'stt-custom-add' && sttFormOpen) &&
+                                !(r.id === 'tts-custom-add' && ttsFormOpen)
                             )
                             return shownRows.map((r, i) => (
                               <div key={r.id}>
@@ -1915,6 +2042,8 @@ export function SettingsPanel(): React.JSX.Element {
                           renderRow(groupRows.find((r) => r.id === 'mcp-add')!)}
                         {groupRows.some((r) => r.id === 'stt-custom-add' && sttFormOpen) &&
                           renderRow(groupRows.find((r) => r.id === 'stt-custom-add')!)}
+                        {groupRows.some((r) => r.id === 'tts-custom-add' && ttsFormOpen) &&
+                          renderRow(groupRows.find((r) => r.id === 'tts-custom-add')!)}
                       </section>
                     )
                   })}

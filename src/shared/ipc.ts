@@ -65,8 +65,6 @@ export const IPC = {
   STT_TEST: 'voice:stt-test',
   MICROPHONE_SETTINGS: 'voice:microphone-settings',
   TTS_SYNTHESIZE: 'voice:synthesize',
-  VOICE_LIST_AVAILABLE: 'voice:list-available',
-  ELEVEN_LIST_VOICES: 'voice:eleven-list-voices',
   TOOL_APPROVAL_RESPONSE: 'ai:tool-approval-response',
   HISTORY_GET: 'history:get',
   HISTORY_NEW: 'history:new',

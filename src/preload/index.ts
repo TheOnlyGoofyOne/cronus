@@ -18,7 +18,6 @@ import type {
   CommandResult,
   ConversationMeta,
   DriveUsage,
-  ElevenVoice,
   FileNode,
   GitStatus,
   GithubIdentity,
@@ -134,10 +133,7 @@ export const cronusApi = {
     synthesize: (text: string): Promise<SynthesisResult> =>
       ipcRenderer.invoke(IPC.TTS_SYNTHESIZE, text),
     testStt: (baseUrl: string): Promise<{ ok: boolean; ms: number; detail: string }> =>
-      ipcRenderer.invoke(IPC.STT_TEST, baseUrl),
-    listAvailableVoices: (): Promise<string[]> => ipcRenderer.invoke(IPC.VOICE_LIST_AVAILABLE),
-    listElevenLabsVoices: (): Promise<ElevenVoice[]> =>
-      ipcRenderer.invoke(IPC.ELEVEN_LIST_VOICES)
+      ipcRenderer.invoke(IPC.STT_TEST, baseUrl)
   },
   notes: {
     list: (): Promise<NoteMeta[]> => ipcRenderer.invoke(IPC.NOTES_LIST),

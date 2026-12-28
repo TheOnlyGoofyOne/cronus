@@ -133,7 +133,15 @@ export interface WeatherInfo {
   description: string
 }
 
-export type TtsProviderId = 'windows' | 'elevenlabs' | 'piper' | 'cosyvoice' | 'kokoro'
+/** Voice engine the mouth uses. CUSTOM-ONLY ruling (Alan, 2026-12-28, same
+ *  doctrine as STT): no hardcoded cloud/neural providers — ElevenLabs and
+ *  Piper were removed, Kokoro became the first seeded custom engine. Every
+ *  engine is an entry in customTtsEngines (seeded house default + user-added
+ *  servers like Pocket TTS) and customTtsEngineId picks the active one when
+ *  ttsProvider === 'custom'. Built-ins that remain: 'windows' SAPI (zero-setup
+ *  offline fallback) and 'cosyvoice' (the GPU Sasha mouth). Legacy provider
+ *  ids ('elevenlabs'/'piper'/'kokoro') are migrated by SettingsService. */
+export type TtsProviderId = 'windows' | 'cosyvoice' | 'custom'
 
 /** Speech-to-text engine the mic uses. CUSTOM ONLY (Alan's ruling,
  *  2026-12-27): no hardcoded cloud providers, no API keys — every engine is
@@ -157,9 +165,27 @@ export interface CustomSttEngine {
   format: 'raw' | 'openai'
 }
 
+/** A text-to-speech engine (seeded house default + whatever the user adds). */
+export interface CustomTtsEngine {
+  id: string
+  name: string
+  /** base URL without trailing slash, e.g. http://127.0.0.1:8002 */
+  baseUrl: string
+  /** engine-specific voice: kokoro/openai voice id ('af_heart'), pocket
+   *  preset name ('vera') OR a local .safetensors/.wav path */
+  voiceId: string
+  /**
+   * kokoro — POST {baseUrl}/v1/audio/speech JSON {input, voice} → {data: base64 wav}
+   * openai — POST {baseUrl}/v1/audio/speech JSON {input, voice} → raw wav bytes
+   * pocket — multipart POST {baseUrl}/tts (text + voice_wav/voice_url) → raw wav bytes
+   */
+  format: 'kokoro' | 'openai' | 'pocket'
+}
+
 export type VoiceLanguageId = 'en' | 'hi'
 
-/** A neural voice bundled inside the app (see resources/piper/voices). */
+/** LEGACY (piper removed 2026-12-28) — kept only so SettingsService can
+ *  migrate a stored language choice off an old bundled piper voice id. */
 export interface PiperVoiceDef {
   /** file stem, e.g. 'en_US-hfc_female-medium' → voices/<id>.onnx */
   id: string
@@ -174,12 +200,8 @@ export const VOICE_LANGUAGES: { id: VoiceLanguageId; label: string }[] = [
   { id: 'hi', label: 'हिन्दी · Hindi' }
 ]
 
-/**
- * Voices shipped with the app. Their .onnx files live in
- * resources/piper/voices and are resolved at runtime from
- * process.resourcesPath, so no absolute path is ever stored — the app
- * works on any machine with zero configuration.
- */
+/** LEGACY (piper removed 2026-12-28) — id→language map for the stored-language
+ *  migration in SettingsService; nothing synthesizes from these anymore. */
 export const BUNDLED_VOICES: PiperVoiceDef[] = [
   { id: 'en_US-hfc_female-medium', language: 'en', label: 'Female · HFC', gender: 'female' },
   { id: 'en_US-hfc_male-medium', language: 'en', label: 'Male · HFC', gender: 'male' },
@@ -187,34 +209,13 @@ export const BUNDLED_VOICES: PiperVoiceDef[] = [
   { id: 'hi_IN-pratham-medium', language: 'hi', label: 'Pratham · Male', gender: 'male' }
 ]
 
-export const DEFAULT_PIPER_VOICE = 'en_US-hfc_female-medium'
-
 /** BCP-47 code Whisper expects for each conversation language. */
 export const VOICE_LANGUAGE_CODES: Record<VoiceLanguageId, string> = {
   en: 'en',
   hi: 'hi'
 }
 
-/** ElevenLabs TTS models offered in Settings (all multilingual — Hindi + English). */
-export const ELEVEN_MODELS: { id: string; label: string }[] = [
-  { id: 'eleven_multilingual_v2', label: 'Multilingual v2 — best quality (Hindi + English)' },
-  { id: 'eleven_turbo_v2_5', label: 'Turbo v2.5 — fast, multilingual (½ credits)' },
-  { id: 'eleven_flash_v2_5', label: 'Flash v2.5 — fastest, low latency (½ credits)' }
-]
-
-export const DEFAULT_ELEVEN_MODEL = 'eleven_turbo_v2_5'
-
-/** A voice fetched from the user's ElevenLabs account. */
-export interface ElevenVoice {
-  id: string
-  name: string
-  /** e.g. 'american', 'british', 'indian' when the account tags it */
-  accent?: string
-  /** ISO language when tagged (multilingual voices handle any language) */
-  language?: string
-}
-
-/** The conversation language implied by the selected bundled voice. */
+/** LEGACY — the conversation language implied by an old bundled piper voice. */
 export function voiceLanguageOf(voiceId: string): VoiceLanguageId {
   return BUNDLED_VOICES.find((v) => v.id === voiceId)?.language ?? 'en'
 }
@@ -226,10 +227,6 @@ export interface VoiceSettings {
   cosyUrl: string
   /** CosyVoice voice id (a file pair in the engine's voices dir, e.g. 'sasha') */
   cosyVoiceId: string
-  /** Kokoro fast-mouth engine base URL (services/kokoro_server.py, :8002) */
-  kokoroUrl: string
-  /** Kokoro voice id (2-letter prefix + variant, e.g. 'af_heart') */
-  kokoroVoiceId: string
   /** always-on mic: VAD segments speech, only "Cosmos …" utterances execute */
   handsFree: boolean
   /** which speech-to-text engine transcribes the mic */
@@ -241,23 +238,20 @@ export interface VoiceSettings {
   customSttEngineId: string
   /** one-time seed migration ran — never re-seed after the user removes one */
   sttSeeded?: boolean
+  /** local/network TTS engines — seeded house default + whatever the user
+   *  adds (used when ttsProvider === 'custom') */
+  customTtsEngines: CustomTtsEngine[]
+  /** which custom engine 'custom' points at */
+  customTtsEngineId: string
+  /** one-time TTS seed migration ran — never re-seed after the user removes one */
+  ttsSeeded?: boolean
   /**
-   * Unified conversation language — drives speech-to-text transcription, the
-   * reply language, and the wake-word acknowledgement. Independent of the TTS
-   * engine (ElevenLabs multilingual voices speak both en + hi).
+   * Unified conversation language — drives speech-to-text transcription and
+   * the reply language. Independent of the TTS engine (multilingual engines
+   * speak both en + hi).
    */
   language: VoiceLanguageId
   ttsProvider: TtsProviderId
-  elevenLabsKey: string
-  elevenLabsVoiceId: string
-  /** ElevenLabs model id (see ELEVEN_MODELS) */
-  elevenLabsModel: string
-  /** selected bundled voice id (resolved from resources at runtime) */
-  piperVoiceId: string
-  /** OPTIONAL override: absolute path to a custom piper.exe (advanced) */
-  piperPath: string
-  /** OPTIONAL override: absolute path to a custom .onnx voice (advanced) */
-  piperModelPath: string
 }
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
@@ -282,18 +276,22 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
     }
   ],
   customSttEngineId: 'cohere-nano',
+  // house TTS ships as a seed custom engine (same doctrine as STT — Kokoro
+  // is the fast CPU mouth; CosyVoice stays the built-in GPU Sasha mouth).
+  customTtsEngines: [
+    {
+      id: 'kokoro',
+      name: 'Kokoro — fast acks (CPU, :8002)',
+      baseUrl: 'http://127.0.0.1:8002',
+      voiceId: 'af_heart',
+      format: 'kokoro'
+    }
+  ],
+  customTtsEngineId: 'kokoro',
   language: 'en',
   ttsProvider: 'windows',
   cosyUrl: 'http://127.0.0.1:8001',
-  cosyVoiceId: 'sasha',
-  kokoroUrl: 'http://127.0.0.1:8002',
-  kokoroVoiceId: 'af_heart',
-  elevenLabsKey: '',
-  elevenLabsVoiceId: '21m00Tcm4TlvDq8ikWAM',
-  elevenLabsModel: DEFAULT_ELEVEN_MODEL,
-  piperVoiceId: DEFAULT_PIPER_VOICE,
-  piperPath: '',
-  piperModelPath: ''
+  cosyVoiceId: 'sasha'
 }
 
 /**
