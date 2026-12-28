@@ -10,6 +10,7 @@ import {
   type ModelLibrary,
   type ProbeResult,
   type ProviderId,
+  type ReasoningLevel,
   type McpPeerInfo,
   type PortalStatus,
   type PortalSettings,
@@ -191,6 +192,20 @@ export function SettingsPanel(): React.JSX.Element {
   const [connTests, setConnTests] = useState<Record<string, { ok: boolean; detail: string }>>({})
   /** id of the connection whose probe is running (button busy) */
   const [connTesting, setConnTesting] = useState<string | null>(null)
+  // MODEL-1d: Model Library form state (add/edit a library model entry)
+  const [libForm, setLibForm] = useState<{
+    connectionId: string
+    wireId: string
+    label: string
+    contextWindow: string
+    defaultLevel: ReasoningLevel | ''
+    pinned: boolean
+    notes: string
+  } | null>(null)
+  /** id of the model being edited — null = adding new / closed */
+  const [libFormEditing, setLibFormEditing] = useState<string | null>(null)
+  const libFormOpen = libForm !== null
+  const [libAddError, setLibAddError] = useState('')
   const [ghIdentity, setGhIdentity] = useState<GithubIdentity | null>(null)
   const [ghToken, setGhToken] = useState('')
   const [ghBusy, setGhBusy] = useState(false)
@@ -484,6 +499,158 @@ export function SettingsPanel(): React.JSX.Element {
         }
       },
       {
+        id: 'library',
+        label: 'Model Library',
+        group: 'intelligence',
+        hint: (
+          <>
+            Every brain CRONUS knows, grouped by connection. ★ pins a model into
+            the brain-switcher popover (max 5). "Set active" points CRONUS at it —
+            the compaction budgets follow its context window.
+          </>
+        ),
+        keywords:
+          'model library models brain active pinned pin context window reasoning notes wire id',
+        render: () => {
+          const lib = settings.modelLibrary
+          const models = lib?.models ?? []
+          const conns = lib?.connections ?? []
+          if (models.length === 0)
+            return (
+              <p className="font-ui text-[11px] leading-snug text-dim">
+                The library is empty — probe a connection above and its models
+                land here.
+              </p>
+            )
+          const pinnedCount = models.filter((m) => m.pinned).length
+          const groups: { name: string; rows: LibraryModel[] }[] = conns
+            .map((c) => ({ name: c.name, rows: models.filter((m) => m.connectionId === c.id) }))
+            .filter((g) => g.rows.length > 0)
+          const orphans = models.filter((m) => !conns.some((c) => c.id === m.connectionId))
+          if (orphans.length > 0) groups.push({ name: 'Unassigned', rows: orphans })
+          return (
+            <div className="flex w-full flex-col gap-3">
+              {groups.map((g) => (
+                <div key={g.name} className="flex flex-col gap-1.5">
+                  <p className="font-ui text-[9px] font-bold uppercase tracking-[0.2em] text-dim">
+                    {g.name}
+                  </p>
+                  {g.rows.map((m) => {
+                    const isActive = lib?.activeModelId === m.id
+                    return (
+                      <div
+                        key={m.id}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-white/5 bg-black/20 px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-baseline gap-2">
+                            <span className="font-ui text-xs font-semibold text-body">
+                              {m.label}
+                            </span>
+                            {isActive && (
+                              <span className="font-ui text-[9px] uppercase tracking-widest text-[var(--accent-bright)]">
+                                active
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate font-mono text-[10px] text-dim">
+                            {m.wireId} ·{' '}
+                            {m.contextWindow > 0
+                              ? `${Math.round(m.contextWindow / 1024)}k ctx`
+                              : 'ctx unknown'}
+                            {m.reasoning.levels.length > 0
+                              ? ` · reasoning: ${m.reasoning.levels.join('/')}`
+                              : ''}
+                            {m.reasoning.defaultLevel ? ` (default: ${m.reasoning.defaultLevel})` : ''}
+                          </p>
+                          {m.notes && (
+                            <p className="font-ui text-[10px] text-dim">{m.notes}</p>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 gap-1.5">
+                          <button
+                            onClick={() => {
+                              if (!lib) return
+                              // pin cap: 5 (blueprint) — unpin one first
+                              if (!m.pinned && pinnedCount >= 5) return
+                              const next = lib.models.map((x) =>
+                                x.id === m.id ? { ...x, pinned: !x.pinned } : x
+                              )
+                              void update({ modelLibrary: { ...lib, models: next } })
+                            }}
+                            title={
+                              !m.pinned && pinnedCount >= 5
+                                ? 'Pins capped at 5 — unpin one first'
+                                : m.pinned
+                                  ? 'Unpin from the switcher popover'
+                                  : 'Pin into the switcher popover'
+                            }
+                            className={`rounded-lg border px-2 py-1 font-ui text-[10px] transition-colors ${
+                              m.pinned
+                                ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
+                                : 'border-white/10 text-dim hover:border-[var(--accent-dim)] hover:text-body'
+                            }`}
+                          >
+                            {m.pinned ? '★' : '☆'}
+                          </button>
+                          {!isActive && (
+                            <button
+                              onClick={() => {
+                                if (!lib) return
+                                void update({
+                                  modelLibrary: { ...lib, activeModelId: m.id }
+                                })
+                              }}
+                              className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                            >
+                              Set active
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              setLibFormEditing(m.id)
+                              setLibForm({
+                                connectionId: m.connectionId,
+                                wireId: m.wireId,
+                                label: m.label,
+                                contextWindow: m.contextWindow > 0 ? String(m.contextWindow) : '',
+                                defaultLevel: m.reasoning.defaultLevel ?? '',
+                                pinned: m.pinned,
+                                notes: m.notes ?? ''
+                              })
+                              setLibAddError('')
+                            }}
+                            className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => {
+                              if (!lib) return
+                              const rest = lib.models.filter((x) => x.id !== m.id)
+                              void update({
+                                modelLibrary: {
+                                  ...lib,
+                                  models: rest,
+                                  activeModelId: lib.activeModelId === m.id ? undefined : lib.activeModelId
+                                }
+                              })
+                            }}
+                            className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              ))}
+            </div>
+          )
+        }
+      },
+      {
         id: 'conn-add',
         label: 'Add Connection',
         group: 'intelligence',
@@ -603,6 +770,230 @@ export function SettingsPanel(): React.JSX.Element {
                     setConnForm(null)
                     setConnFormEditing(null)
                     setConnAddError('')
+                  }}
+                  className="rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] text-dim transition-colors hover:text-body"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )
+        }
+      },
+      {
+        id: 'lib-add',
+        label: 'Add Model',
+        group: 'intelligence',
+        hint: (
+          <>
+            Manual entry for stubborn endpoints — pick the connection, type the
+            wire id, and override the context window when the probe missed it.
+          </>
+        ),
+        keywords: 'add model manual library wire id context window label pin notes reasoning',
+        render: () => {
+          if (!libForm) {
+            return (
+              <button
+                onClick={() => {
+                  const conns = settings.modelLibrary?.connections ?? []
+                  setLibFormEditing(null)
+                  setLibForm({
+                    connectionId: libFormEditing ?? conns[0]?.id ?? '',
+                    wireId: '',
+                    label: '',
+                    contextWindow: '',
+                    defaultLevel: '',
+                    pinned: false,
+                    notes: ''
+                  })
+                  setLibAddError('')
+                }}
+                className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+              >
+                + Add Model
+              </button>
+            )
+          }
+          const submit = (): void => {
+            const wireId = libForm.wireId.trim()
+            const lib = settings.modelLibrary
+            if (!lib) return setLibAddError('No library yet — add a connection first.')
+            if (!libForm.connectionId)
+              return setLibAddError('Pick the connection this model lives on.')
+            if (!wireId)
+              return setLibAddError('Wire ID is the model name on the endpoint — required.')
+            if (
+              !libFormEditing &&
+              lib.models.some((m) => m.connectionId === libForm.connectionId && m.wireId === wireId)
+            )
+              return setLibAddError('A model with that wire id already exists on this connection.')
+            let contextWindow = 0
+            const cwRaw = libForm.contextWindow.trim()
+            if (cwRaw) {
+              contextWindow = parseInt(cwRaw, 10)
+              if (!Number.isFinite(contextWindow) || contextWindow <= 0)
+                return setLibAddError(
+                  'Context window must be a positive number of tokens (or blank = unknown).'
+                )
+            }
+            setLibAddError('')
+            const defaultLevel = libForm.defaultLevel === '' ? undefined : libForm.defaultLevel
+            if (libFormEditing) {
+              const next = lib.models.map((m) =>
+                m.id === libFormEditing
+                  ? {
+                      ...m,
+                      wireId,
+                      label: libForm.label.trim() || wireId,
+                      contextWindow,
+                      pinned: libForm.pinned,
+                      notes: libForm.notes.trim() || undefined,
+                      reasoning: {
+                        ...m.reasoning,
+                        levels:
+                          defaultLevel && !m.reasoning.levels.includes(defaultLevel)
+                            ? [...m.reasoning.levels, defaultLevel]
+                            : m.reasoning.levels,
+                        defaultLevel
+                      }
+                    }
+                  : m
+              )
+              void update({ modelLibrary: { ...lib, models: next } })
+            } else {
+              const model: LibraryModel = {
+                id: `${libForm.connectionId}:${wireId}`,
+                connectionId: libForm.connectionId,
+                wireId,
+                label: libForm.label.trim() || wireId,
+                contextWindow,
+                reasoning: {
+                  supported: defaultLevel !== undefined,
+                  levels: defaultLevel ? [defaultLevel] : [],
+                  defaultLevel
+                },
+                pinned: libForm.pinned,
+                notes: libForm.notes.trim() || undefined
+              }
+              void update({ modelLibrary: { ...lib, models: [...lib.models, model] } })
+            }
+            setLibForm(null)
+            setLibFormEditing(null)
+          }
+          const inputCls =
+            'w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 font-mono text-xs text-body outline-none focus:border-[var(--accent-dim)]'
+          const field = (label: string, el: React.JSX.Element): React.JSX.Element => (
+            <label className="flex flex-col gap-1">
+              <span className="font-ui text-[10px] font-bold uppercase tracking-widest text-dim">
+                {label}
+              </span>
+              {el}
+            </label>
+          )
+          const conns = settings.modelLibrary?.connections ?? []
+          return (
+            <div className="flex w-full flex-col gap-3 pt-1">
+              <div className="flex gap-3">
+                {field(
+                  'Connection',
+                  <select
+                    className={inputCls}
+                    value={libForm.connectionId}
+                    disabled={libFormEditing !== null}
+                    onChange={(e) => setLibForm({ ...libForm, connectionId: e.target.value })}
+                  >
+                    {conns.length === 0 && <option value="">— no connections —</option>}
+                    {conns.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {field(
+                  'Wire ID',
+                  <input
+                    className={inputCls}
+                    placeholder="qwen4-35b-a3b"
+                    value={libForm.wireId}
+                    onChange={(e) => setLibForm({ ...libForm, wireId: e.target.value })}
+                  />
+                )}
+                {field(
+                  'Label',
+                  <input
+                    className={inputCls}
+                    placeholder="Basalt Qwen4 35B NVFP4"
+                    value={libForm.label}
+                    onChange={(e) => setLibForm({ ...libForm, label: e.target.value })}
+                  />
+                )}
+                {field(
+                  'Context Window',
+                  <input
+                    className={inputCls}
+                    placeholder="262144 (blank = unknown)"
+                    value={libForm.contextWindow}
+                    onChange={(e) => setLibForm({ ...libForm, contextWindow: e.target.value })}
+                  />
+                )}
+              </div>
+              <div className="flex items-end gap-3">
+                {field(
+                  'Default Reasoning',
+                  <select
+                    className={inputCls}
+                    value={libForm.defaultLevel}
+                    onChange={(e) =>
+                      setLibForm({ ...libForm, defaultLevel: e.target.value as ReasoningLevel | '' })
+                    }
+                  >
+                    <option value="">—</option>
+                    <option value="low">low</option>
+                    <option value="medium">medium</option>
+                    <option value="high">high</option>
+                    <option value="xhigh">xhigh</option>
+                  </select>
+                )}
+                {field(
+                  'Pin',
+                  <button
+                    onClick={() => setLibForm({ ...libForm, pinned: !libForm.pinned })}
+                    className={`rounded-lg border px-3 py-2 font-ui text-xs transition-colors ${
+                      libForm.pinned
+                        ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
+                        : 'border-white/10 text-dim'
+                    }`}
+                  >
+                    {libForm.pinned ? '★ pinned' : '☆ unpinned'}
+                  </button>
+                )}
+                <div className="min-w-0 flex-1">
+                  {field(
+                    'Notes',
+                    <input
+                      className={inputCls}
+                      placeholder="optional — what this brain is for"
+                      value={libForm.notes}
+                      onChange={(e) => setLibForm({ ...libForm, notes: e.target.value })}
+                    />
+                  )}
+                </div>
+              </div>
+              {libAddError && <p className="font-ui text-[11px] text-red-300">{libAddError}</p>}
+              <div className="flex gap-2">
+                <button
+                  onClick={submit}
+                  className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+                >
+                  {libFormEditing ? 'Save Model' : 'Add Model'}
+                </button>
+                <button
+                  onClick={() => {
+                    setLibForm(null)
+                    setLibFormEditing(null)
+                    setLibAddError('')
                   }}
                   className="rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] text-dim transition-colors hover:text-body"
                 >
@@ -2132,7 +2523,7 @@ export function SettingsPanel(): React.JSX.Element {
     // "Add MCP Peer" button froze its form to null and painted nothing). The
     // eslint-disable stays ONLY as a guard against future accidental deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, update, ollamaModels, customModel, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting])
+  }, [settings, update, ollamaModels, customModel, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting, libForm, libFormEditing, libAddError])
 
   const query = search.trim().toLowerCase()
   const searching = query.length > 0
@@ -2205,10 +2596,12 @@ export function SettingsPanel(): React.JSX.Element {
       row.id === 'stt-custom-list' ||
       row.id === 'tts-custom-list' ||
       row.id === 'connections' ||
+      row.id === 'library' ||
       (row.id === 'mcp-add' && mcpFormOpen) ||
       (row.id === 'stt-custom-add' && sttFormOpen) ||
       (row.id === 'tts-custom-add' && ttsFormOpen) ||
-      (row.id === 'conn-add' && connFormOpen)
+      (row.id === 'conn-add' && connFormOpen) ||
+      (row.id === 'lib-add' && libFormOpen)
     ) {
       return (
         <div
@@ -2220,7 +2613,9 @@ export function SettingsPanel(): React.JSX.Element {
               ? `Edit MCP Peer: ${mcpFormEditing}`
               : row.id === 'conn-add' && connFormEditing
                 ? `Edit Connection: ${connFormEditing}`
-                : row.label}
+                : row.id === 'lib-add' && libFormEditing
+                  ? `Edit Model: ${libFormEditing}`
+                  : row.label}
           </span>
           {row.hint && (
             <p className="font-ui text-[11px] leading-tight text-dim">{row.hint}</p>
@@ -2357,7 +2752,8 @@ export function SettingsPanel(): React.JSX.Element {
                                 !(r.id === `mcp-${mcpFormEditing}` && mcpFormOpen) &&
                                 !(r.id === 'stt-custom-add' && sttFormOpen) &&
                                 !(r.id === 'tts-custom-add' && ttsFormOpen) &&
-                                !(r.id === 'conn-add' && connFormOpen)
+                                !(r.id === 'conn-add' && connFormOpen) &&
+                                !(r.id === 'lib-add' && libFormOpen)
                             )
                             return shownRows.map((r, i) => (
                               <div key={r.id}>
@@ -2379,6 +2775,8 @@ export function SettingsPanel(): React.JSX.Element {
                           renderRow(groupRows.find((r) => r.id === 'tts-custom-add')!)}
                         {groupRows.some((r) => r.id === 'conn-add' && connFormOpen) &&
                           renderRow(groupRows.find((r) => r.id === 'conn-add')!)}
+                        {groupRows.some((r) => r.id === 'lib-add' && libFormOpen) &&
+                          renderRow(groupRows.find((r) => r.id === 'lib-add')!)}
                       </section>
                     )
                   })}
