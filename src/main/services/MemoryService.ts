@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { readFileSync, writeFileSync, existsSync } from 'fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import type {
   AuditEntry,
@@ -207,18 +207,75 @@ export class MemoryService {
     return this.json.summary ?? ''
   }
 
-  /** write the session's running summary (encrypted at rest like title/content) */
-  saveSummary(text: string): void {
+  /** write the session's running summary (encrypted at rest like title/content).
+   *  HANDOFF-ARCHIVE: also exports a plaintext .md copy for the human — the
+   *  DB stays the single source of truth for what the model sees; the file is
+   *  a human-facing export, never read back in. Returns the archive path. */
+  saveSummary(text: string): string | undefined {
     const clean = text.trim()
-    if (!clean) return
+    if (!clean) return undefined
     if (this.db) {
       this.db
         .prepare('UPDATE conversations SET summary = ? WHERE id = ?')
         .run(encryptText(clean), this.conversationId)
-      return
+    } else {
+      this.json.summary = clean
+      this.persistJson()
     }
-    this.json.summary = clean
-    this.persistJson()
+    return this.archiveHandoff(clean)
+  }
+
+  /** HANDOFF-ARCHIVE: directory where plaintext handoff exports live */
+  handoffDir(): string {
+    return join(app.getPath('userData'), 'compaction-handoffs')
+  }
+
+  /** HANDOFF-ARCHIVE: write the summary to <handoffDir>/YYYY-MM-DD-HHmm-session-<id>.md.
+   *  Never throws — an archive failure must never break compaction (house rule:
+   *  logging/archive is the ledger, not the product). */
+  private archiveHandoff(summary: string): string | undefined {
+    try {
+      const dir = this.handoffDir()
+      mkdirSync(dir, { recursive: true })
+      const now = new Date()
+      const pad = (n: number): string => String(n).padStart(2, '0')
+      const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
+      const path = join(dir, `${stamp}-session-${this.conversationId}.md`)
+      const title = this.activeTitle()
+      const body =
+        `# Compaction handoff — ${title}\n\n` +
+        `**Session:** ${this.conversationId} · **Archived:** ${now.toISOString()}\n\n---\n\n${summary}\n`
+      writeFileSync(path, body, 'utf-8')
+      return path
+    } catch (err) {
+      console.error('[memory] handoff archive write failed:', err)
+      return undefined
+    }
+  }
+
+  /** active session's display title (decrypted), for the archive header */
+  private activeTitle(): string {
+    if (this.db) {
+      const conv = this.db
+        .prepare('SELECT title FROM conversations WHERE id = ?')
+        .get(this.conversationId) as { title: string | null } | undefined
+      if (conv?.title) return decryptText(conv.title)
+      const first = this.db
+        .prepare(
+          `SELECT content FROM messages WHERE conversation_id = ? AND role = 'user' ORDER BY id LIMIT 1`
+        )
+        .get(this.conversationId) as { content: string | null } | undefined
+      if (first?.content) {
+        const text = decryptText(first.content).trim().replace(/\s+/g, ' ')
+        if (text) return text.length > 60 ? `${text.slice(0, 60)}…` : text
+      }
+    }
+    const firstUser = this.json.messages.find((m) => m.role === 'user')?.content
+    if (firstUser) {
+      const text = firstUser.trim().replace(/\s+/g, ' ')
+      if (text) return text.length > 60 ? `${text.slice(0, 60)}…` : text
+    }
+    return 'New chat'
   }
 
   /** every saved session, most-recently-updated first */

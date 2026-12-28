@@ -150,6 +150,10 @@ export const cronusApi = {
     pickFolder: (): Promise<string> => ipcRenderer.invoke(IPC.NOTES_FOLDER_PICK),
     revealFolder: (): Promise<void> => ipcRenderer.invoke(IPC.NOTES_FOLDER_REVEAL)
   },
+  /** HANDOFF-ARCHIVE: saved compaction handoffs (plaintext .md exports) */
+  handoffs: {
+    reveal: (path: string): Promise<void> => ipcRenderer.invoke(IPC.HANDOFF_REVEAL, path)
+  },
   schedules: {
     list: (): Promise<ScheduleMeta[]> => ipcRenderer.invoke(IPC.SCHEDULES_LIST),
     add: (label: string, prompt: string, when: string, daily?: boolean): Promise<number> =>

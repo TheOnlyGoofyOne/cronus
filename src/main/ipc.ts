@@ -1,4 +1,5 @@
 import { ipcMain, dialog, shell, type BrowserWindow } from 'electron'
+import { normalize, sep } from 'path'
 import {
   IPC,
   type ApprovalDecision,
@@ -159,6 +160,18 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.AI_COMPACT, (_e, evicted: CompactMessage[]) =>
     services.ai.compactConversation(evicted)
   )
+
+  // HANDOFF-ARCHIVE: reveal a saved compaction handoff in Explorer. Guard:
+  // only paths inside the archive dir ever get revealed — the renderer is
+  // not trusted with arbitrary filesystem paths.
+  ipcMain.handle(IPC.HANDOFF_REVEAL, (_e, target: string) => {
+    const dir = services.memory.handoffDir()
+    const normalized = typeof target === 'string' ? normalize(target) : ''
+    if (!normalized.startsWith(dir + sep)) {
+      throw new Error('Refusing to reveal outside the compaction-handoffs archive.')
+    }
+    shell.showItemInFolder(normalized)
+  })
 
   ipcMain.handle(IPC.OLLAMA_LIST_MODELS, async () => {
     const base = (services.settings.get().ollamaUrl || 'http://localhost:11434').replace(/\/$/, '')

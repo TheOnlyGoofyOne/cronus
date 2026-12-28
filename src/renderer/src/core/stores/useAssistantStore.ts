@@ -61,6 +61,9 @@ export interface UIMessage extends ChatMessage {
     /** context window in tokens (0 = unknown) */
     contextWindow: number
   }
+  /** HANDOFF-ARCHIVE: plaintext .md export of the compaction summary this
+   *  notice announces — drives the ✉ read-popup on the notice card */
+  handoffPath?: string
   /** tool-activity card rather than a chat bubble */
   tool?: {
     callId: string
@@ -102,9 +105,15 @@ const estimateTokens = (s: string | undefined): number => Math.ceil((s?.length ?
 /** insert an ephemeral notice bubble BEFORE the trailing empty streaming
  *  placeholder (the last message) so the notice can never intercept reply
  *  deltas from onToken — those always target the last assistant bubble */
-function pushNotice(content: string): void {
+function pushNotice(content: string, handoffPath?: string): void {
   const msgs = [...useAssistantStore.getState().messages]
-  const notice: UIMessage = { id: nextId(), role: 'assistant', content, ephemeral: true }
+  const notice: UIMessage = {
+    id: nextId(),
+    role: 'assistant',
+    content,
+    ephemeral: true,
+    ...(handoffPath ? { handoffPath } : {})
+  }
   msgs.splice(Math.max(msgs.length - 1, 0), 0, notice)
   useAssistantStore.setState({ messages: msgs })
 }
@@ -475,6 +484,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
           let ok = false
           let errMsg = ''
           let summary = ''
+          let archivePath = ''
           try {
             const res = await window.cronus.ai.compact(
               evicted.map((m) => ({ role: m.role, content: m.content }))
@@ -482,6 +492,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
             ok = res.ok
             errMsg = res.error ?? ''
             summary = res.summary ?? ''
+            archivePath = res.archivePath ?? ''
           } catch (err) {
             errMsg = err instanceof Error ? err.message : String(err)
           }
@@ -496,7 +507,8 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
             // pointer to it). Ephemeral like the line; the durable record
             // lives in cronus-memory.db.
             pushNotice(
-              summary ? `${COMPACT_NOTICE}\n\n---\n\n${summary}` : COMPACT_NOTICE
+              summary ? `${COMPACT_NOTICE}\n\n---\n\n${summary}` : COMPACT_NOTICE,
+              archivePath || undefined
             )
           } else {
             const failures = get().compactFailures + 1

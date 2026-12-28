@@ -102,6 +102,9 @@ export interface CompactMessage {
 export interface CompactResult {
   ok: boolean
   summary?: string
+  /** HANDOFF-ARCHIVE: plaintext .md export path (inside the
+   *  compaction-handoffs dir) — absent when the archive write failed */
+  archivePath?: string
   error?: string
 }
 

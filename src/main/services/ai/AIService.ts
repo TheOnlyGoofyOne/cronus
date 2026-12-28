@@ -574,13 +574,16 @@ export class AIService {
     if (ci >= 0) out = out.slice(ci + 8)
     const summary = out.trim()
     if (!summary) return { ok: false, error: 'summarizer returned empty output' }
+    let archivePath: string | undefined
     try {
-      this.memory.saveSummary(summary)
+      // saveSummary also exports the plaintext handoff file; an archive
+      // failure inside it is swallowed there, so ok stays true either way
+      archivePath = this.memory.saveSummary(summary)
     } catch (err) {
       console.error('[ai] summary save failed:', err)
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
-    return { ok: true, summary }
+    return { ok: true, summary, archivePath }
   }
 
   resolveApproval(approvalId: string, decision: ApprovalDecision): void {
