@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ASSISTANT_MODES, DEFAULT_MODELS, type Attachment, type ProviderId } from '@shared/types'
+import { ASSISTANT_MODES, type Attachment } from '@shared/types'
 import { useAssistantStore } from '@/core/stores/useAssistantStore'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import { useVoiceStore } from '@/features/voice/useVoiceStore'
@@ -14,13 +14,7 @@ import { processFiles } from '@/features/chat/attachments'
 import { StatusDot } from '@/shared/ui/StatusDot'
 import { Markdown } from '@/shared/ui/Markdown'
 import { useStudioStore } from './useStudioStore'
-
-const PROVIDERS: { id: ProviderId; label: string }[] = [
-  { id: 'anthropic', label: 'Claude' },
-  { id: 'openai', label: 'GPT' },
-  { id: 'gemini', label: 'Gemini' },
-  { id: 'ollama', label: 'Ollama' }
-]
+import { BrainSwitcher, activeBrain } from '@/features/chat/BrainSwitcher'
 
 /**
  * The chat assistant, docked inside Studio. Uses the SAME assistant store as
@@ -71,11 +65,6 @@ export function StudioChat(): React.JSX.Element {
     const { attachments: added, errors } = await processFiles(files, attachments.length)
     if (added.length) setAttachments((prev) => [...prev, ...added])
     if (errors.length) notify({ title: 'Attachment', body: errors[0], kind: 'error' })
-  }
-
-  const switchProvider = (id: ProviderId): void => {
-    const model = settings.providerModels[id] ?? DEFAULT_MODELS[id]
-    void update({ provider: id, model })
   }
 
   return (
@@ -144,21 +133,9 @@ export function StudioChat(): React.JSX.Element {
         )}
       </div>
 
-      {/* provider switcher */}
-      <div className="flex items-center gap-1 border-b border-white/5 px-3 py-1.5">
-        {PROVIDERS.map((p) => (
-          <button
-            key={p.id}
-            onClick={() => switchProvider(p.id)}
-            className={`rounded-md px-2 py-0.5 font-ui text-[11px] font-semibold uppercase tracking-widest transition-all ${
-              settings.provider === p.id
-                ? 'neon bg-white/5'
-                : 'text-dim hover:bg-white/5 hover:text-body'
-            }`}
-          >
-            {p.label}
-          </button>
-        ))}
+      {/* brain switcher (MODEL-1e) — ONE chip replaces the four provider tabs */}
+      <div className="flex items-center border-b border-white/5 px-3 py-1.5">
+        <BrainSwitcher compact />
       </div>
 
       {/* transcript */}
@@ -319,7 +296,7 @@ export function StudioChat(): React.JSX.Element {
               }
             }}
             rows={1}
-            placeholder={`Message ${PROVIDERS.find((p) => p.id === settings.provider)?.label}…`}
+            placeholder={`Message ${activeBrain(settings).label}…`}
             className="max-h-32 min-h-[42px] flex-1 resize-none rounded-lg border border-white/10 bg-black/30 px-3 py-2.5 font-body text-sm text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
           />
           {busy ? (

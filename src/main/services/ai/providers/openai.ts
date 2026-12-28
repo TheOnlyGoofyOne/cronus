@@ -130,6 +130,11 @@ export const openaiProvider: AIProvider = {
         stream: true,
         messages: toWire(req.system, req.messages),
         stream_options: { include_usage: true },
+        // MODEL-1e: the session reasoning override rides the wire as
+        // reasoning_effort — Basalt/vLLM accept it natively (live-tested
+        // 2026-12-28 with high + xhigh, both 200 OK). Endpoints that don't
+        // speak it may reject the field; that's the probe data's job to guard.
+        ...(req.reasoning ? { reasoning_effort: req.reasoning } : {}),
         tools: req.tools?.map((t) => ({
           type: 'function',
           function: { name: t.name, description: t.description, parameters: t.inputSchema }

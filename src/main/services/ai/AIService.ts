@@ -391,7 +391,7 @@ export class AIService {
       for (let round = 0; round < maxRounds; round++) {
         const textBefore = fullText
         const { calls, usage } = await provider.streamChat(
-          { model: activeModel, system, messages, tools: toolDefs },
+          { model: activeModel, system, messages, tools: toolDefs, reasoning: req.reasoning },
           ctx,
           emit,
           controller.signal

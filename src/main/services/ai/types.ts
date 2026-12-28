@@ -1,4 +1,4 @@
-import type { Attachment, ProviderId } from '@shared/types'
+import type { Attachment, ProviderId, ReasoningLevel } from '@shared/types'
 import type { AgentMessage, ToolCall, ToolDef } from '@shared/tools'
 
 export interface ProviderContext {
@@ -16,6 +16,9 @@ export interface ProviderRequest {
   messages: AgentMessage[]
   /** omitted for providers without tool support */
   tools?: ToolDef[]
+  /** MODEL-1e: session reasoning override — the openai-compat client maps it
+   *  to reasoning_effort; other dialects ignore it for now */
+  reasoning?: ReasoningLevel
 }
 
 export interface TurnResult {

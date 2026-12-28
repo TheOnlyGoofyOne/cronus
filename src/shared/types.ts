@@ -107,6 +107,9 @@ export interface ChatRequest {
   messages: ChatMessage[]
   system?: string
   mode?: AssistantMode
+  /** MODEL-1e: per-session reasoning override (the one switch, Bionic-style).
+   *  Absent = follow the active model's default level. */
+  reasoning?: ReasoningLevel
 }
 
 /** COMPACT: messages evicted by the token-budget trim — handed to the main

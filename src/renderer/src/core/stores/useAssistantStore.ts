@@ -1,5 +1,5 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
-import type { Attachment, AssistantState, ChatMessage, ConversationMeta } from '@shared/types'
+import type { Attachment, AssistantState, ChatMessage, ConversationMeta, ReasoningLevel } from '@shared/types'
 import { COMPACT_NOTICE } from '@shared/types'
 import { useSettingsStore } from './useSettingsStore'
 import { sound } from '@/core/sound/SoundEngine'
@@ -151,6 +151,11 @@ interface AssistantStore {
   currentSessionId: number | null
   /** COMPACT-7: consecutive summarizer failures (anti-thrash counter) */
   compactFailures: number
+  /** MODEL-1e: per-session reasoning override (Bionic-style one switch).
+   *  null = follow the active model's default level. NOT persisted — a new
+   *  session or clear() resets it. */
+  sessionReasoning: ReasoningLevel | null
+  setSessionReasoning: (level: ReasoningLevel | null) => void
   init: () => void
   send: (text: string, attachments?: Attachment[]) => Promise<void>
   interrupt: () => void
@@ -248,6 +253,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
   sessions: [],
   currentSessionId: null,
   compactFailures: 0,
+  sessionReasoning: null,
 
   init: () => {
     if (shared.initialized) return
@@ -543,7 +549,9 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       provider: settings.provider,
       model: settings.model,
       messages: history,
-      mode: settings.assistantMode
+      mode: settings.assistantMode,
+      // MODEL-1e: the session's reasoning override rides every request
+      reasoning: get().sessionReasoning ?? undefined
     })
   },
 
@@ -559,9 +567,11 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     notify({ type: 'error' }) // clears any queued speech
   },
 
+  setSessionReasoning: (level) => set({ sessionReasoning: level }),
+
   clear: () => {
     get().interrupt()
-    set({ messages: [], compactFailures: 0 })
+    set({ messages: [], compactFailures: 0, sessionReasoning: null })
     void window.cronus.history.new().then((id) => {
       set({ currentSessionId: id })
       void get().loadSessions()
@@ -622,7 +632,8 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     set({
       currentSessionId: id,
       messages: history.map((m) => ({ ...m, id: nextId() })),
-      compactFailures: 0
+      compactFailures: 0,
+      sessionReasoning: null
     })
   },
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ASSISTANT_MODES, DEFAULT_MODELS, type Attachment, type ProviderId } from '@shared/types'
+import { ASSISTANT_MODES, type Attachment } from '@shared/types'
 import type { UIMessage } from '@/core/stores/useAssistantStore'
 import { useAssistantStore } from '@/core/stores/useAssistantStore'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
@@ -18,6 +18,7 @@ import { Glass } from '@/shared/ui/Glass'
 import { StatusDot } from '@/shared/ui/StatusDot'
 import { Markdown } from '@/shared/ui/Markdown'
 import { localize, resolvePreset } from '@shared/personality'
+import { BrainSwitcher, activeBrain } from './BrainSwitcher'
 
 /** 5090-amortized local cost math (ported from the AncientWisdomChatbot): */
 const COST_IN_PER_M = 0.5
@@ -125,13 +126,6 @@ function HandoffPopup({
     </div>
   )
 }
-
-const PROVIDERS: { id: ProviderId; label: string }[] = [
-  { id: 'anthropic', label: 'Claude' },
-  { id: 'openai', label: 'GPT' },
-  { id: 'gemini', label: 'Gemini' },
-  { id: 'ollama', label: 'Ollama' }
-]
 
 export function ChatPanel(): React.JSX.Element {
   const { messages, state, send, clear } = useAssistantStore()
@@ -252,12 +246,6 @@ export function ChatPanel(): React.JSX.Element {
   const removeAttachment = (id: string): void =>
     setAttachments((prev) => prev.filter((a) => a.id !== id))
 
-  const switchProvider = (id: ProviderId): void => {
-    // restore this provider's last-used model instead of resetting to default
-    const model = settings.providerModels[id] ?? DEFAULT_MODELS[id]
-    void update({ provider: id, model })
-  }
-
   // Esc shrinks the center-stage chat back to the side dock
   useEffect(() => {
     if (!expanded) return
@@ -347,21 +335,9 @@ export function ChatPanel(): React.JSX.Element {
           )}
         </div>
 
-        {/* provider switcher */}
-        <div className="flex items-center gap-1 border-b border-white/5 px-4 py-2">
-          {PROVIDERS.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => switchProvider(p.id)}
-              className={`rounded-md px-2.5 py-1 font-ui text-xs font-semibold uppercase tracking-widest transition-all ${
-                settings.provider === p.id
-                  ? 'neon bg-white/5'
-                  : 'text-dim hover:bg-white/5 hover:text-body'
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
+        {/* brain switcher (MODEL-1e) — ONE chip replaces the four provider tabs */}
+        <div className="flex items-center border-b border-white/5 px-4 py-2">
+          <BrainSwitcher />
         </div>
 
         {/* transcript */}
@@ -599,7 +575,7 @@ export function ChatPanel(): React.JSX.Element {
                 }
               }}
               rows={1}
-              placeholder={`Message ${PROVIDERS.find((p) => p.id === settings.provider)?.label}…`}
+              placeholder={`Message ${activeBrain(settings).label}…`}
               className="max-h-48 min-h-[42px] flex-1 resize-none overflow-y-auto rounded-lg border border-white/10 bg-black/30 px-3 py-2.5 font-body text-sm text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
             />
             {busy ? (
