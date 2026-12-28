@@ -573,7 +573,7 @@ export function SettingsPanel(): React.JSX.Element {
               }}
               className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
             >
-              {STT_PROVIDERS.filter((p) => p.id !== 'custom' || engines.length > 0).map((p) => (
+              {STT_PROVIDERS.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.label}
                 </option>
@@ -608,7 +608,7 @@ export function SettingsPanel(): React.JSX.Element {
             return <span className="font-ui text-[11px] text-dim">none yet — add one below</span>
           }
           return (
-            <div className="flex flex-col items-end gap-1.5">
+            <div className="flex flex-col gap-2 pt-1">
               {engines.map((e) => {
                 const test = sttTests[e.id]
                 return (
@@ -1791,8 +1791,14 @@ export function SettingsPanel(): React.JSX.Element {
       )
     }
     // The expanded Add/Edit MCP Peer form needs the full row width — the standard
-    // label|hint|shrink-0-control shell crushes it into a vertical ribbon.
-    if ((row.id === 'mcp-add' && mcpFormOpen) || (row.id === 'stt-custom-add' && sttFormOpen)) {
+    // label|hint|shrink-0-control shell crushes it into a vertical ribbon. Same
+    // for the custom STT engine list: full-width card so the label + format
+    // explanation sit ABOVE the servers and the list pins left (Alan, 2026-12-27).
+    if (
+      row.id === 'stt-custom-list' ||
+      (row.id === 'mcp-add' && mcpFormOpen) ||
+      (row.id === 'stt-custom-add' && sttFormOpen)
+    ) {
       return (
         <div
           key={row.id}

@@ -135,18 +135,17 @@ export interface WeatherInfo {
 
 export type TtsProviderId = 'windows' | 'elevenlabs' | 'piper' | 'cosyvoice' | 'kokoro'
 
-/** Speech-to-text engine the mic uses. 'custom' = an engine Alan added
- *  himself under Voice & Speech → Custom STT Engines (points at
- *  customSttEngineId). */
-export type SttProviderId = 'openai' | 'groq' | 'elevenlabs' | 'local' | 'cohere-nano' | 'custom'
+/** Speech-to-text engine the mic uses. Cloud APIs are built in (they carry
+ *  real integrations: keys, translation endpoints, model ids); every
+ *  local/network engine is a CUSTOM engine under Voice & Speech → Custom
+ *  STT Engines — the two house defaults ship seeded, and anyone else can
+ *  add their own server. 'custom' points at customSttEngineId. */
+export type SttProviderId = 'openai' | 'groq' | 'elevenlabs' | 'custom'
 
 export const STT_PROVIDERS: { id: SttProviderId; label: string }[] = [
   { id: 'openai', label: 'OpenAI Whisper — accurate (OpenAI key)' },
   { id: 'groq', label: 'Groq Whisper — free & fast (free Groq key)' },
-  { id: 'elevenlabs', label: 'ElevenLabs Scribe — multilingual (ElevenLabs key)' },
-  { id: 'local', label: 'Local Whisper (whisper3cuda :8901, offline)' },
-  { id: 'cohere-nano', label: 'Cohere Nano — CPU, zero VRAM (:8902, offline)' },
-  { id: 'custom', label: 'Custom engine (added below)' }
+  { id: 'elevenlabs', label: 'ElevenLabs Scribe — multilingual (ElevenLabs key)' }
 ]
 
 /** A speech-to-text engine Alan added himself (Voice & Speech settings). */
@@ -240,10 +239,13 @@ export interface VoiceSettings {
   handsFree: boolean
   /** which speech-to-text engine transcribes the mic */
   sttProvider: SttProviderId
-  /** engines Alan added himself (used when sttProvider === 'custom') */
+  /** local/network STT engines — seeded house defaults + whatever the user
+   *  adds (used when sttProvider === 'custom') */
   customSttEngines: CustomSttEngine[]
   /** which custom engine 'custom' points at */
   customSttEngineId: string
+  /** one-time seed migration ran — never re-seed after the user removes one */
+  sttSeeded?: boolean
   /** Groq API key (free Whisper large-v3) — encrypted at rest */
   groqApiKey: string
   /**
@@ -269,7 +271,22 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   voiceReplies: true,
   handsFree: false,
   sttProvider: 'openai',
-  customSttEngines: [],
+  // house defaults ship as seed custom engines (editable/removable like any
+  // other — a fresh install works offline with no API keys)
+  customSttEngines: [
+    {
+      id: 'whisper3cuda',
+      name: 'Local Whisper — GPU (:8901)',
+      baseUrl: 'http://127.0.0.1:8901',
+      format: 'openai'
+    },
+    {
+      id: 'cohere-nano',
+      name: 'Cohere Nano — CPU (:8902)',
+      baseUrl: 'http://127.0.0.1:8902',
+      format: 'raw'
+    }
+  ],
   customSttEngineId: '',
   groqApiKey: '',
   language: 'en',

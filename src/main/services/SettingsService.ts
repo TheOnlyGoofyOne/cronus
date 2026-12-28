@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join, dirname } from 'path'
-import { BUNDLED_VOICES, DEFAULT_SETTINGS, DEFAULT_PORTAL_SETTINGS, voiceLanguageOf, type Settings } from '@shared/types'
+import { BUNDLED_VOICES, DEFAULT_SETTINGS, DEFAULT_PORTAL_SETTINGS, DEFAULT_VOICE_SETTINGS, voiceLanguageOf, type Settings } from '@shared/types'
 import { normalizePersonality } from '@shared/personality'
 import { decryptOrNull, encryptText, isEncrypted } from './secureText'
 
@@ -211,6 +211,28 @@ export class SettingsService {
     // selected voice (a Hindi Piper voice → 'hi') so existing users keep it
     if (raw.voice?.language === undefined) {
       merged.voice.language = voiceLanguageOf(merged.voice.piperVoiceId)
+    }
+    // migrate: local STT engines are no longer hardcoded providers — they are
+    // seeded DEFAULT custom engines (one-time: sttSeeded flag, URL-heuristic
+    // so a user's own engine on the same server is not duplicated), and the
+    // legacy 'local'/'cohere-nano' selections map onto the seeded engines
+    if (merged.voice.sttSeeded !== true) {
+      const haveUrls = new Set(
+        merged.voice.customSttEngines.map((e) => e.baseUrl.replace(/\/+$/, ''))
+      )
+      for (const seed of DEFAULT_VOICE_SETTINGS.customSttEngines) {
+        if (!haveUrls.has(seed.baseUrl)) {
+          merged.voice.customSttEngines = [...merged.voice.customSttEngines, seed]
+        }
+      }
+      const legacy = merged.voice.sttProvider as string
+      if (legacy === 'local' || legacy === 'cohere-nano') {
+        const port = legacy === 'local' ? ':8901' : ':8902'
+        const match = merged.voice.customSttEngines.find((e) => e.baseUrl.includes(port))
+        merged.voice.sttProvider = 'custom'
+        merged.voice.customSttEngineId = match?.id ?? ''
+      }
+      merged.voice.sttSeeded = true
     }
     this.resolveSecret(merged, 'anthropic', merged.apiKeys.anthropic)
     this.resolveSecret(merged, 'openai', merged.apiKeys.openai)

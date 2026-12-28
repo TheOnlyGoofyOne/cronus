@@ -16,9 +16,11 @@ interface WhisperTarget {
  *  - openai      — OpenAI Whisper (whisper-1), needs the OpenAI API key
  *  - groq        — Groq Whisper large-v3 (free & very fast), needs a free Groq key
  *  - elevenlabs  — ElevenLabs Scribe, reuses the ElevenLabs API key
- *  - local       — whisper3cuda on the 5090 (:8901, OpenAI multipart, no auth)
- *  - cohere-nano — Cohere Transcribe 2 Nano on CPU (:8902, house raw contract)
- *  - custom      — an engine Alan added himself (raw or openai format) + testEngine()
+ *  - custom      — any local/network engine from voice.customSttEngines
+ *                 (seeded house defaults: whisper3cuda :8901 openai-multipart,
+ *                 cohere-nano :8902 raw contract; user-added engines too) +
+ *                 testEngine(). Legacy hardcoded 'local'/'cohere-nano'
+ *                 providers were migrated to custom engines in SettingsService.
  *
  * Audio arrives from the renderer as an encoded webm/opus buffer straight
  * off MediaRecorder. New engines slot in behind the same `transcribe` call,
@@ -43,13 +45,6 @@ export class SttService {
         })
       case 'elevenlabs':
         return this.elevenLabs(audio, mime, target, voice)
-      case 'local':
-        return this.local(audio, mime, target, voice)
-      case 'cohere-nano':
-        return this.rawEngine(audio, mime, target, {
-          name: 'Cohere Nano',
-          baseUrl: 'http://127.0.0.1:8902'
-        })
       case 'custom':
         return this.customEngine(audio, mime, target, voice)
       case 'openai':
@@ -98,38 +93,6 @@ export class SttService {
     if (!res.ok) {
       const detail = (await res.text().catch(() => '')).slice(0, 300)
       throw new Error(`${t.name} STT error ${res.status}: ${detail || res.statusText}`)
-    }
-    const body = (await res.json()) as { text?: string }
-    return { text: (body.text ?? '').trim() }
-  }
-
-  /**
-   * Local Whisper — whisper3cuda (Kamengora STT, :8901) on Alan's GPU.
-   * OpenAI-compatible multipart wire format, but NO auth: our engine wants
-   * only the `file` part and returns {"text": ...}. Whisper large-v3 is
-   * multilingual and detects the language itself — no language hint needed.
-   * No /translations endpoint here, so Hindi comes back as Hindi and the
-   * assistant store translates the reply downstream (same as Scribe's path).
-   */
-  private async local(
-    audio: ArrayBuffer,
-    mime: string,
-    _target: VoiceLanguageId,
-    voice: VoiceSettings
-  ): Promise<TranscriptionResult> {
-    const form = new FormData()
-    form.append('file', new Blob([audio], { type: mime }), `speech.${extFor(mime)}`)
-    form.append('model', 'large-v3')
-
-    void voice // reserved: future per-provider URL overrides
-    const res = await fetch('http://127.0.0.1:8901/audio/transcriptions', {
-      method: 'POST',
-      body: form,
-      signal: AbortSignal.timeout(30_000)
-    })
-    if (!res.ok) {
-      const detail = (await res.text().catch(() => '')).slice(0, 300)
-      throw new Error(`Local Whisper STT error ${res.status}: ${detail || res.statusText}`)
     }
     const body = (await res.json()) as { text?: string }
     return { text: (body.text ?? '').trim() }
