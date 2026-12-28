@@ -66,6 +66,14 @@ function HandoffPopup({
   onClose: () => void
 }): React.JSX.Element | null {
   const path = message.handoffPath
+  // Escape closes — the side-chat panel can be too narrow to trust the ✕
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
   if (!path) return null
   // notice format is `${COMPACT_NOTICE}\n\n---\n\n${summary}` — the popup
   // shows just the summary; fall back to the whole content if no divider
@@ -73,24 +81,24 @@ function HandoffPopup({
   const summary = divider >= 0 ? message.content.slice(divider + 7) : message.content
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm"
       onClick={onClose}
     >
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[70vh] w-[min(560px,90vw)] flex-col rounded-xl border border-[var(--accent-dim)]/40 bg-[#0d0d14] p-4"
+        className="flex max-h-[80vh] w-full max-w-[520px] flex-col rounded-xl border border-[var(--accent-dim)]/40 bg-[#0d0d14] p-4"
       >
-        <div className="mb-2 flex items-center gap-2">
+        <div className="mb-2 flex shrink-0 items-center gap-2">
           <span aria-hidden className="text-base leading-none">✉</span>
           <p className="font-display text-xs uppercase tracking-[0.25em] text-body">
             Compaction handoff
           </p>
           <button
             onClick={onClose}
-            title="Close"
-            className="ml-auto rounded-md px-2 py-0.5 font-ui text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
+            title="Close (Esc or click outside also works)"
+            className="ml-auto shrink-0 rounded-md px-2 py-0.5 font-ui text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
           >
             ✕
           </button>
@@ -98,7 +106,7 @@ function HandoffPopup({
         <div className="smooth-scroll min-h-0 flex-1 overflow-y-auto pr-1">
           <Markdown>{summary}</Markdown>
         </div>
-        <div className="mt-3 border-t border-white/5 pt-2">
+        <div className="mt-3 shrink-0 border-t border-white/5 pt-2">
           <button
             onClick={() => void window.cronus.handoffs.reveal(path).catch(() => {})}
             className="rounded-md border border-[var(--accent-dim)]/40 px-2.5 py-1 font-ui text-[11px] font-semibold uppercase tracking-widest text-dim transition-colors hover:bg-white/5 hover:text-body"
