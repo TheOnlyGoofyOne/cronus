@@ -133,6 +133,8 @@ export const cronusApi = {
       ipcRenderer.invoke(IPC.STT_TRANSCRIBE, audio, mime),
     synthesize: (text: string): Promise<SynthesisResult> =>
       ipcRenderer.invoke(IPC.TTS_SYNTHESIZE, text),
+    testStt: (baseUrl: string): Promise<{ ok: boolean; ms: number; detail: string }> =>
+      ipcRenderer.invoke(IPC.STT_TEST, baseUrl),
     listAvailableVoices: (): Promise<string[]> => ipcRenderer.invoke(IPC.VOICE_LIST_AVAILABLE),
     listElevenLabsVoices: (): Promise<ElevenVoice[]> =>
       ipcRenderer.invoke(IPC.ELEVEN_LIST_VOICES)

@@ -317,6 +317,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
     services.stt.transcribe(audio, mime)
   )
 
+  // Settings "Test" button for custom STT engines — probe runs in main
+  // (renderer fetch would be CORS-blocked by engines without CORS headers)
+  ipcMain.handle(IPC.STT_TEST, (_e, baseUrl: string) => services.stt.testEngine(baseUrl))
+
   ipcMain.handle(IPC.MICROPHONE_SETTINGS, async (event) => {
     const win = getWindow()
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return

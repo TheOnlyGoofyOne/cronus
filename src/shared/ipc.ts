@@ -62,6 +62,7 @@ export const IPC = {
   WINDOW_RESIZE_EDGE: 'window:resize-edge',
   WINDOW_STATE: 'window:state',
   STT_TRANSCRIBE: 'voice:transcribe',
+  STT_TEST: 'voice:stt-test',
   MICROPHONE_SETTINGS: 'voice:microphone-settings',
   TTS_SYNTHESIZE: 'voice:synthesize',
   VOICE_LIST_AVAILABLE: 'voice:list-available',

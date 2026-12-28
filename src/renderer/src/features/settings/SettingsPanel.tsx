@@ -154,6 +154,19 @@ export function SettingsPanel(): React.JSX.Element {
   /** the form needs full width whether adding or editing */
   const mcpFormOpen = mcpForm !== null
   const [mcpAddError, setMcpAddError] = useState('')
+  // custom STT engine form state (mirrors the add-peer pattern above)
+  const [sttForm, setSttForm] = useState<{
+    name: string
+    url: string
+    format: 'raw' | 'openai'
+  } | null>(null)
+  /** id of the engine being edited (Edit button) — null = adding new / closed */
+  const [sttFormEditing, setSttFormEditing] = useState<string | null>(null)
+  /** the form needs full width whether adding or editing */
+  const sttFormOpen = sttForm !== null
+  const [sttAddError, setSttAddError] = useState('')
+  /** per-engine Test results keyed by engine id */
+  const [sttTests, setSttTests] = useState<Record<string, { ok: boolean; detail: string }>>({})
   const [ghIdentity, setGhIdentity] = useState<GithubIdentity | null>(null)
   const [ghToken, setGhToken] = useState('')
   const [ghBusy, setGhBusy] = useState(false)
@@ -535,23 +548,259 @@ export function SettingsPanel(): React.JSX.Element {
         group: 'voice',
         keywords:
           'speech to text stt transcription mic whisper openai groq elevenlabs scribe free source voice input dictation',
-        render: () => (
-          <select
-            value={settings.voice.sttProvider}
-            onChange={(e) =>
-              void update({
-                voice: { ...settings.voice, sttProvider: e.target.value as SttProviderId }
-              })
-            }
-            className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
-          >
-            {STT_PROVIDERS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        )
+        render: () => {
+          const engines = settings.voice.customSttEngines
+          const value =
+            settings.voice.sttProvider === 'custom' && settings.voice.customSttEngineId
+              ? `custom:${settings.voice.customSttEngineId}`
+              : settings.voice.sttProvider
+          return (
+            <select
+              value={value}
+              onChange={(e) => {
+                const v = e.target.value
+                if (v.startsWith('custom:')) {
+                  void update({
+                    voice: {
+                      ...settings.voice,
+                      sttProvider: 'custom',
+                      customSttEngineId: v.slice('custom:'.length)
+                    }
+                  })
+                } else {
+                  void update({ voice: { ...settings.voice, sttProvider: v as SttProviderId } })
+                }
+              }}
+              className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-sm text-body focus:border-[var(--accent)] focus:outline-none"
+            >
+              {STT_PROVIDERS.filter((p) => p.id !== 'custom' || engines.length > 0).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+              {engines.length > 0 && (
+                <optgroup label="Custom engines">
+                  {engines.map((e) => (
+                    <option key={e.id} value={`custom:${e.id}`}>
+                      {e.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          )
+        }
+      },
+      {
+        id: 'stt-custom-list',
+        label: 'Custom STT Engines',
+        group: 'voice',
+        hint: (
+          <>
+            Engines you added yourself. <b>raw</b> posts the audio to {'{url}'}/transcribe (house
+            contract, same as Cohere Nano); <b>openai</b> uses multipart {'{url}'}/audio/transcriptions.
+          </>
+        ),
+        keywords: 'custom stt engine speech to text whisper url test voice transcribe cohere nano',
+        render: () => {
+          const engines = settings.voice.customSttEngines
+          if (engines.length === 0) {
+            return <span className="font-ui text-[11px] text-dim">none yet — add one below</span>
+          }
+          return (
+            <div className="flex flex-col items-end gap-1.5">
+              {engines.map((e) => {
+                const test = sttTests[e.id]
+                return (
+                  <div key={e.id} className="flex items-center gap-2">
+                    <span className="font-ui text-xs font-semibold text-body">{e.name}</span>
+                    <span className="max-w-52 truncate font-mono text-[10px] text-dim">
+                      {e.baseUrl} · {e.format}
+                    </span>
+                    {test && (
+                      <span
+                        className={
+                          test.ok
+                            ? 'font-ui text-[10px] text-emerald-300'
+                            : 'font-ui text-[10px] text-red-300'
+                        }
+                      >
+                        {test.detail}
+                      </span>
+                    )}
+                    <button
+                      onClick={() => {
+                        setSttTests((prev) => ({
+                          ...prev,
+                          [e.id]: { ok: false, detail: 'testing…' }
+                        }))
+                        void window.cronus.voice
+                          .testStt(e.baseUrl)
+                          .then((r) =>
+                            setSttTests((prev) => ({
+                              ...prev,
+                              [e.id]: { ok: r.ok, detail: r.detail }
+                            }))
+                          )
+                      }}
+                      className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                    >
+                      Test
+                    </button>
+                    <button
+                      onClick={() => {
+                        setSttForm({ name: e.name, url: e.baseUrl, format: e.format })
+                        setSttFormEditing(e.id)
+                        setSttAddError('')
+                      }}
+                      className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => {
+                        const remaining = settings.voice.customSttEngines.filter((x) => x.id !== e.id)
+                        void update({
+                          voice: {
+                            ...settings.voice,
+                            customSttEngines: remaining,
+                            customSttEngineId:
+                              settings.voice.customSttEngineId === e.id
+                                ? (remaining[0]?.id ?? '')
+                                : settings.voice.customSttEngineId
+                          }
+                        })
+                        setSttTests((prev) =>
+                          Object.fromEntries(Object.entries(prev).filter(([k]) => k !== e.id))
+                        )
+                      }}
+                      className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )
+        }
+      },
+      {
+        id: 'stt-custom-add',
+        label: 'Add Custom STT Engine',
+        group: 'voice',
+        hint: (
+          <>
+            Name + base URL + wire format. Test probes {'{url}'}/health from the main process.
+          </>
+        ),
+        keywords: 'custom stt engine add url format raw openai test voice speech to text',
+        render: () => {
+          if (!sttForm) {
+            return (
+              <button
+                onClick={() => {
+                  setSttFormEditing(null)
+                  setSttForm({ name: '', url: '', format: 'raw' })
+                  setSttAddError('')
+                }}
+                className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+              >
+                + Add Engine
+              </button>
+            )
+          }
+          const submit = (): void => {
+            const name = sttForm.name.trim()
+            const url = sttForm.url.trim().replace(/\/+$/, '')
+            if (!name) return setSttAddError('Give the engine a name.')
+            if (!/^https?:\/\//i.test(url))
+              return setSttAddError('Base URL must start with http:// or https://')
+            setSttAddError('')
+            const slug = name
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '')
+            const id = sttFormEditing ?? (slug || 'engine')
+            const list = settings.voice.customSttEngines
+            const next = sttFormEditing
+              ? list.map((e) =>
+                  e.id === sttFormEditing
+                    ? { ...e, id, name, baseUrl: url, format: sttForm.format }
+                    : e
+                )
+              : [...list, { id, name, baseUrl: url, format: sttForm.format }]
+            void update({ voice: { ...settings.voice, customSttEngines: next } })
+            setSttForm(null)
+            setSttFormEditing(null)
+          }
+          const inputCls =
+            'w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 font-mono text-xs text-body outline-none focus:border-[var(--accent-dim)]'
+          const field = (label: string, el: React.JSX.Element): React.JSX.Element => (
+            <label className="flex flex-col gap-1">
+              <span className="font-ui text-[10px] font-bold uppercase tracking-widest text-dim">
+                {label}
+              </span>
+              {el}
+            </label>
+          )
+          return (
+            <div className="flex w-full flex-col gap-3 pt-1">
+              <div className="flex gap-3">
+                {field(
+                  'Name',
+                  <input
+                    className={inputCls}
+                    placeholder="NAS Whisper"
+                    value={sttForm.name}
+                    onChange={(e) => setSttForm({ ...sttForm, name: e.target.value })}
+                  />
+                )}
+                {field(
+                  'Base URL',
+                  <input
+                    className={inputCls}
+                    placeholder="http://127.0.0.1:8902"
+                    value={sttForm.url}
+                    onChange={(e) => setSttForm({ ...sttForm, url: e.target.value })}
+                  />
+                )}
+                {field(
+                  'Format',
+                  <select
+                    className={inputCls}
+                    value={sttForm.format}
+                    onChange={(e) =>
+                      setSttForm({ ...sttForm, format: e.target.value as 'raw' | 'openai' })
+                    }
+                  >
+                    <option value="raw">raw — POST /transcribe</option>
+                    <option value="openai">openai — multipart /audio/transcriptions</option>
+                  </select>
+                )}
+              </div>
+              {sttAddError && <p className="font-ui text-[11px] text-red-300">{sttAddError}</p>}
+              <div className="flex gap-2">
+                <button
+                  onClick={submit}
+                  className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+                >
+                  {sttFormEditing ? 'Save Engine' : 'Add Engine'}
+                </button>
+                <button
+                  onClick={() => {
+                    setSttForm(null)
+                    setSttFormEditing(null)
+                    setSttAddError('')
+                  }}
+                  className="rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] text-dim transition-colors hover:text-body"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )
+        }
       },
       {
         id: 'groq-key',
@@ -1477,7 +1726,7 @@ export function SettingsPanel(): React.JSX.Element {
     // "Add MCP Peer" button froze its form to null and painted nothing). The
     // eslint-disable stays ONLY as a guard against future accidental deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, update, availableVoiceIds, elevenVoices, ollamaModels, customModel, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError])
+  }, [settings, update, availableVoiceIds, elevenVoices, ollamaModels, customModel, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests])
 
   const query = search.trim().toLowerCase()
   const searching = query.length > 0
@@ -1543,7 +1792,7 @@ export function SettingsPanel(): React.JSX.Element {
     }
     // The expanded Add/Edit MCP Peer form needs the full row width — the standard
     // label|hint|shrink-0-control shell crushes it into a vertical ribbon.
-    if (row.id === 'mcp-add' && mcpFormOpen) {
+    if ((row.id === 'mcp-add' && mcpFormOpen) || (row.id === 'stt-custom-add' && sttFormOpen)) {
       return (
         <div
           key={row.id}
@@ -1684,7 +1933,8 @@ export function SettingsPanel(): React.JSX.Element {
                             const shownRows = groupRows.filter(
                               (r) =>
                                 !(r.id === 'mcp-add' && mcpFormOpen) &&
-                                !(r.id === `mcp-${mcpFormEditing}` && mcpFormOpen)
+                                !(r.id === `mcp-${mcpFormEditing}` && mcpFormOpen) &&
+                                !(r.id === 'stt-custom-add' && sttFormOpen)
                             )
                             return shownRows.map((r, i) => (
                               <div key={r.id}>
@@ -1700,6 +1950,8 @@ export function SettingsPanel(): React.JSX.Element {
                         </div>
                         {groupRows.some((r) => r.id === 'mcp-add' && mcpFormOpen) &&
                           renderRow(groupRows.find((r) => r.id === 'mcp-add')!)}
+                        {groupRows.some((r) => r.id === 'stt-custom-add' && sttFormOpen) &&
+                          renderRow(groupRows.find((r) => r.id === 'stt-custom-add')!)}
                       </section>
                     )
                   })}

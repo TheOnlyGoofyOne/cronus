@@ -135,15 +135,33 @@ export interface WeatherInfo {
 
 export type TtsProviderId = 'windows' | 'elevenlabs' | 'piper' | 'cosyvoice' | 'kokoro'
 
-/** Speech-to-text engine the mic uses. */
-export type SttProviderId = 'openai' | 'groq' | 'elevenlabs' | 'local'
+/** Speech-to-text engine the mic uses. 'custom' = an engine Alan added
+ *  himself under Voice & Speech → Custom STT Engines (points at
+ *  customSttEngineId). */
+export type SttProviderId = 'openai' | 'groq' | 'elevenlabs' | 'local' | 'cohere-nano' | 'custom'
 
 export const STT_PROVIDERS: { id: SttProviderId; label: string }[] = [
   { id: 'openai', label: 'OpenAI Whisper — accurate (OpenAI key)' },
   { id: 'groq', label: 'Groq Whisper — free & fast (free Groq key)' },
   { id: 'elevenlabs', label: 'ElevenLabs Scribe — multilingual (ElevenLabs key)' },
-  { id: 'local', label: 'Local Whisper (whisper3cuda :8901, offline)' }
+  { id: 'local', label: 'Local Whisper (whisper3cuda :8901, offline)' },
+  { id: 'cohere-nano', label: 'Cohere Nano — CPU, zero VRAM (:8902, offline)' },
+  { id: 'custom', label: 'Custom engine (added below)' }
 ]
+
+/** A speech-to-text engine Alan added himself (Voice & Speech settings). */
+export interface CustomSttEngine {
+  id: string
+  name: string
+  /** base URL without trailing slash, e.g. http://127.0.0.1:8902 */
+  baseUrl: string
+  /**
+   * raw    — POST the audio bytes to {baseUrl}/transcribe, expect {"text"}
+   *          (house contract, same as cohere-nano-cpu)
+   * openai — multipart POST {baseUrl}/audio/transcriptions (whisper3cuda style)
+   */
+  format: 'raw' | 'openai'
+}
 
 export type VoiceLanguageId = 'en' | 'hi'
 
@@ -222,6 +240,10 @@ export interface VoiceSettings {
   handsFree: boolean
   /** which speech-to-text engine transcribes the mic */
   sttProvider: SttProviderId
+  /** engines Alan added himself (used when sttProvider === 'custom') */
+  customSttEngines: CustomSttEngine[]
+  /** which custom engine 'custom' points at */
+  customSttEngineId: string
   /** Groq API key (free Whisper large-v3) — encrypted at rest */
   groqApiKey: string
   /**
@@ -247,6 +269,8 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   voiceReplies: true,
   handsFree: false,
   sttProvider: 'openai',
+  customSttEngines: [],
+  customSttEngineId: '',
   groqApiKey: '',
   language: 'en',
   ttsProvider: 'windows',
