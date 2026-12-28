@@ -2428,7 +2428,11 @@ export function SettingsPanel(): React.JSX.Element {
       (row.id === 'stt-custom-add' && sttFormOpen) ||
       (row.id === 'tts-custom-add' && ttsFormOpen) ||
       (row.id === 'conn-add' && connFormOpen) ||
-      (row.id === 'lib-add' && libFormOpen)
+      (row.id === 'lib-add' && libFormOpen) ||
+      // the GitHub row shows the PAT form + saved-state line when not connected —
+      // same full-width treatment (label/hint ABOVE, form below), Alan 2026-12-28:
+      // the standard shrink-0 shell strangled the label column
+      (row.id === 'github' && !ghIdentity)
     ) {
       return (
         <div
