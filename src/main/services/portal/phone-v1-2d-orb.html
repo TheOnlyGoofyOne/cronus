@@ -361,7 +361,8 @@
       var tps=(u.completionTokens/(u.genDurationNs/1e9));
       if(tps>0) parts.push('⚡ '+tps.toFixed(1)+' t/s');
     }
-    if(u.contextWindow&&u.completionTokens) parts.push('📐 '+((u.promptTokens+u.completionTokens)/u.contextWindow*100).toFixed(0)+'%');
+    var tank=u.lastRoundPromptTokens||u.promptTokens;
+    if(u.contextWindow&&tank) parts.push('📐 '+(tank/u.contextWindow*100).toFixed(0)+'%');
     return parts.join(' · ');
   }
   var scrollQueued=false;

@@ -35,11 +35,16 @@ function UsageLine({ usage }: { usage: NonNullable<UIMessage['usage']> }): React
   const tps = genSecs > 0 ? usage.completionTokens / genSecs : 0
   const cost =
     (usage.promptTokens / 1e6) * COST_IN_PER_M + (usage.completionTokens / 1e6) * COST_OUT_PER_M
-  const ctxPct = usage.contextWindow > 0 ? Math.round((usage.promptTokens / usage.contextWindow) * 100) : 0
+  // 📐 = the TANK: the last round's request size — the real context fill.
+  // ⬆︎ above stays the BILL (cumulative across tool rounds). Pre-fix rows
+  // have no lastRoundPromptTokens; they fall back to the old (inflated)
+  // number rather than showing nothing.
+  const tankTokens = usage.lastRoundPromptTokens ?? usage.promptTokens
+  const ctxPct = usage.contextWindow > 0 ? Math.round((tankTokens / usage.contextWindow) * 100) : 0
   const ctxMark = ctxPct >= 70 ? '🔴' : ctxPct >= 30 ? '🟠' : ''
   const ctxStr =
     usage.contextWindow > 0
-      ? `📐 ${(usage.promptTokens / 1000).toFixed(1)}k/${(usage.contextWindow / 1000).toFixed(0)}k (${ctxPct}%)${ctxMark}`
+      ? `📐 ${(tankTokens / 1000).toFixed(1)}k/${(usage.contextWindow / 1000).toFixed(0)}k (${ctxPct}%)${ctxMark}`
       : null
   const parts = [
     `⬆︎ ${usage.promptTokens}`,

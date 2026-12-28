@@ -34,8 +34,13 @@ export interface Attachment {
 /** Per-turn telemetry, reported by the provider (Ollama) and shown as a
  *  receipt line under the reply. Persisted so receipts survive restarts. */
 export interface UsageInfo {
-  /** tokens consumed by the prompt (input), summed across tool rounds */
+  /** tokens consumed by the prompt (input), summed across tool rounds —
+   *  this is the BILL (cost), never the context fill */
   promptTokens: number
+  /** prompt tokens of the LAST round only — the real request size, i.e. the
+   *  context TANK. 📐 shows this ÷ contextWindow. Absent on rows written
+   *  before this field existed (fall back to promptTokens). */
+  lastRoundPromptTokens?: number
   /** tokens generated (output) */
   completionTokens: number
   /** generation wall-clock, in nanoseconds */

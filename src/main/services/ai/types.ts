@@ -27,8 +27,10 @@ export interface TurnResult {
    * across tool rounds and ships them with AI_DONE for the receipt line.
    */
   usage?: {
-    /** tokens consumed by the prompt (input) */
+    /** tokens consumed by the prompt (input), cumulative — the bill */
     promptTokens: number
+    /** prompt tokens of the LAST round only — the context TANK (📐) */
+    lastRoundPromptTokens?: number
     /** tokens generated (output) */
     completionTokens: number
     /** generation wall-clock, in nanoseconds (Ollama units) */

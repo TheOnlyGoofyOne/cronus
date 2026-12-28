@@ -160,6 +160,9 @@ export interface AIDoneEvent {
    */
   usage?: {
     promptTokens: number
+    /** prompt tokens of the LAST round only — the context TANK (📐). The
+     *  promptTokens above stays the cumulative bill (⬆︎). */
+    lastRoundPromptTokens?: number
     completionTokens: number
     /** generation wall-clock, ns (Ollama units) */
     durationNs: number

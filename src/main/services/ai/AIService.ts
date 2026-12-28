@@ -374,8 +374,11 @@ export class AIService {
     let keepGoing = 0
     let turnToolRan = false
     let phantomNudged = false
-    // receipt telemetry — summed across all tool rounds of this turn
+    // receipt telemetry — promptTokens/completionTokens are the BILL (summed
+    // across all tool rounds of this turn). lastRoundPromptTokens is the TANK:
+    // the newest round's request size — what 📐 must show as context fill.
     let promptTokens = 0
+    let lastRoundPromptTokens = 0
     let completionTokens = 0
     let durationNs = 0
     let genDurationNs = 0
@@ -393,6 +396,7 @@ export class AIService {
         if (usage) {
           usageSeen = true
           promptTokens += usage.promptTokens
+          lastRoundPromptTokens = usage.promptTokens
           completionTokens += usage.completionTokens
           durationNs += usage.durationNs
           if (usage.genDurationNs) genDurationNs += usage.genDurationNs
@@ -450,22 +454,22 @@ export class AIService {
       this.memory.append(
         'assistant',
         fullText,
-        usageSeen ? { promptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
+        usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
       )
       // Research mode (and Ultra when it decided to research) → persist the
       // detailed answer to Notes so the user keeps it.
       if (fullText.trim() && (mode === 'research' || (mode === 'ultra' && researchUsed))) {
         void this.saveResearchNote(win, lastUser?.content ?? '', fullText, req.provider, req.model)
       }
-      this.finish(win, req.requestId, usageSeen ? { promptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
+      this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
     } catch (err) {
       if (controller.signal.aborted) {
         this.memory.append(
           'assistant',
           fullText,
-          usageSeen ? { promptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
+          usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
         )
-        this.finish(win, req.requestId, usageSeen ? { promptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
+        this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
       } else {
         this.emit(
           IPC.AI_ERROR,

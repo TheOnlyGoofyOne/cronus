@@ -53,6 +53,9 @@ export interface UIMessage extends ChatMessage {
    *  Only present when the provider reported counts (Ollama). */
   usage?: {
     promptTokens: number
+    /** prompt tokens of the LAST round only — the context TANK (📐 gauge).
+     *  promptTokens stays the cumulative bill (⬆︎). Absent on pre-fix rows. */
+    lastRoundPromptTokens?: number
     completionTokens: number
     /** generation wall-clock, ns */
     durationNs: number
