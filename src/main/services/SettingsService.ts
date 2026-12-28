@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { join, dirname } from 'path'
 import { DEFAULT_SETTINGS, DEFAULT_PORTAL_SETTINGS, DEFAULT_VOICE_SETTINGS, voiceLanguageOf, type Settings } from '@shared/types'
 import { normalizePersonality } from '@shared/personality'
+import { seedLibraryFromLegacy } from '@shared/modelLibrary'
 import { decryptOrNull, encryptText, isEncrypted } from './secureText'
 
 type SecretKey = 'anthropic' | 'openai' | 'gemini' | 'githubToken'
@@ -32,6 +33,8 @@ export class SettingsService {
   private readonly file: string
   /** ciphertext we could not decrypt, kept so persist() won't destroy it */
   private readonly locked = new Map<SecretKey, string>()
+  /** same preservation rule for MODEL-1 connection keys, by connection id */
+  private readonly lockedConns = new Map<string, string>()
   /**
    * True when load() had to fall back to DEFAULTS even though settings
    * files existed on disk (e.g. a transient read lock during a dev
@@ -267,6 +270,23 @@ export class SettingsService {
       'piperModelPath'
     ])
       delete legacy[k]
+    // migrate (MODEL-1a): seed the Model Library from legacy settings —
+    // ONCE, gated by `seeded`. Runs before key decryption so connection
+    // keys inherit the legacy ciphertext VERBATIM and get the same
+    // decrypt/preserve/re-encrypt treatment below.
+    if (merged.modelLibrary?.seeded !== true) {
+      merged.modelLibrary = seedLibraryFromLegacy(merged, merged.modelLibrary)
+    }
+    for (const conn of merged.modelLibrary?.connections ?? []) {
+      if (!conn.apiKey) continue
+      const plain = decryptOrNull(conn.apiKey)
+      if (plain === null) {
+        this.lockedConns.set(conn.id, conn.apiKey) // preserve verbatim
+        conn.apiKey = ''
+      } else {
+        conn.apiKey = plain
+      }
+    }
     this.resolveSecret(merged, 'anthropic', merged.apiKeys.anthropic)
     this.resolveSecret(merged, 'openai', merged.apiKeys.openai)
     this.resolveSecret(merged, 'gemini', merged.apiKeys.gemini)
@@ -303,6 +323,12 @@ export class SettingsService {
     return isEncrypted(plaintext) ? plaintext : encryptText(plaintext)
   }
 
+  /** same rule for MODEL-1 connection keys, keyed by connection id */
+  private secretForConn(id: string, plaintext: string): string {
+    if (!plaintext && this.lockedConns.has(id)) return this.lockedConns.get(id)!
+    return isEncrypted(plaintext) ? plaintext : encryptText(plaintext)
+  }
+
   private persist(): void {
     if (!this.cache) return
     // never overwrite an existing-but-temporarily-unreadable config with
@@ -325,7 +351,16 @@ export class SettingsService {
       github: {
         ...this.cache.github,
         token: this.secretForDisk('githubToken', this.cache.github.token)
-      }
+      },
+      modelLibrary: this.cache.modelLibrary
+        ? {
+            ...this.cache.modelLibrary,
+            connections: this.cache.modelLibrary.connections.map((c) => ({
+              ...c,
+              apiKey: c.apiKey ? this.secretForConn(c.id, c.apiKey) : c.apiKey
+            }))
+          }
+        : this.cache.modelLibrary
     }
     try {
       mkdirSync(dirname(this.file), { recursive: true })

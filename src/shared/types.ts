@@ -421,6 +421,54 @@ export interface PortalStatus {
   clients: number
 }
 
+/** MODEL-1: reasoning effort — the one switch (Bionic-style picker) */
+export type ReasoningLevel = 'low' | 'medium' | 'high' | 'xhigh'
+
+/** A user-added model endpoint. ZERO presets (Alan's ruling 2026-12-28):
+ *  the user adds every connection themselves. One dialect ships:
+ *  OpenAI-compatible — Basalt, Ollama, vLLM, LM Studio, and the cloud
+ *  endpoints that speak it (Anthropic/Gemini compat routes included).
+ *  apiKey is PLAINTEXT in the main-process cache and safeStorage-
+ *  encrypted on disk (same path as the legacy apiKeys). */
+export interface ModelConnection {
+  id: string
+  name: string
+  baseUrl: string
+  apiKey?: string
+  dialect: 'openai-compat'
+}
+
+/** One model in the library — the harness's first-class citizen. */
+export interface LibraryModel {
+  id: string
+  connectionId: string
+  /** the model name as it goes on the wire */
+  wireId: string
+  /** display name in the switcher/library */
+  label: string
+  /** context window in tokens; 0 = unknown until probed (auto-probe on
+   *  first connect — Alan's ruling). Every context knob derives from it. */
+  contextWindow: number
+  reasoning: {
+    supported: boolean
+    /** levels this endpoint/model actually accepts (probe-decided) */
+    levels: ReasoningLevel[]
+    defaultLevel?: ReasoningLevel
+  }
+  /** shows as a chip in the brain-switcher popover (keep ≤5) */
+  pinned: boolean
+  notes?: string
+}
+
+/** The Model Library (MODEL-1): connections + models + the active brain. */
+export interface ModelLibrary {
+  /** one-time flag: legacy settings already migrated into this library */
+  seeded?: boolean
+  connections: ModelConnection[]
+  models: LibraryModel[]
+  activeModelId?: string
+}
+
 export interface Settings {
   provider: ProviderId
   /** the active model (for the current provider) */
@@ -485,6 +533,10 @@ export interface Settings {
   showUsageReceipts?: boolean
   /** the Phone Portal (CRN-5) — see PortalSettings */
   portal?: PortalSettings
+  /** MODEL-1: the Model Library — connections, models, active brain.
+   *  Legacy fields (provider/model/apiKeys/URLs) stay until the library UI
+   *  (MODEL-1c..e) fully replaces them; migration seeds this once. */
+  modelLibrary?: ModelLibrary
   /** the assistant's persona — how it talks (preset + trait dials + nickname) */
   personality: PersonalitySettings
 }
@@ -692,6 +744,9 @@ export const PROVIDER_MODELS: Record<ProviderId, string[]> = {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  // MODEL-1: zero presets — the library starts empty; the one-time legacy
+  // migration (seedLibraryFromLegacy) carries over configured evidence only
+  modelLibrary: { seeded: false, connections: [], models: [] },
   provider: 'anthropic',
   model: DEFAULT_MODELS.anthropic,
   providerModels: { ...DEFAULT_MODELS },
