@@ -17,6 +17,7 @@ import type {
   VoiceLanguageId
 } from '@shared/types'
 import type { AIService } from './services/ai/AIService'
+import { probeConnection } from './services/ai/ModelProbeService'
 import type { SettingsService } from './services/SettingsService'
 import type { WeatherService } from './services/WeatherService'
 import type { CommandService } from './services/CommandService'
@@ -184,6 +185,14 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
       return [] // ollama not running / unreachable — picker falls back gracefully
     }
   })
+
+  // MODEL-1b: auto-probe a connection — models + best-effort context windows.
+  // probeConnection never throws; it returns ok:false with an error string.
+  ipcMain.handle(
+    IPC.MODEL_PROBE,
+    async (_e, payload: { baseUrl?: string; apiKey?: string }) =>
+      probeConnection(String(payload?.baseUrl ?? ''), payload?.apiKey || undefined)
+  )
 
   ipcMain.handle(IPC.SETTINGS_GET, () => services.settings.get())
 

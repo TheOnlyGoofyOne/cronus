@@ -29,6 +29,8 @@ export const IPC = {
   /** reveal a saved compaction-handoff archive file in Explorer */
   HANDOFF_REVEAL: 'handoffs:reveal',
   OLLAMA_LIST_MODELS: 'ai:ollama-list-models',
+  /** MODEL-1b: probe a connection for its models + context windows */
+  MODEL_PROBE: 'ai:model-probe',
   // ── workspace / studio ──
   WORKSPACE_GET: 'workspace:get',
   WORKSPACE_PICK: 'workspace:pick',

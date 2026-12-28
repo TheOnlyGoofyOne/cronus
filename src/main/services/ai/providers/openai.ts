@@ -89,7 +89,17 @@ export const openaiProvider: AIProvider = {
     // server (Basalt on :8080, LM Studio, vLLM, ...). Local servers need
     // no API key; cloud OpenAI still needs one.
     const base = (ctx.baseUrl || 'https://api.openai.com').replace(/\/+$/, '')
-    const url = `${base}/v1/chat/completions`
+    // Base-URL path rule (MODEL-1b): a bare host keeps the legacy /v1 append
+    // (Basalt :8080, api.openai.com). An SDK-style base that already carries
+    // an API-root path (.../v1 for Ollama, .../v1beta/openai for Gemini, the
+    // Anthropic compat route) IS the root — append only the endpoint.
+    let hasRootPath = false
+    try {
+      hasRootPath = new URL(base).pathname.replace(/\/+$/, '').length > 0
+    } catch {
+      /* unparseable — treat as bare host */
+    }
+    const url = hasRootPath ? `${base}/chat/completions` : `${base}/v1/chat/completions`
     if (!ctx.apiKey && !ctx.baseUrl) {
       throw new Error('OpenAI API key is not set (Settings → AI Providers)')
     }

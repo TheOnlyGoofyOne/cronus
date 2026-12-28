@@ -216,12 +216,15 @@ export class AIService {
   }
 
   async chat(win: BrowserWindow | null, req: ChatRequest): Promise<void> {
-    const provider = this.providers[req.provider]
+    // MODEL-1b: library route wins when it resolves; legacy fields otherwise
+    const route = this.libraryRoute()
+    const provider = route ? this.providers.openai : this.providers[req.provider]
+    const activeModel = route ? route.model : req.model
     const controller = new AbortController()
     this.inflight.set(req.requestId, controller)
 
     const s = this.settings.get()
-    const ctx = this.providerCtx(req.provider)
+    const ctx = route ? route.ctx : this.providerCtx(req.provider)
     const workspaceRoot = await this.workspace.getRoot()
     // Autonomous Builder only takes effect in agent/ultra mode — chat never
     // auto-runs terminal/file mutations.
@@ -232,8 +235,8 @@ export class AIService {
       win,
       requestId: req.requestId,
       signal: controller.signal,
-      provider: req.provider,
-      model: req.model,
+      provider: route ? 'openai' : req.provider,
+      model: activeModel,
       depth: 0,
       workspaceRoot,
       autoApproveCoding,
@@ -388,7 +391,7 @@ export class AIService {
       for (let round = 0; round < maxRounds; round++) {
         const textBefore = fullText
         const { calls, usage } = await provider.streamChat(
-          { model: req.model, system, messages, tools: toolDefs },
+          { model: activeModel, system, messages, tools: toolDefs },
           ctx,
           emit,
           controller.signal
@@ -536,7 +539,9 @@ export class AIService {
     const clean = evicted.filter((m) => m.content.trim())
     if (clean.length === 0) return { ok: false, error: 'nothing to summarize' }
     const s = this.settings.get()
-    const provider = this.providers[s.provider]
+    // MODEL-1b: the summarizer brain follows the library's active model too
+    const route = this.libraryRoute()
+    const provider = route ? this.providers.openai : this.providers[s.provider]
     const prior = this.memory.getSummary()
     const transcript = clean.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n\n')
     const system = [
@@ -559,12 +564,12 @@ export class AIService {
     try {
       await provider.streamChat(
         {
-          model: s.model,
+          model: route ? route.model : s.model,
           system,
           messages: [{ role: 'user', content: `PRIOR SUMMARY (merge):\n${prior || '(none)'}\n\nEXCERPT TO SUMMARIZE:\n${transcript}` }],
           tools: undefined
         },
-        this.providerCtx(s.provider),
+        route ? route.ctx : this.providerCtx(s.provider),
         (d) => {
           out += d
         },
@@ -745,6 +750,27 @@ export class AIService {
       baseUrl:
         provider === 'ollama' ? s.ollamaUrl : provider === 'openai' ? s.openaiBaseUrl || undefined : undefined,
       numCtx: provider === 'ollama' ? s.ollamaNumCtx : undefined
+    }
+  }
+
+  /**
+   * MODEL-1b: when the Model Library has a resolvable active model, the
+   * library WINS over the legacy provider/model fields — every dialect ships
+   * through the one OpenAI-compatible client (the connection's baseUrl +
+   * key + the model's wire id). The legacy path stays as fallback until the
+   * brain switcher (MODEL-1e) retires it. Returns null when the library is
+   * empty, unseeded, or its activeModelId is stale.
+   */
+  private libraryRoute(): { model: string; ctx: ProviderContext } | null {
+    const s = this.settings.get()
+    const lib = s.modelLibrary
+    if (!lib?.activeModelId) return null
+    const model = lib.models.find((m) => m.id === lib.activeModelId)
+    const conn = model ? lib.connections.find((c) => c.id === model.connectionId) : undefined
+    if (!model || !conn) return null
+    return {
+      model: model.wireId,
+      ctx: { apiKey: conn.apiKey || '', baseUrl: conn.baseUrl, numCtx: undefined }
     }
   }
 

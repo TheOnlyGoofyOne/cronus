@@ -18,6 +18,7 @@ import type {
   CompactMessage,
   CompactResult,
   CommandResult,
+  ProbeResult,
   ConversationMeta,
   DriveUsage,
   FileNode,
@@ -76,6 +77,9 @@ export const cronusApi = {
     compact: (evicted: CompactMessage[]): Promise<CompactResult> =>
       ipcRenderer.invoke(IPC.AI_COMPACT, evicted),
     listOllamaModels: (): Promise<string[]> => ipcRenderer.invoke(IPC.OLLAMA_LIST_MODELS),
+    /** MODEL-1b: auto-probe a connection (base URL + optional key) */
+    probe: (baseUrl: string, apiKey?: string): Promise<ProbeResult> =>
+      ipcRenderer.invoke(IPC.MODEL_PROBE, { baseUrl, apiKey }),
     onToken: (cb: (e: AITokenEvent) => void): Unsubscribe => subscribe(IPC.AI_TOKEN, cb),
     onDone: (cb: (e: AIDoneEvent) => void): Unsubscribe => subscribe(IPC.AI_DONE, cb),
     onError: (cb: (e: AIErrorEvent) => void): Unsubscribe => subscribe(IPC.AI_ERROR, cb)

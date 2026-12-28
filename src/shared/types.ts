@@ -424,6 +424,20 @@ export interface PortalStatus {
 /** MODEL-1: reasoning effort — the one switch (Bionic-style picker) */
 export type ReasoningLevel = 'low' | 'medium' | 'high' | 'xhigh'
 
+/** MODEL-1b: what a connection probe found at an endpoint */
+export interface ProbeModel {
+  wireId: string
+  /** tokens; absent = the endpoint didn't say */
+  contextWindow?: number
+}
+
+export interface ProbeResult {
+  ok: boolean
+  dialect: 'openai-compat' | 'ollama' | 'unknown'
+  models: ProbeModel[]
+  error?: string
+}
+
 /** A user-added model endpoint. ZERO presets (Alan's ruling 2026-12-28):
  *  the user adds every connection themselves. One dialect ships:
  *  OpenAI-compatible — Basalt, Ollama, vLLM, LM Studio, and the cloud
