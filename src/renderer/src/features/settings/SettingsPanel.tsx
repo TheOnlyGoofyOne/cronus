@@ -5,6 +5,10 @@ import {
   PROVIDER_MODELS,
   VOICE_LANGUAGES,
   type GithubIdentity,
+  type LibraryModel,
+  type ModelConnection,
+  type ModelLibrary,
+  type ProbeResult,
   type ProviderId,
   type McpPeerInfo,
   type PortalStatus,
@@ -174,6 +178,19 @@ export function SettingsPanel(): React.JSX.Element {
   const [ttsAddError, setTtsAddError] = useState('')
   /** per-engine Test results keyed by engine id */
   const [ttsTests, setTtsTests] = useState<Record<string, { ok: boolean; detail: string }>>({})
+  // MODEL-1c: model-connection form state (mirrors the STT/TTS engine pattern)
+  const [connForm, setConnForm] = useState<{ name: string; baseUrl: string; apiKey: string } | null>(
+    null
+  )
+  /** id of the connection being edited (Edit button) — null = adding new / closed */
+  const [connFormEditing, setConnFormEditing] = useState<string | null>(null)
+  /** the form needs full width whether adding or editing */
+  const connFormOpen = connForm !== null
+  const [connAddError, setConnAddError] = useState('')
+  /** probe-test results keyed by connection id */
+  const [connTests, setConnTests] = useState<Record<string, { ok: boolean; detail: string }>>({})
+  /** id of the connection whose probe is running (button busy) */
+  const [connTesting, setConnTesting] = useState<string | null>(null)
   const [ghIdentity, setGhIdentity] = useState<GithubIdentity | null>(null)
   const [ghToken, setGhToken] = useState('')
   const [ghBusy, setGhBusy] = useState(false)
@@ -265,6 +282,60 @@ export function SettingsPanel(): React.JSX.Element {
       providerModels: { ...settings.providerModels, [settings.provider]: model }
     })
 
+  // MODEL-1c: Test-probe a connection and seed the discovered models into the
+  // library (Alan's ruling 3: probing fills real context windows). Takes the
+  // conn object directly so the add→auto-probe chain never races a stale
+  // closure; seeding reads FRESH settings via getState(), not the memo capture.
+  const probeAndSeed = (conn: ModelConnection): void => {
+    setConnTesting(conn.id)
+    void window.cronus.ai
+      .probe(conn.baseUrl, conn.apiKey || undefined)
+      .then((r: ProbeResult) => {
+        setConnTests((prev) => ({
+          ...prev,
+          [conn.id]: r.ok
+            ? {
+                ok: true,
+                detail: `${r.dialect} · ${r.models.length} model${r.models.length === 1 ? '' : 's'} discovered`
+              }
+            : { ok: false, detail: r.error ?? 'probe failed' }
+        }))
+        if (!r.ok) return
+        const lib = useSettingsStore.getState().settings.modelLibrary
+        if (!lib) return
+        const found = new Set(r.models.map((m) => m.wireId))
+        // refresh this connection's auto-added entries; keep user-owned ones
+        const fresh = lib.models.filter((m) => m.connectionId !== conn.id || !found.has(m.wireId))
+        const seeded: LibraryModel[] = r.models.map((m) => ({
+          id: `${conn.id}:${m.wireId}`,
+          connectionId: conn.id,
+          wireId: m.wireId,
+          label: m.wireId,
+          // 0 = the endpoint didn't say; the library row (1d) allows a manual override
+          contextWindow: m.contextWindow ?? 0,
+          reasoning: { supported: false, levels: [] },
+          pinned: false
+        }))
+        const models = [...fresh, ...seeded]
+        const keepActive = lib.activeModelId && models.some((m) => m.id === lib.activeModelId)
+        void update({
+          modelLibrary: {
+            ...lib,
+            models,
+            activeModelId: keepActive
+              ? lib.activeModelId
+              : models.length > 0
+                ? models[0].id
+                : lib.activeModelId
+          }
+        })
+      })
+      .catch((e: Error) =>
+        setConnTests((prev) => ({ ...prev, [conn.id]: { ok: false, detail: e.message } }))
+      )
+      .finally(() => setConnTesting(null))
+  }
+
   const lang = settings.voice.language
 
   // unified language: sets both STT transcription and the reply language
@@ -304,6 +375,244 @@ export function SettingsPanel(): React.JSX.Element {
     )
 
     return [
+      {
+        id: 'connections',
+        label: 'Model Connections',
+        group: 'intelligence',
+        sub: 'Model Library — MODEL-1',
+        hint: (
+          <>
+            Endpoints CRONUS can think through. Zero presets — you add every one
+            yourself. One dialect: OpenAI-compatible (Basalt, Ollama, vLLM, and
+            any cloud endpoint that speaks it). Test probes the endpoint and
+            fills the library with the models it finds.
+          </>
+        ),
+        keywords:
+          'connection endpoints base url api key basalt ollama probe test model library intelligence',
+        render: () => {
+          const lib = settings.modelLibrary
+          const conns = lib?.connections ?? []
+          const models = lib?.models ?? []
+          if (conns.length === 0)
+            return (
+              <p className="font-ui text-[11px] leading-snug text-dim">
+                No connections yet — add your first endpoint below.
+              </p>
+            )
+          return (
+            <div className="flex w-full flex-col gap-2">
+              {conns.map((c) => {
+                const count = models.filter((m) => m.connectionId === c.id).length
+                const t = connTests[c.id]
+                const busy = connTesting === c.id
+                return (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-white/5 bg-black/20 px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-ui text-xs font-semibold text-body">{c.name}</span>
+                        <span className="font-mono text-[10px] text-dim">
+                          {count} model{count === 1 ? '' : 's'}
+                        </span>
+                        {c.apiKey ? (
+                          <span className="font-ui text-[9px] uppercase tracking-widest text-[var(--accent-dim)]">
+                            key set
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="truncate font-mono text-[10px] text-dim">{c.baseUrl}</p>
+                      {t && (
+                        <p
+                          className={`font-ui text-[10px] ${
+                            t.ok ? 'text-emerald-300' : 'text-red-300'
+                          }`}
+                        >
+                          {t.detail}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 gap-1.5">
+                      <button
+                        onClick={() => probeAndSeed(c)}
+                        disabled={busy}
+                        className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body disabled:opacity-50"
+                      >
+                        {busy ? 'Probing…' : 'Test'}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setConnFormEditing(c.id)
+                          setConnForm({ name: c.name, baseUrl: c.baseUrl, apiKey: '' })
+                          setConnAddError('')
+                        }}
+                        className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => {
+                          if (!lib) return
+                          const connections = lib.connections.filter((x) => x.id !== c.id)
+                          const rest = lib.models.filter((m) => m.connectionId !== c.id)
+                          void update({
+                            modelLibrary: {
+                              ...lib,
+                              connections,
+                              models: rest,
+                              activeModelId: rest.some((m) => m.id === lib.activeModelId)
+                                ? lib.activeModelId
+                                : undefined
+                            }
+                          })
+                          setConnTests((prev) =>
+                            Object.fromEntries(Object.entries(prev).filter(([k]) => k !== c.id))
+                          )
+                        }}
+                        className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )
+        }
+      },
+      {
+        id: 'conn-add',
+        label: 'Add Connection',
+        group: 'intelligence',
+        hint: (
+          <>
+            Name + base URL + optional API key. Adding one auto-probes it and
+            fills the Model Library with whatever it serves.
+          </>
+        ),
+        keywords: 'add connection endpoint base url api key new openai compatible',
+        render: () => {
+          if (!connForm) {
+            return (
+              <button
+                onClick={() => {
+                  setConnFormEditing(null)
+                  setConnForm({ name: '', baseUrl: '', apiKey: '' })
+                  setConnAddError('')
+                }}
+                className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+              >
+                + Add Connection
+              </button>
+            )
+          }
+          const submit = (): void => {
+            const name = connForm.name.trim()
+            const baseUrl = connForm.baseUrl.trim().replace(/\/+$/, '')
+            if (!name) return setConnAddError('Give the connection a name.')
+            if (!/^https?:\/\//i.test(baseUrl))
+              return setConnAddError('Base URL must start with http:// or https://')
+            setConnAddError('')
+            const lib: ModelLibrary = settings.modelLibrary ?? {
+              seeded: true,
+              connections: [],
+              models: []
+            }
+            const key = connForm.apiKey.trim()
+            if (connFormEditing) {
+              const next = lib.connections.map((c) =>
+                c.id === connFormEditing
+                  ? { ...c, name, baseUrl, apiKey: key || c.apiKey || '' }
+                  : c
+              )
+              void update({ modelLibrary: { ...lib, connections: next } })
+            } else {
+              const slug = name
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '')
+              const conn: ModelConnection = {
+                id: slug || 'conn',
+                name,
+                baseUrl,
+                apiKey: key,
+                dialect: 'openai-compat'
+              }
+              void update({ modelLibrary: { ...lib, connections: [...lib.connections, conn] } })
+              // ruling 3: first connect auto-probes
+              probeAndSeed(conn)
+            }
+            setConnForm(null)
+            setConnFormEditing(null)
+          }
+          const inputCls =
+            'w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 font-mono text-xs text-body outline-none focus:border-[var(--accent-dim)]'
+          const field = (label: string, el: React.JSX.Element): React.JSX.Element => (
+            <label className="flex flex-col gap-1">
+              <span className="font-ui text-[10px] font-bold uppercase tracking-widest text-dim">
+                {label}
+              </span>
+              {el}
+            </label>
+          )
+          return (
+            <div className="flex w-full flex-col gap-3 pt-1">
+              <div className="flex gap-3">
+                {field(
+                  'Name',
+                  <input
+                    className={inputCls}
+                    placeholder="Basalt"
+                    value={connForm.name}
+                    onChange={(e) => setConnForm({ ...connForm, name: e.target.value })}
+                  />
+                )}
+                {field(
+                  'Base URL',
+                  <input
+                    className={inputCls}
+                    placeholder="http://127.0.0.1:8080"
+                    value={connForm.baseUrl}
+                    onChange={(e) => setConnForm({ ...connForm, baseUrl: e.target.value })}
+                  />
+                )}
+                {field(
+                  'API Key',
+                  <input
+                    className={inputCls}
+                    type="password"
+                    placeholder={connFormEditing ? 'leave blank to keep current key' : 'optional'}
+                    value={connForm.apiKey}
+                    onChange={(e) => setConnForm({ ...connForm, apiKey: e.target.value })}
+                  />
+                )}
+              </div>
+              {connAddError && <p className="font-ui text-[11px] text-red-300">{connAddError}</p>}
+              <div className="flex gap-2">
+                <button
+                  onClick={submit}
+                  className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+                >
+                  {connFormEditing ? 'Save Connection' : 'Add Connection'}
+                </button>
+                <button
+                  onClick={() => {
+                    setConnForm(null)
+                    setConnFormEditing(null)
+                    setConnAddError('')
+                  }}
+                  className="rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] text-dim transition-colors hover:text-body"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )
+        }
+      },
       {
         id: 'provider',
         label: 'AI Provider',
@@ -1823,7 +2132,7 @@ export function SettingsPanel(): React.JSX.Element {
     // "Add MCP Peer" button froze its form to null and painted nothing). The
     // eslint-disable stays ONLY as a guard against future accidental deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, update, ollamaModels, customModel, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests])
+  }, [settings, update, ollamaModels, customModel, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting])
 
   const query = search.trim().toLowerCase()
   const searching = query.length > 0
@@ -1895,9 +2204,11 @@ export function SettingsPanel(): React.JSX.Element {
     if (
       row.id === 'stt-custom-list' ||
       row.id === 'tts-custom-list' ||
+      row.id === 'connections' ||
       (row.id === 'mcp-add' && mcpFormOpen) ||
       (row.id === 'stt-custom-add' && sttFormOpen) ||
-      (row.id === 'tts-custom-add' && ttsFormOpen)
+      (row.id === 'tts-custom-add' && ttsFormOpen) ||
+      (row.id === 'conn-add' && connFormOpen)
     ) {
       return (
         <div
@@ -1905,7 +2216,11 @@ export function SettingsPanel(): React.JSX.Element {
           className="flex flex-col gap-2 border-b border-white/5 px-4 py-3.5 last:border-0"
         >
           <span className="font-ui text-sm font-semibold text-body">
-            {row.id === 'mcp-add' && mcpFormEditing ? `Edit MCP Peer: ${mcpFormEditing}` : row.label}
+            {row.id === 'mcp-add' && mcpFormEditing
+              ? `Edit MCP Peer: ${mcpFormEditing}`
+              : row.id === 'conn-add' && connFormEditing
+                ? `Edit Connection: ${connFormEditing}`
+                : row.label}
           </span>
           {row.hint && (
             <p className="font-ui text-[11px] leading-tight text-dim">{row.hint}</p>
@@ -2041,7 +2356,8 @@ export function SettingsPanel(): React.JSX.Element {
                                 !(r.id === 'mcp-add' && mcpFormOpen) &&
                                 !(r.id === `mcp-${mcpFormEditing}` && mcpFormOpen) &&
                                 !(r.id === 'stt-custom-add' && sttFormOpen) &&
-                                !(r.id === 'tts-custom-add' && ttsFormOpen)
+                                !(r.id === 'tts-custom-add' && ttsFormOpen) &&
+                                !(r.id === 'conn-add' && connFormOpen)
                             )
                             return shownRows.map((r, i) => (
                               <div key={r.id}>
@@ -2061,6 +2377,8 @@ export function SettingsPanel(): React.JSX.Element {
                           renderRow(groupRows.find((r) => r.id === 'stt-custom-add')!)}
                         {groupRows.some((r) => r.id === 'tts-custom-add' && ttsFormOpen) &&
                           renderRow(groupRows.find((r) => r.id === 'tts-custom-add')!)}
+                        {groupRows.some((r) => r.id === 'conn-add' && connFormOpen) &&
+                          renderRow(groupRows.find((r) => r.id === 'conn-add')!)}
                       </section>
                     )
                   })}
