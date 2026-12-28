@@ -86,7 +86,28 @@ const COMPACT_BUFFER_FLOOR = 16_000 // ...but never less than 16K tokens
  *  12/26 forensics; the history budget must leave room for it */
 const HISTORY_OVERHEAD_EST = 45_000
 
+/** COMPACT-2/3 (law 2): the newest ~15K tokens of history ride verbatim
+ *  beside the summary on every request after compaction. */
+const COMPACT_KEEP_TOKENS = 15_000
+/** COMPACT-7 (law 5): anti-thrash — after this many consecutive summarizer
+ *  failures, stop calling the summarizer, fall back to the plain budget trim
+ *  and surface one visible error. Reset on clear/newChat/switch/delete. */
+const COMPACT_MAX_ATTEMPTS = 2
+/** law 4: the visible notice — ephemeral bubble, filtered from history */
+const COMPACT_NOTICE =
+  "Compacted: earlier conversation summarized into this session's record; recent messages kept as-is."
+
 const estimateTokens = (s: string | undefined): number => Math.ceil((s?.length ?? 0) / 4)
+
+/** insert an ephemeral notice bubble BEFORE the trailing empty streaming
+ *  placeholder (the last message) so the notice can never intercept reply
+ *  deltas from onToken — those always target the last assistant bubble */
+function pushNotice(content: string): void {
+  const msgs = [...useAssistantStore.getState().messages]
+  const notice: UIMessage = { id: nextId(), role: 'assistant', content, ephemeral: true }
+  msgs.splice(Math.max(msgs.length - 1, 0), 0, notice)
+  useAssistantStore.setState({ messages: msgs })
+}
 
 /** walk backwards from the newest message, keeping newest-first while it
  *  fits the budget (always keeps at least the newest message) */
@@ -112,6 +133,8 @@ interface AssistantStore {
   sessions: ConversationMeta[]
   /** the session currently shown in the chat panel */
   currentSessionId: number | null
+  /** COMPACT-7: consecutive summarizer failures (anti-thrash counter) */
+  compactFailures: number
   init: () => void
   send: (text: string, attachments?: Attachment[]) => Promise<void>
   interrupt: () => void
@@ -208,6 +231,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
   activeRequestId: null,
   sessions: [],
   currentSessionId: null,
+  compactFailures: 0,
 
   init: () => {
     if (shared.initialized) return
@@ -423,15 +447,61 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     if (windowTokens > 0) {
       const buffer = Math.max(COMPACT_BUFFER_FLOOR, Math.round(windowTokens * COMPACT_BUFFER_PCT))
       const budget = Math.max(windowTokens - buffer - HISTORY_OVERHEAD_EST, 1)
-      const { kept, used } = budgetTrim(candidates, budget)
-      if (kept.length < candidates.length) {
+      const costs = candidates.map((m) => estimateTokens(m.content) + 8)
+      const total = costs.reduce((a, b) => a + b, 0)
+      if (total <= budget) {
+        history = candidates.map(({ role, content, attachments }) => ({ role, content, attachments }))
+      } else {
+        // COMPACT-2/3 (law 2): summary + verbatim tail. The newest messages
+        // that fit COMPACT_KEEP_TOKENS ride verbatim; the older rest is
+        // summarized into the session record by the main process.
+        const { kept: tail } = budgetTrim(candidates, Math.min(budget, COMPACT_KEEP_TOKENS))
+        const evicted = candidates.slice(0, candidates.length - tail.length)
+        const evictedCost = costs.slice(0, evicted.length).reduce((a, b) => a + b, 0)
         // eslint-disable-next-line no-console
         console.info(
-          `[compaction] budget trim: kept ${kept.length}/${candidates.length} messages, ` +
-            `~${used}/${budget} tokens (window ${windowTokens})`
+          `[compaction] over budget ~${total}/${budget} tokens (window ${windowTokens}) — ` +
+            `summarizing ${evicted.length} messages (~${evictedCost} tokens), ` +
+            `keeping ${tail.length} verbatim`
         )
+        if (get().compactFailures >= COMPACT_MAX_ATTEMPTS) {
+          // law 5 anti-thrash: the summarizer keeps failing — plain trim only
+          history = budgetTrim(candidates, budget).kept
+          pushNotice(
+            'Compaction keeps failing, so I fell back to a plain trim — older messages stay stored ' +
+              'in the session record but were left out of this request.'
+          )
+        } else {
+          let ok = false
+          let errMsg = ''
+          try {
+            const res = await window.cronus.ai.compact(
+              evicted.map((m) => ({ role: m.role, content: m.content }))
+            )
+            ok = res.ok
+            errMsg = res.error ?? ''
+          } catch (err) {
+            errMsg = err instanceof Error ? err.message : String(err)
+          }
+          // a barge-in may have superseded this request while summarizing
+          if (get().activeRequestId !== requestId) return
+          if (ok) {
+            set({ compactFailures: 0 })
+            history = tail
+            pushNotice(COMPACT_NOTICE)
+          } else {
+            const failures = get().compactFailures + 1
+            set({ compactFailures: failures })
+            history = budgetTrim(candidates, budget).kept
+            if (failures >= COMPACT_MAX_ATTEMPTS) {
+              pushNotice(
+                `Compaction failed (${errMsg || 'summarizer error'}) — falling back to a plain trim. ` +
+                  'Older messages stay stored in the session record.'
+              )
+            }
+          }
+        }
       }
-      history = kept
     } else {
       history = candidates
         .map(({ role, content, attachments }) => ({ role, content, attachments }))
@@ -461,7 +531,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
 
   clear: () => {
     get().interrupt()
-    set({ messages: [] })
+    set({ messages: [], compactFailures: 0 })
     void window.cronus.history.new().then((id) => {
       set({ currentSessionId: id })
       void get().loadSessions()
@@ -502,7 +572,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
 
   clearAllHistory: async () => {
     get().interrupt()
-    set({ messages: [], sessions: [] })
+    set({ messages: [], sessions: [], compactFailures: 0 })
     await window.cronus.history.clearAll()
     await window.cronus.sessions.active().then((id) => set({ currentSessionId: id }))
     await get().loadSessions()
@@ -521,7 +591,8 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     const history = await window.cronus.sessions.switch(id)
     set({
       currentSessionId: id,
-      messages: history.map((m) => ({ ...m, id: nextId() }))
+      messages: history.map((m) => ({ ...m, id: nextId() })),
+      compactFailures: 0
     })
   },
 
@@ -531,7 +602,11 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     const { activeId, messages } = await window.cronus.sessions.delete(id)
     // only swap the visible transcript when the OPEN session was deleted
     if (wasCurrent) {
-      set({ currentSessionId: activeId, messages: messages.map((m) => ({ ...m, id: nextId() })) })
+      set({
+        currentSessionId: activeId,
+        messages: messages.map((m) => ({ ...m, id: nextId() })),
+        compactFailures: 0
+      })
     }
     await get().loadSessions()
   },

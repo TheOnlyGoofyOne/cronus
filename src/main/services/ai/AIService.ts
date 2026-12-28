@@ -12,6 +12,8 @@ import {
 import type {
   AssistantMode,
   ChatRequest,
+  CompactMessage,
+  CompactResult,
   NotificationPayload,
   PersonalitySettings,
   ProviderId,
@@ -50,6 +52,23 @@ const MAX_SUBAGENT_ROUNDS = 10
 /** how many times the loop will push a stalling agent to keep fixing a failure */
 const KEEP_GOING_CAP = 3
 const APPROVAL_TIMEOUT_MS = 120_000
+
+/** COMPACT-6 (knob 1, per-turn cost): one heavy tool result must not be able
+ *  to balloon the context window. Keep head + tail, mark the middle trimmed.
+ *  16,000 chars ≈ 4K tokens on the house estimator (chars/4). */
+const TOOL_RESULT_CAP = 16_000
+const TOOL_RESULT_HEAD = 6_000
+const TOOL_RESULT_TAIL = 2_000
+
+function capToolResult(result: string): string {
+  if (result.length <= TOOL_RESULT_CAP) return result
+  const dropped = result.length - TOOL_RESULT_HEAD - TOOL_RESULT_TAIL
+  return (
+    result.slice(0, TOOL_RESULT_HEAD) +
+    `\n\n[... middle trimmed: ${dropped} chars omitted to keep the context window sharp ...]\n\n` +
+    result.slice(result.length - TOOL_RESULT_TAIL)
+  )
+}
 
 /** Phantom-call detector — qwen4/Basalt sometimes NARRATES a tool result
  * without ever emitting the call (7 witnesses, 2026-12-22 night; the MCP
@@ -246,6 +265,25 @@ export class AIService {
       }
     }
 
+    // COMPACT-3/4: running summary — the compacted past rides on EVERY request
+    // beside the recalled memories. Identity (persona, skills, memory recall)
+    // is rebuilt from disk each request and is never summarized away; the
+    // summary supplements it, the messages the user sees carry the verbatim tail.
+    let summarySection = ''
+    try {
+      const summary = this.memory.getSummary()
+      if (summary) {
+        summarySection =
+          `\n\n[COMPACTED CONTEXT: earlier conversation in this session was summarized to keep the ` +
+          `window sharp; recent messages ride verbatim below. Trust this record for objective, ` +
+          `decisions, active work, next moves and files — do not ask the user to repeat settled ` +
+          `facts or redo settled work:]\n` +
+          summary
+      }
+    } catch (err) {
+      console.error('[ai] summary load failed:', err)
+    }
+
     const messages: AgentMessage[] = [...req.messages]
     // Reply language = the language of the user's LATEST message: Devanagari →
     // Hindi, otherwise English. PURELY message-based so an English query always
@@ -261,7 +299,7 @@ export class AIService {
         mode,
         workspaceRoot,
         s.personality
-      ) + recalled
+      ) + recalled + summarySection
     const maxRounds = mode === 'agent' || mode === 'ultra' ? MAX_AGENT_ROUNDS : MAX_TOOL_ROUNDS
     // Local models get a curated toolset in chat mode (see ToolRegistry.defsFor);
     // frontier providers always get the full catalog. Then the user's
@@ -393,6 +431,8 @@ export class AIService {
         })
         turnToolRan = true
         const results = await this.executeCalls(calls, execCtx)
+        // COMPACT-6: cap heavy tool results before they ride the history
+        for (const r of results) r.result = capToolResult(r.result)
         // A failure is a tool exception OR a command that exited non-zero —
         // run_command/terminal_run return a failed command's output as a
         // "successful" tool result, so isError alone misses build/test errors.
@@ -478,6 +518,69 @@ export class AIService {
     const ci = out.lastIndexOf('</think>') // strip reasoning models' scratchpad
     if (ci >= 0) out = out.slice(ci + 8)
     return out.trim() || clean
+  }
+
+  /**
+   * COMPACT-2: write a structured summary of the evicted conversation into the
+   * ACTIVE session's record. Modeled on translate(): configured provider, no
+   * tools, </think> stripped. A PRIOR summary is merged in so successive
+   * compactions never drop old facts (OpenCode pattern). Returns ok:false
+   * instead of throwing — the renderer counts failures and falls back to a
+   * plain budget trim (law 5: never thrash).
+   */
+  async compactConversation(evicted: CompactMessage[]): Promise<CompactResult> {
+    const clean = evicted.filter((m) => m.content.trim())
+    if (clean.length === 0) return { ok: false, error: 'nothing to summarize' }
+    const s = this.settings.get()
+    const provider = this.providers[s.provider]
+    const prior = this.memory.getSummary()
+    const transcript = clean.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n\n')
+    const system = [
+      'You are a compaction engine for a coding assistant. Summarize the conversation excerpt below so the assistant can continue seamlessly with only this summary plus the most recent messages.',
+      prior
+        ? 'A PRIOR SUMMARY already exists. MERGE it into the new summary — carry forward every still-relevant fact, decision and open item; never drop old information that the new excerpt does not explicitly supersede.'
+        : '',
+      'If a PRIOR SUMMARY is given above, restate it here first, merged, then fold in the excerpt.',
+      'Output ONLY the summary, using exactly these headings:',
+      'OBJECTIVE: what the user is trying to accomplish.',
+      'DECISIONS: choices made and rulings given (who ruled, what was locked).',
+      'ACTIVE WORK: what is in flight at the end of this excerpt.',
+      'NEXT MOVES: the immediate next steps, in order.',
+      'FILES: files, paths, tickets, ports, URLs, commands — keep exact strings.',
+      'Be dense and factual. No pleasantries, no meta-commentary. Preserve exact names, paths, numbers and quoted wording. At most 400 words.'
+    ]
+      .filter(Boolean)
+      .join('\n')
+    let out = ''
+    try {
+      await provider.streamChat(
+        {
+          model: s.model,
+          system,
+          messages: [{ role: 'user', content: `PRIOR SUMMARY (merge):\n${prior || '(none)'}\n\nEXCERPT TO SUMMARIZE:\n${transcript}` }],
+          tools: undefined
+        },
+        this.providerCtx(s.provider),
+        (d) => {
+          out += d
+        },
+        new AbortController().signal
+      )
+    } catch (err) {
+      console.error('[ai] compaction failed:', err)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+    const ci = out.lastIndexOf('</think>') // strip reasoning models' scratchpad
+    if (ci >= 0) out = out.slice(ci + 8)
+    const summary = out.trim()
+    if (!summary) return { ok: false, error: 'summarizer returned empty output' }
+    try {
+      this.memory.saveSummary(summary)
+    } catch (err) {
+      console.error('[ai] summary save failed:', err)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+    return { ok: true, summary }
   }
 
   resolveApproval(approvalId: string, decision: ApprovalDecision): void {
@@ -612,6 +715,8 @@ export class AIService {
         if (calls.length === 0) break
         messages.push({ role: 'assistant-tools', text: roundText, calls })
         const results = await this.executeCalls(calls, execCtx, role)
+        // COMPACT-6: same per-turn cost cap inside the sub-agent loop
+        for (const r of results) r.result = capToolResult(r.result)
         messages.push({ role: 'tool-results', results })
       }
       this.sendAgentEvent(win, { requestId, agentId, role, status: 'done', task })

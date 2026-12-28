@@ -91,6 +91,20 @@ export interface ChatRequest {
   mode?: AssistantMode
 }
 
+/** COMPACT: messages evicted by the token-budget trim — handed to the main
+ *  process to be written into the session's running summary (law 2). */
+export interface CompactMessage {
+  role: ChatMessage['role']
+  content: string
+}
+
+/** Outcome of an ai:compact summarization pass. */
+export interface CompactResult {
+  ok: boolean
+  summary?: string
+  error?: string
+}
+
 /** a scheduled timer / recurring job (mirrors main SchedulerService.Schedule) */
 export interface ScheduleMeta {
   id: number

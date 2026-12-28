@@ -7,6 +7,7 @@ import {
 } from '@shared/ipc'
 import type {
   ChatRequest,
+  CompactMessage,
   InstalledApp,
   MemoryCategory,
   SecretInput,
@@ -151,6 +152,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
 
   ipcMain.handle(IPC.AI_TRANSLATE, (_e, text: string, target: VoiceLanguageId) =>
     services.ai.translate(text, target)
+  )
+
+  // COMPACT: renderer hands over the evicted messages; main summarizes them
+  // into the active session's record (structured, merged with any prior summary).
+  ipcMain.handle(IPC.AI_COMPACT, (_e, evicted: CompactMessage[]) =>
+    services.ai.compactConversation(evicted)
   )
 
   ipcMain.handle(IPC.OLLAMA_LIST_MODELS, async () => {

@@ -28,6 +28,8 @@ interface JsonStore {
   memories: { id: number; content: string; category: MemoryCategory; embedding: number[] | null; createdAt: string }[]
   audit: AuditEntry[]
   notes: Note[]
+  /** compaction: running summary of the (single) JSON session */
+  summary?: string
 }
 
 const COSINE_THRESHOLD = 0.28
@@ -98,6 +100,8 @@ export class MemoryService {
       // multi-session columns (added on upgrade for existing databases)
       this.addColumnIfMissing('conversations', 'title', 'TEXT')
       this.addColumnIfMissing('conversations', 'updated_at', 'TEXT')
+      // compaction: the running summary of the session's compacted past (COMPACT-2)
+      this.addColumnIfMissing('conversations', 'summary', 'TEXT')
       // telemetry receipts (added on upgrade — JSON blob, nullable)
       this.addColumnIfMissing('messages', 'usage_json', 'TEXT')
       const last = this.db
@@ -189,6 +193,32 @@ export class MemoryService {
   /** id of the session currently being read/written */
   activeConversationId(): number {
     return this.conversationId
+  }
+
+  /** Compaction summary of the ACTIVE session (law 2: the verbatim tail
+   *  rides beside this summary; storage is never trimmed — only travel). */
+  getSummary(): string {
+    if (this.db) {
+      const row = this.db
+        .prepare('SELECT summary FROM conversations WHERE id = ?')
+        .get(this.conversationId) as { summary: string | null } | undefined
+      return row?.summary ? decryptText(row.summary) : ''
+    }
+    return this.json.summary ?? ''
+  }
+
+  /** write the session's running summary (encrypted at rest like title/content) */
+  saveSummary(text: string): void {
+    const clean = text.trim()
+    if (!clean) return
+    if (this.db) {
+      this.db
+        .prepare('UPDATE conversations SET summary = ? WHERE id = ?')
+        .run(encryptText(clean), this.conversationId)
+      return
+    }
+    this.json.summary = clean
+    this.persistJson()
   }
 
   /** every saved session, most-recently-updated first */

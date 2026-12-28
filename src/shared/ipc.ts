@@ -25,6 +25,7 @@ export const IPC = {
   AI_CHAT: 'ai:chat',
   AI_ABORT: 'ai:abort',
   AI_TRANSLATE: 'ai:translate',
+  AI_COMPACT: 'ai:compact',
   OLLAMA_LIST_MODELS: 'ai:ollama-list-models',
   // ── workspace / studio ──
   WORKSPACE_GET: 'workspace:get',

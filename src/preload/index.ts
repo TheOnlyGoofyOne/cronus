@@ -15,6 +15,8 @@ import type {
   CleanResult,
   CleanScanResult,
   CleanerActionResult,
+  CompactMessage,
+  CompactResult,
   CommandResult,
   ConversationMeta,
   DriveUsage,
@@ -70,6 +72,9 @@ export const cronusApi = {
     abort: (requestId: string): Promise<void> => ipcRenderer.invoke(IPC.AI_ABORT, requestId),
     translate: (text: string, target: VoiceLanguageId): Promise<string> =>
       ipcRenderer.invoke(IPC.AI_TRANSLATE, text, target),
+    /** COMPACT: summarize the evicted messages into the session record */
+    compact: (evicted: CompactMessage[]): Promise<CompactResult> =>
+      ipcRenderer.invoke(IPC.AI_COMPACT, evicted),
     listOllamaModels: (): Promise<string[]> => ipcRenderer.invoke(IPC.OLLAMA_LIST_MODELS),
     onToken: (cb: (e: AITokenEvent) => void): Unsubscribe => subscribe(IPC.AI_TOKEN, cb),
     onDone: (cb: (e: AIDoneEvent) => void): Unsubscribe => subscribe(IPC.AI_DONE, cb),
