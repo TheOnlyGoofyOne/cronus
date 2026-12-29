@@ -30,6 +30,7 @@ import type {
   McpPeerInfo,
   MemoryCategory,
   MemoryItem,
+  ScheduleFireMeta,
   ScheduleMeta,
   NotificationPayload,
   PluginManifest,
@@ -176,7 +177,12 @@ export const cronusApi = {
     list: (): Promise<ScheduleMeta[]> => ipcRenderer.invoke(IPC.SCHEDULES_LIST),
     add: (label: string, prompt: string, when: string, daily?: boolean): Promise<number> =>
       ipcRenderer.invoke(IPC.SCHEDULES_ADD, label, prompt, when, daily),
-    cancel: (id: number): Promise<boolean> => ipcRenderer.invoke(IPC.SCHEDULES_CANCEL, id)
+    cancel: (id: number): Promise<boolean> => ipcRenderer.invoke(IPC.SCHEDULES_CANCEL, id),
+    /** calendar view: every fired receipt, oldest first */
+    fires: (): Promise<ScheduleFireMeta[]> => ipcRenderer.invoke(IPC.SCHEDULES_FIRES),
+    /** close a dispatched receipt with the fired turn's outcome */
+    receipt: (scheduleId: number, status: 'clean' | 'error', detail?: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.SCHEDULES_RECEIPT, scheduleId, status, detail)
   },
   plugins: {
     get: (): Promise<PluginManifest[]> => ipcRenderer.invoke(IPC.PLUGINS_GET)
@@ -275,7 +281,7 @@ export const cronusApi = {
   app: {
     onPaletteToggle: (cb: () => void): Unsubscribe => subscribe(IPC.PALETTE_TOGGLE, cb),
     /** a schedule fired → run its prompt as an in-panel chat action */
-    onScheduleFired: (cb: (e: { requestId: string; label: string; prompt: string }) => void): Unsubscribe =>
+    onScheduleFired: (cb: (e: { requestId: string; scheduleId: number; label: string; prompt: string }) => void): Unsubscribe =>
       subscribe(IPC.SCHEDULE_FIRED, cb),
     onNotify: (cb: (n: NotificationPayload) => void): Unsubscribe => subscribe(IPC.NOTIFY, cb),
     windowControl: (action: WindowControlAction): Promise<void> =>

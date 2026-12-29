@@ -167,6 +167,23 @@ export interface ScheduleMeta {
   lastFiredAt: string | null
   createdAt: string
   enabled: boolean
+  /** who set it — 'alan' (popup/voice) or 'sasha' (schedule tool in a turn) */
+  origin?: string
+}
+
+/** One fired receipt — the calendar's memory of what Cronus actually did.
+ *  Append-only; self-contained (label + prompt ride along, so a receipt
+ *  survives the schedule being cancelled). Alan's ruling 2026-12-29:
+ *  "we receipt everything, always." */
+export interface ScheduleFireMeta {
+  id: number
+  scheduleId: number
+  label: string
+  firedAt: string
+  /** dispatched = fired, turn not reported back yet; clean/error = the turn's outcome */
+  status: 'dispatched' | 'clean' | 'error'
+  detail: string | null
+  prompt: string
 }
 
 export interface GpuInfo {

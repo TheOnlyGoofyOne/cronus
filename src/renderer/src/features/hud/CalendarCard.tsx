@@ -63,7 +63,7 @@ export function CalendarCard({ delay = 0 }: { delay?: number }): React.JSX.Eleme
   ]
 
   return (
-    <StatCard title="Calendar" delay={delay} onTap={() => setPanel('schedules')}>
+    <StatCard title="Calendar" delay={delay} onTap={() => setPanel('calendar')}>
       <div className="flex flex-col gap-1.5">
         {rows.map((r) => (
           <div key={`${r.tag}-${r.id}`} className="flex items-baseline justify-between gap-2">

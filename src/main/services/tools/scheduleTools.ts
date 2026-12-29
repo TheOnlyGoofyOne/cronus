@@ -95,7 +95,9 @@ export function scheduleTools(scheduler: SchedulerService): ToolSpec[] {
         const when = parseWhen(whenRaw)
         if (!when) return `Error: could not understand "${whenRaw}" as a time.`
         const kind: ScheduleKind = a.daily === true ? 'daily' : kindOf(whenRaw, when)
-        const id = scheduler.add(label, prompt, kind, when)
+        // origin 'sasha' — this schedule was set BY the agent inside a turn,
+        // not by Alan at the popup (calendar view distinguishes the two)
+        const id = scheduler.add(label, prompt, kind, when, 'sasha')
         const kindNote = kind === 'daily' ? ' (repeats daily)' : ''
         return `Scheduled #${id} "${label}" for ${when.toLocaleString()}${kindNote}.`
       }

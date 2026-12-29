@@ -229,6 +229,12 @@ let flushHandle = 0
 let lastFlushAt = 0
 const FLUSH_INTERVAL_MS = 40
 
+// Calendar-view receipt (Alan 2026-12-29: "we receipt everything, always"):
+// a fired schedule's chat turn is tracked here; onDone / onError close the
+// main-process dispatched receipt with the turn's outcome. Best-effort by
+// design — if the window dies mid-turn the receipt stays 'dispatched'.
+let scheduledFirePending: { scheduleId: number; label: string } | null = null
+
 function commitPendingTokens(): void {
   const delta = pendingDelta
   pendingDelta = ''
@@ -297,8 +303,9 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     // user prompt card appears, the reply streams here, voice speaks it. (The
     // old main-process ai.chat() path synthesized its own requestId, so the
     // store dropped every token: the "silent fire" bug.)
-    window.cronus.app.onScheduleFired(({ label, prompt }) => {
+    window.cronus.app.onScheduleFired(({ scheduleId, label, prompt }) => {
       // send() manages activeRequestId / streaming / voice end-to-end
+      scheduledFirePending = { scheduleId, label }
       void get().send(`⏰ ["${label}"] ${prompt}`)
     })
 
@@ -362,6 +369,12 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       console.log('[cronus] ai done event — usage:', usage, 'active:', requestId, 'mine:', get().activeRequestId)
       if (requestId !== get().activeRequestId) return
       flushTokensNow() // ensure the final buffered tokens are committed first
+      // receipt: the fired schedule's turn ended clean — close its dispatch row
+      if (scheduledFirePending) {
+        const { scheduleId } = scheduledFirePending
+        scheduledFirePending = null
+        void window.cronus.schedules.receipt(scheduleId, 'clean')
+      }
       // drop a trailing empty bubble (model ended on a tool call)
       const messages = [...get().messages]
       const last = messages[messages.length - 1]
@@ -392,6 +405,12 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     window.cronus.ai.onError(({ requestId, message }) => {
       if (requestId !== get().activeRequestId) return
       flushTokensNow() // preserve whatever partial reply had streamed in
+      // receipt: the fired schedule's turn errored — close its dispatch row red
+      if (scheduledFirePending) {
+        const { scheduleId } = scheduledFirePending
+        scheduledFirePending = null
+        void window.cronus.schedules.receipt(scheduleId, 'error', message)
+      }
       const { messages } = get()
       const last = messages[messages.length - 1]
       const errored: UIMessage =

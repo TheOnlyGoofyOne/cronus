@@ -125,6 +125,10 @@ export const IPC = {
   SCHEDULES_LIST: 'schedules:list',
   SCHEDULES_ADD: 'schedules:add',
   SCHEDULES_CANCEL: 'schedules:cancel',
+  /** calendar view: every fired receipt, oldest first (renderer filters by month) */
+  SCHEDULES_FIRES: 'schedules:fires',
+  /** renderer reports how a fired schedule's chat turn ended — the receipt */
+  SCHEDULES_RECEIPT: 'schedules:receipt',
   APPS_LIST: 'apps:list',
   APPS_LAUNCH: 'apps:launch',
   // ── system cleaner ──

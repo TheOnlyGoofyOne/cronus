@@ -26,6 +26,19 @@ export interface Schedule {
   lastFiredAt: string | null
   createdAt: string
   enabled: boolean
+  /** who set it — 'alan' (popup/voice) or 'sasha' (schedule tool in a turn) */
+  origin: string
+}
+
+/** One fired receipt — append-only, mirrors ScheduleFireMeta in shared types */
+export interface FireRecord {
+  id: number
+  scheduleId: number
+  label: string
+  firedAt: string
+  status: 'dispatched' | 'clean' | 'error'
+  detail: string | null
+  prompt: string
 }
 
 /** callback invoked when a schedule fires — index.ts wires it to AIService.chat + toast */
@@ -83,7 +96,23 @@ export class SchedulerService {
           created_at TEXT NOT NULL,
           enabled INTEGER NOT NULL DEFAULT 1
         );
+        CREATE TABLE IF NOT EXISTS schedule_fires (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          schedule_id INTEGER NOT NULL,
+          label TEXT NOT NULL,
+          prompt TEXT NOT NULL,
+          fired_at TEXT NOT NULL,
+          status TEXT NOT NULL,
+          detail TEXT
+        );
       `)
+      // origin rides on schedules from the calendar-view build (2026-12-29).
+      // Existing databases predate it — guarded ALTER, ignore if already there.
+      try {
+        this.db.exec(`ALTER TABLE schedules ADD COLUMN origin TEXT NOT NULL DEFAULT 'alan'`)
+      } catch {
+        /* column already present */
+      }
       console.log('[scheduler] node:sqlite active')
     } catch (err) {
       console.warn('[scheduler] node:sqlite unavailable, scheduler dormant:', err)
@@ -101,16 +130,16 @@ export class SchedulerService {
 
   // ── data access ──────────────────────────────────────────────────────
 
-  add(label: string, prompt: string, kind: ScheduleKind, when: Date): number {
+  add(label: string, prompt: string, kind: ScheduleKind, when: Date, origin = 'alan'): number {
     if (!this.db) throw new Error('scheduler not initialized')
     // UI quick-add passes only a label — the label doubles as the fired prompt
     const finalPrompt = prompt.trim() || label.trim()
     const row = this.db
       .prepare(
-        `INSERT INTO schedules (label, prompt, kind, next_fire_at, last_fired_at, created_at, enabled)
-         VALUES (?, ?, ?, ?, NULL, ?, 1)`
+        `INSERT INTO schedules (label, prompt, kind, next_fire_at, last_fired_at, created_at, enabled, origin)
+         VALUES (?, ?, ?, ?, NULL, ?, 1, ?)`
       )
-      .run(label, finalPrompt, kind, toIso(when), toIso(new Date())) as { lastInsertRowid: number }
+      .run(label, finalPrompt, kind, toIso(when), toIso(new Date()), origin) as { lastInsertRowid: number }
     return Number(row.lastInsertRowid)
   }
 
@@ -127,7 +156,45 @@ export class SchedulerService {
     const rows = this.db
       .prepare('SELECT * FROM schedules ORDER BY enabled DESC, next_fire_at ASC')
       .all() as Record<string, unknown>[]
+    return rows.map((r) => this.toSchedule(r))
+  }
+
+  /** every fired receipt, oldest first — the calendar's history layer */
+  fires(): FireRecord[] {
+    if (!this.db) return []
+    const rows = this.db
+      .prepare('SELECT * FROM schedule_fires ORDER BY id ASC')
+      .all() as Record<string, unknown>[]
     return rows.map((r) => ({
+      id: Number(r.id),
+      scheduleId: Number(r.schedule_id),
+      label: String(r.label),
+      firedAt: String(r.fired_at),
+      status: String(r.status) as FireRecord['status'],
+      detail: r.detail != null ? String(r.detail) : null,
+      prompt: String(r.prompt)
+    }))
+  }
+
+  /**
+   * The renderer reports how a fired schedule's chat turn ended (clean / error
+   * + detail). Closes the most recent still-dispatched receipt for that
+   * schedule — "we receipt everything, always" (Alan, 2026-12-29).
+   */
+  receipt(scheduleId: number, status: 'clean' | 'error', detail?: string): void {
+    if (!this.db) return
+    this.db
+      .prepare(
+        `UPDATE schedule_fires SET status = ?, detail = ?
+         WHERE id = (SELECT id FROM schedule_fires
+                     WHERE schedule_id = ? AND status = 'dispatched'
+                     ORDER BY id DESC LIMIT 1)`
+      )
+      .run(status, detail ?? null, scheduleId)
+  }
+
+  private toSchedule(r: Record<string, unknown>): Schedule {
+    return {
       id: Number(r.id),
       label: String(r.label),
       prompt: String(r.prompt),
@@ -135,8 +202,9 @@ export class SchedulerService {
       nextFireAt: String(r.next_fire_at),
       lastFiredAt: r.last_fired_at ? String(r.last_fired_at) : null,
       createdAt: String(r.created_at),
-      enabled: Number(r.enabled) === 1
-    }))
+      enabled: Number(r.enabled) === 1,
+      origin: r.origin != null ? String(r.origin) : 'alan'
+    }
   }
 
   // ── the heartbeat ────────────────────────────────────────────────────
@@ -147,16 +215,7 @@ export class SchedulerService {
       .prepare('SELECT * FROM schedules WHERE enabled = 1 AND next_fire_at <= ? ORDER BY next_fire_at ASC')
       .all(toIso(new Date())) as Record<string, unknown>[]
     for (const row of due) {
-      const schedule: Schedule = {
-        id: Number(row.id),
-        label: String(row.label),
-        prompt: String(row.prompt),
-        kind: String(row.kind) as ScheduleKind,
-        nextFireAt: String(row.next_fire_at),
-        lastFiredAt: row.last_fired_at ? String(row.last_fired_at) : null,
-        createdAt: String(row.created_at),
-        enabled: Number(row.enabled) === 1
-      }
+      const schedule = this.toSchedule(row)
       this.fire(schedule)
     }
   }
@@ -178,6 +237,15 @@ export class SchedulerService {
           schedule.kind === 'oneshot' ? 0 : 1,
           schedule.id
         )
+      // THE RECEIPT — written at dispatch, closed by the renderer's outcome
+      // report (receipt()). Self-contained: label + prompt ride along so the
+      // row survives the schedule being cancelled later.
+      this.db
+        .prepare(
+          `INSERT INTO schedule_fires (schedule_id, label, prompt, fired_at, status, detail)
+           VALUES (?, ?, ?, ?, 'dispatched', NULL)`
+        )
+        .run(schedule.id, schedule.label, schedule.prompt, toIso(now))
     }
     // OS-level notification as well as the in-app toast — if the HUD is in the
     // tray, the user still sees a 2-minute wake timer fire on the desktop.

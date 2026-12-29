@@ -328,6 +328,14 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
     }
   )
   ipcMain.handle(IPC.SCHEDULES_CANCEL, (_e, id: number) => services.scheduler.cancel(id))
+  // calendar view (2026-12-29): the fire log reads + the renderer's outcome
+  // report that closes a dispatched receipt
+  ipcMain.handle(IPC.SCHEDULES_FIRES, () => services.scheduler.fires())
+  ipcMain.handle(
+    IPC.SCHEDULES_RECEIPT,
+    (_e, scheduleId: number, status: 'clean' | 'error', detail?: string) =>
+      services.scheduler.receipt(Number(scheduleId), status === 'error' ? 'error' : 'clean', detail)
+  )
 
   ipcMain.handle(IPC.APPS_LIST, (_e, refresh?: boolean) =>
     services.commands.launcher.catalog(refresh)

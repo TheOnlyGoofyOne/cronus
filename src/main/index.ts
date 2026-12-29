@@ -503,6 +503,7 @@ if (!gotLock) {
         })
         win.webContents.send(IPC.SCHEDULE_FIRED, {
           requestId: 'sched-' + schedule.id + '-' + Date.now(),
+          scheduleId: schedule.id,
           label: schedule.label,
           prompt: schedule.prompt
         })
