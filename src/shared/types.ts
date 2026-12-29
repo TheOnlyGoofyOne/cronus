@@ -542,6 +542,7 @@ export type HudCardId =
   | 'usage'
   | 'weather'
   | 'battery'
+  | 'uptime'
 
 export interface Settings {
   theme: ThemeId

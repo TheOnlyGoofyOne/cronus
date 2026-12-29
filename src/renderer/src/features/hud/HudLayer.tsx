@@ -51,6 +51,16 @@ function formatRate(bytesPerSec: number): string {
   return `${((bytesPerSec * 8) / 1000).toFixed(0)} Kbps`
 }
 
+/** Human-readable OS uptime: 3d 4h / 12h 34m / 45m — the card says ONE thing. */
+function formatUptime(seconds: number): string {
+  const d = Math.floor(seconds / 86400)
+  const h = Math.floor((seconds % 86400) / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  if (d > 0) return `${d}d ${h}h`
+  if (h > 0) return `${h}h ${m}m`
+  return `${m}m`
+}
+
 function Clock(): React.JSX.Element {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -136,6 +146,23 @@ export function HudLayer(): React.JSX.Element {
           <BigValue>{formatTemp(weather.tempC, unit)}</BigValue>
           <SubValue>
             {weather.description} · {weather.location}
+          </SubValue>
+        </StatCard>
+      ) : null,
+    // UPTIME-CARD (CRN-3): data was collected every poll, never rendered —
+    // until now. BigValue = how long the box has been up; SubValue = boot time.
+    uptime: (delay) =>
+      stats ? (
+        <StatCard title="Uptime" delay={delay}>
+          <BigValue>{formatUptime(stats.uptime)}</BigValue>
+          <SubValue>
+            up since{' '}
+            {new Date(Date.now() - stats.uptime * 1000).toLocaleString([], {
+              month: 'short',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit'
+            })}
           </SubValue>
         </StatCard>
       ) : null,
