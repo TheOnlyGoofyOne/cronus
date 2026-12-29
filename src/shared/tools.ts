@@ -130,4 +130,7 @@ export interface ToolApprovalRequest {
   tool: string
   summary: string
   args: Record<string, unknown>
+  /** CRN-4 SPINE 3: the folder this turn is filed in (null = unfiled) — the
+   *  card offers "Allow for this folder" only when this is set */
+  folderId?: number | null
 }

@@ -607,6 +607,24 @@ export class MemoryService {
     console.log('[crn-4] grant saved to folder', folderId, ':', grant)
   }
 
+  /** SPINE 3: revoke one saved grant from a folder (Vault → Permissions) */
+  removeFolderGrant(folderId: number, grant: string): void {
+    if (!this.db) return
+    const row = this.folderRow(folderId)
+    if (!row) return
+    let grants: string[] = []
+    try {
+      grants = JSON.parse(decryptText(row.grants)) as string[]
+    } catch {
+      return
+    }
+    grants = grants.filter((g) => g !== grant)
+    this.db
+      .prepare('UPDATE project_folders SET grants = ? WHERE id = ?')
+      .run(encryptText(JSON.stringify(grants)), folderId)
+    console.log('[crn-4] grant revoked from folder', folderId, ':', grant)
+  }
+
   /**
    * Start a new session — but reuse the current one if it's still empty,
    * so repeatedly hitting "New chat" doesn't spawn blank sessions.

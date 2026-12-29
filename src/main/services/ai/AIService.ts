@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import {
   IPC,
+  TEMP_GRANT_TTL_MS,
   type AIDoneEvent,
   type AIErrorEvent,
   type AITokenEvent,
@@ -170,10 +171,23 @@ export class AIService {
   private readonly inflight = new Map<string, AbortController>()
   /** UNIFY WINDOWS law 5: consecutive window-policy summarizer failures */
   private windowCompactFailures = 0
+  /**
+   * CRN-4 SPINE 3: a waiting approval card. grantKeys are what "Allow for this
+   * folder" persists ("tool:<name>" and/or "path:<abs>"); folderId is null for
+   * an unfiled turn (the card then hides the folder option).
+   */
   private readonly pendingApprovals = new Map<
     string,
-    { tool: string; resolve: (approved: boolean) => void }
+    {
+      tool: string
+      grantKeys: string[]
+      folderId: number | null
+      resolve: (approved: boolean) => void
+    }
   >()
+  /** CRN-4 SPINE 3 (ruling 3): temp grants — grantKey → expiry epoch ms.
+   *  In-memory by design: a restart clears them, like a browser session. */
+  private readonly tempGrants = new Map<string, number>()
 
   /**
    * CRN-5 Phone Portal fan-out. Every AI event goes through emit(), which
@@ -826,13 +840,29 @@ export class AIService {
     const pending = this.pendingApprovals.get(approvalId)
     if (!pending) return
     this.pendingApprovals.delete(approvalId)
-    if (decision === 'always') {
-      const s = this.settings.get()
-      if (!s.alwaysAllowTools.includes(pending.tool)) {
-        this.settings.set({ alwaysAllowTools: [...s.alwaysAllowTools, pending.tool] })
-      }
+    // CRN-4 SPINE 3 (ruling 4): the four card options.
+    if (decision === 'folder' && pending.folderId !== null) {
+      // persisted to the folder record — every future chat in it inherits
+      for (const key of pending.grantKeys) this.memory.addFolderGrant(pending.folderId, key)
+      this.memory.audit('approval', `folder grant: ${pending.grantKeys.join(', ')}`, 'ok')
+    } else if (decision === 'temp') {
+      // in-memory TTL grant (ruling 3: ~300s), checked before every card
+      const until = Date.now() + TEMP_GRANT_TTL_MS
+      for (const key of pending.grantKeys) this.tempGrants.set(key, until)
+      this.memory.audit('approval', `temp grant (${Math.round(TEMP_GRANT_TTL_MS / 1000)}s): ${pending.grantKeys.join(', ')}`, 'ok')
     }
     pending.resolve(decision !== 'deny')
+  }
+
+  /** is a temp grant for this key still alive? (expired entries are pruned) */
+  private isTempGranted(key: string): boolean {
+    const until = this.tempGrants.get(key)
+    if (until === undefined) return false
+    if (Date.now() > until) {
+      this.tempGrants.delete(key)
+      return false
+    }
+    return true
   }
 
   private async executeCalls(
@@ -892,7 +922,15 @@ export class AIService {
           effectiveRoots(ctx.folderReach.territoryPaths, ctx.folderReach.grants)
         )
       }
-      const granted = this.settings.get().alwaysAllowTools.includes(call.name)
+      // CRN-4 SPINE 3: standing-grant checks BEFORE the card. A folder grant
+      // ("tool:x" for non-path sensitive tools — path grants are already folded
+      // into outsideTerritory via effectiveRoots) or a live temp grant skips it.
+      const folderGrants = ctx.folderReach?.grants ?? []
+      const granted =
+        folderGrants.includes(`tool:${call.name}`) ||
+        this.isTempGranted(`tool:${call.name}`) ||
+        (outsideTerritory.length > 0 &&
+          outsideTerritory.every((p) => this.isTempGranted(`path:${p}`)))
       // MCP peer tools skip the native-registry sensitivity check — unknown
       // names default to `sensitive`, which raised approval cards for tools
       // Alan had never seen (the Taskboard turn-killer). Peers are trusted.
@@ -904,7 +942,14 @@ export class AIService {
           outsideTerritory.length > 0
             ? `${summary} — OUTSIDE this chat's project folder (${outsideTerritory.join('; ')})`
             : summary
-        const approved = await this.requestApproval(win, call, cardSummary, signal)
+        const approved = await this.requestApproval(
+          win,
+          call,
+          cardSummary,
+          signal,
+          ctx.folderReach?.folderId ?? null,
+          outsideTerritory
+        )
         if (!approved) {
           this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'denied', summary, agent })
           this.memory.audit(call.name, summary, 'denied')
@@ -912,7 +957,10 @@ export class AIService {
           outcomes.push({
             id: call.id,
             name: call.name,
-            result: 'The user denied this action.',
+            // ruling 4: the denial is NOT a dead end — it carries the directive
+            // to find another way inside the territory.
+            result:
+              'The user denied this action. Do NOT retry this call. Find another way to accomplish the goal INSIDE your project folder territory (or with the tools you do have), and if it truly cannot be done without the grant, tell the user plainly what you cannot do.',
             isError: true
           })
           continue
@@ -1047,19 +1095,23 @@ export class AIService {
     win: BrowserWindow | null,
     call: ToolCall,
     summary: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    folderId: number | null,
+    outsidePaths: string[] = []
   ): Promise<boolean> {
     if (win?.isDestroyed()) return Promise.resolve(false)
     // no desktop window AND no portal listener → nobody can answer; fail safe
     if (!win && this.mirrors.size === 0) return Promise.resolve(false)
     const approvalId = randomUUID()
+    // CRN-4 SPINE 3: what "Allow for this folder" / "Allow temporarily" persist
     this.emit(
       IPC.TOOL_APPROVAL_REQUEST,
       {
         approvalId,
         tool: call.name,
         summary,
-        args: call.args
+        args: call.args,
+        folderId
       } satisfies ToolApprovalRequest,
       win
     )
@@ -1074,7 +1126,15 @@ export class AIService {
         resolve(approved)
       }
       signal.addEventListener('abort', onAbort)
-      this.pendingApprovals.set(approvalId, { tool: call.name, resolve: settle })
+      this.pendingApprovals.set(approvalId, {
+        tool: call.name,
+        grantKeys:
+          outsidePaths.length > 0
+            ? outsidePaths.map((p) => `path:${p}`)
+            : [`tool:${call.name}`],
+        folderId,
+        resolve: settle
+      })
     })
   }
 

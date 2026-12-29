@@ -395,7 +395,8 @@ export class PortalService {
       // ── approvals (same resolver the IPC send path uses) ──
       case 'tools.respondApproval': {
         const decision = String(p.decision ?? '') as ApprovalDecision
-        if (!['approve', 'always', 'deny'].includes(decision)) throw new Error('bad decision')
+        // CRN-4 SPINE 3: the four card options — the global 'always' is dead
+        if (!['approve', 'folder', 'temp', 'deny'].includes(decision)) throw new Error('bad decision')
         ai.resolveApproval(String(p.approvalId ?? ''), decision)
         return true
       }

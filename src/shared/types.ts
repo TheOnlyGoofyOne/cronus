@@ -526,8 +526,9 @@ export interface Settings {
   // SettingsService ignores what the type no longer declares.
   /** the connected GitHub account (token encrypted at rest) */
   github: GithubSettings
-  /** tools granted permanent approval ("Always allow") */
-  alwaysAllowTools: string[]
+  // CRN-4 SPINE 3: alwaysAllowTools (global "Always" grants) is dead —
+  // standing grants are folder-scoped now (project_folders.grants), managed
+  // from the approval card and revoked in the Vault → Permissions tab.
   /**
    * Tool-group enable flags (Settings → Tools). Missing keys default ON —
    * a group only disappears from the model when explicitly toggled off.
@@ -727,7 +728,6 @@ export const DEFAULT_SETTINGS: Settings = {
   mediaPlayer: 'dedicated',
   assistantMode: 'chat',
   github: DEFAULT_GITHUB_SETTINGS,
-  alwaysAllowTools: [],
   toolGroups: {},
   showUsageReceipts: true,
   portal: DEFAULT_PORTAL_SETTINGS,

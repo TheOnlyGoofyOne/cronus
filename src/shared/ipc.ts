@@ -86,6 +86,8 @@ export const IPC = {
   FOLDERS_CREATE: 'folders:create',
   FOLDERS_RENAME: 'folders:rename',
   FOLDERS_DELETE: 'folders:delete',
+  /** CRN-4 SPINE 3: revoke one saved grant ("tool:x" / "path:x") from a folder */
+  FOLDERS_GRANT_REMOVE: 'folders:grant-remove',
   MEMORY_LIST: 'vault:memory-list',
   MEMORY_ADD: 'vault:memory-add',
   MEMORY_DELETE: 'vault:memory-delete',
@@ -141,8 +143,17 @@ export const IPC = {
   PORTAL_ROTATE_TOKEN: 'portal:rotate-token'
 } as const
 
-/** approve = this once; always = grant the tool permanently; deny */
-export type ApprovalDecision = 'approve' | 'always' | 'deny'
+/**
+ * CRN-4 SPINE 3 — the approval card's four options (ruling 4):
+ * approve = allow this once · folder = allow for this folder (persisted to the
+ * folder's grants, inherited by every future chat in it) · temp = allow
+ * temporarily (~300s, in-memory, expires) · deny = refuse (the model is told
+ * to find another way inside its territory). The old global 'always' is dead —
+ * standing grants are folder-scoped now.
+ */
+export type ApprovalDecision = 'approve' | 'folder' | 'temp' | 'deny'
+/** the temp-grant TTL (ruling 3: ~300s default) */
+export const TEMP_GRANT_TTL_MS = 300_000
 
 /** window presentation modes */
 export type WindowMode = 'full' | 'compact' | 'orb'

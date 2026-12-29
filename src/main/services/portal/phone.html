@@ -150,6 +150,7 @@
   .appr .btns button{flex:1;padding:9px 0;border-radius:9px;font-size:11px;font-weight:700;
     letter-spacing:.12em;text-transform:uppercase}
   .appr .yes{border:1px solid var(--accent-dim);background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent-bright)}
+  .appr .grn{border:1px solid color-mix(in srgb,var(--success, #4ade80) 40%,transparent);background:color-mix(in srgb,var(--success, #4ade80) 12%,transparent);color:var(--success, #4ade80)}
   .appr .mid,.appr .no{border:1px solid var(--line);background:transparent;color:var(--dim)}
   /* ── composer ── */
   footer{display:flex;gap:8px;align-items:flex-end;padding:10px 12px;position:relative;z-index:2;
@@ -656,11 +657,15 @@
     apprEl.innerHTML='';
     approvals.forEach(function(a, idx){
       var d=document.createElement('div'); d.className='appr';
+      /* CRN-4 SPINE 3 (ruling 4): four options — once / this folder /
+         temporarily / deny. The folder option only shows when the turn is
+         filed (a.folderId set). */
       d.innerHTML='<div class="t">Permission required</div>'+
         '<div class="d"><b>'+esc(a.tool)+'</b> — '+esc(a.summary||'')+'</div>'+
         '<div class="btns">'+
-        '<button class="yes" data-a="'+idx+'" data-d="approve">Approve</button>'+
-        '<button class="mid" data-a="'+idx+'" data-d="always">Always</button>'+
+        '<button class="yes" data-a="'+idx+'" data-d="approve">Allow once</button>'+
+        (a.folderId!=null?'<button class="grn" data-a="'+idx+'" data-d="folder">For folder</button>':'')+
+        '<button class="mid" data-a="'+idx+'" data-d="temp">Temp</button>'+
         '<button class="no" data-a="'+idx+'" data-d="deny">Deny</button></div>';
       apprEl.appendChild(d);
     });

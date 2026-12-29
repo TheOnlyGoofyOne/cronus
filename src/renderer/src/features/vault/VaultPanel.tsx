@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import type { AuditEntry, MemoryCategory, MemoryItem } from '@shared/types'
+import type { AuditEntry, MemoryCategory, MemoryItem, ProjectFolderMeta } from '@shared/types'
 import { useUIStore } from '@/core/stores/useUIStore'
-import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import { Glass } from '@/shared/ui/Glass'
 
 type Tab = 'memories' | 'permissions' | 'audit'
@@ -16,8 +15,9 @@ const CATEGORY_COLORS: Record<MemoryCategory, string> = {
 
 /**
  * The Vault: everything CRONUS remembers and everything he has done.
- * Memories (browse/add/forget) · Permissions (revoke "always allow"
- * grants) · Audit (recent tool executions).
+ * Memories (browse/add/forget) · Permissions (revoke a project folder's
+ * saved grants — CRN-4 SPINE 3: standing grants are folder-scoped now) ·
+ * Audit (recent tool executions).
  */
 export function VaultPanel(): React.JSX.Element {
   const activePanel = useUIStore((s) => s.activePanel)
@@ -28,12 +28,14 @@ export function VaultPanel(): React.JSX.Element {
   const [memories, setMemories] = useState<MemoryItem[]>([])
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [newMemory, setNewMemory] = useState('')
-  const { settings, update } = useSettingsStore()
+  // CRN-4 SPINE 3: the Permissions tab lists the FOLDERS' saved grants now
+  const [folders, setFolders] = useState<ProjectFolderMeta[]>([])
 
   useEffect(() => {
     if (!open) return
     void window.cronus.vault.listMemories().then(setMemories)
     void window.cronus.vault.listAudit(100).then(setAudit)
+    void window.cronus.folders.list().then(setFolders)
   }, [open, tab])
 
   const addMemory = async (): Promise<void> => {
@@ -49,8 +51,10 @@ export function VaultPanel(): React.JSX.Element {
     setMemories((prev) => prev.filter((m) => m.id !== id))
   }
 
-  const revoke = (tool: string): void => {
-    void update({ alwaysAllowTools: settings.alwaysAllowTools.filter((t) => t !== tool) })
+  const revokeGrant = (folderId: number, grant: string): void => {
+    void window.cronus.folders.removeGrant(folderId, grant).then(() =>
+      window.cronus.folders.list().then(setFolders)
+    )
   }
 
   return (
@@ -145,28 +149,37 @@ export function VaultPanel(): React.JSX.Element {
               {tab === 'permissions' && (
                 <div className="smooth-scroll flex-1 overflow-y-auto px-6 py-4">
                   <p className="mb-4 font-ui text-xs text-dim">
-                    Tools granted permanent approval via “Always”. Revoked tools ask again next
-                    time.
+                    Standing grants saved to project folders via “Allow for this folder”. Every
+                    chat filed in that folder inherits them. Revoking makes the action ask again.
                   </p>
-                  {settings.alwaysAllowTools.length === 0 && (
+                  {folders.every((f) => f.grants.length === 0) && (
                     <p className="py-10 text-center font-ui text-sm text-dim">
                       No standing grants — every sensitive action asks for approval.
                     </p>
                   )}
-                  {settings.alwaysAllowTools.map((tool) => (
-                    <div
-                      key={tool}
-                      className="flex items-center justify-between border-b border-white/5 py-3 last:border-0"
-                    >
-                      <span className="font-mono text-sm text-body">{tool}</span>
-                      <button
-                        onClick={() => revoke(tool)}
-                        className="rounded-lg border border-white/15 px-3 py-1 font-ui text-[10px] font-bold uppercase tracking-widest text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
-                      >
-                        Revoke
-                      </button>
-                    </div>
-                  ))}
+                  {folders
+                    .filter((f) => f.grants.length > 0)
+                    .map((f) => (
+                      <div key={f.id} className="mb-4">
+                        <p className="mb-1 font-display text-[10px] uppercase tracking-[0.25em] text-dim">
+                          {f.name}
+                        </p>
+                        {f.grants.map((grant) => (
+                          <div
+                            key={grant}
+                            className="flex items-center justify-between border-b border-white/5 py-2 last:border-0"
+                          >
+                            <span className="break-all font-mono text-xs text-body">{grant}</span>
+                            <button
+                              onClick={() => revokeGrant(f.id, grant)}
+                              className="ml-3 shrink-0 rounded-lg border border-white/15 px-3 py-1 font-ui text-[10px] font-bold uppercase tracking-widest text-dim transition-colors hover:border-red-400/40 hover:text-red-300"
+                            >
+                              Revoke
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
                 </div>
               )}
 

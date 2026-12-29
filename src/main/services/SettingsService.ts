@@ -168,7 +168,6 @@ export class SettingsService {
       location: { ...DEFAULT_SETTINGS.location, ...raw.location },
       voice: { ...DEFAULT_SETTINGS.voice, ...raw.voice },
       github: { ...DEFAULT_SETTINGS.github, ...raw.github },
-      alwaysAllowTools: raw.alwaysAllowTools ?? [],
       portal: { ...DEFAULT_PORTAL_SETTINGS, ...raw.portal },
       // fills in every field/trait, so existing users (no `personality` yet)
       // and forward-compat gaps both resolve to a valid persona
@@ -184,7 +183,15 @@ export class SettingsService {
       'apiKeys',
       'openaiBaseUrl',
       'ollamaUrl',
-      'ollamaNumCtx'
+      'ollamaNumCtx',
+      // CRN-4 SPINE 2/3 (per Alan): the global workspace, the notes folder and
+      // Autonomous Builder are dead; standing grants are folder-scoped now.
+      // Older settings files may still carry the keys — strip so they never
+      // ride a persist again.
+      'workspaceRoot',
+      'notesFolder',
+      'agentAutoApprove',
+      'alwaysAllowTools'
     ])
       delete (merged as unknown as Record<string, unknown>)[k]
     // migrate (2026-12-29, Alan): Research and Ultra modes are gone —

@@ -119,7 +119,10 @@ export const cronusApi = {
       ipcRenderer.invoke(IPC.FOLDERS_RENAME, id, name),
     /** DESTRUCTIVE by ruling: deletes the chats inside the folder too */
     delete: (id: number): Promise<{ activeId: number; messages: ChatMessage[] }> =>
-      ipcRenderer.invoke(IPC.FOLDERS_DELETE, id)
+      ipcRenderer.invoke(IPC.FOLDERS_DELETE, id),
+    /** CRN-4 SPINE 3: revoke one saved grant ("tool:x" / "path:x") */
+    removeGrant: (id: number, grant: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.FOLDERS_GRANT_REMOVE, id, grant)
   },
   vault: {
     listMemories: (): Promise<MemoryItem[]> => ipcRenderer.invoke(IPC.MEMORY_LIST),

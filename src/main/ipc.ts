@@ -245,6 +245,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
 
   ipcMain.handle(IPC.FOLDERS_DELETE, (_e, id: number) => services.memory.deleteFolder(id))
 
+  ipcMain.handle(IPC.FOLDERS_GRANT_REMOVE, (_e, id: number, grant: string) =>
+    services.memory.removeFolderGrant(id, grant)
+  )
+
   ipcMain.handle(IPC.MEMORY_LIST, () => services.memory.listMemories())
 
   ipcMain.handle(IPC.MEMORY_ADD, (_e, content: string, category: MemoryCategory) =>
