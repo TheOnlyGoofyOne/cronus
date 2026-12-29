@@ -23,6 +23,7 @@ import { SttService } from './services/voice/SttService'
 import { TtsService } from './services/voice/TtsService'
 import { ToolRegistry } from './services/tools/ToolRegistry'
 import { MemoryService } from './services/MemoryService'
+import { UsageLedgerService } from './services/UsageLedgerService'
 import { SchedulerService } from './services/SchedulerService'
 import { SecretsService } from './services/SecretsService'
 import { EmbeddingService } from './services/EmbeddingService'
@@ -123,7 +124,10 @@ const tools = new ToolRegistry({
   cleaner,
   scheduler
 })
-const ai = new AIService(settings, tools, memory, mcp)
+// USAGE-CARD (Alan 2026-12-30): monthly token ledger — every finished turn
+// rides AIService.finish(), which appends here. Card reads it back over IPC.
+const usageLedger = new UsageLedgerService()
+const ai = new AIService(settings, tools, memory, mcp, usageLedger)
 // CRN-5: the Phone Portal — token-gated HTTP/WS door into the main chat.
 // OFF by default; Settings → Portal enables it. Additive: the desktop app
 // never routes through it, it only mirrors AI events out to phones.
@@ -456,6 +460,7 @@ if (!gotLock) {
       tools,
       mcp,
       portal,
+      usageLedger,
       window: {
         setMode: setWindowMode,
         show: showMainWindow,

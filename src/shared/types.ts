@@ -85,6 +85,16 @@ export interface ConversationMeta {
   folderId: number | null
 }
 
+/** USAGE-CARD: one month's token totals, summed from the monthly ledger. */
+export interface UsageMonth {
+  /** 'YYYY-MM' — the month key, also the ledger filename stem */
+  month: string
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  turns: number
+}
+
 /**
  * CRN-4 (Alan, 2026-12-29): a project folder IS a chat's abilities — territory
  * (the paths it may reach without a card), permanent grants saved from the

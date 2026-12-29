@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { GpuInfo } from '@shared/types'
 import { useSystemStore } from '@/core/stores/useSystemStore'
 import { BigValue, MeterBar, StatCard, SubValue } from './StatCard'
+import { UsageCard } from './UsageCard'
 
 /** One GPU's live status — name, load bar (or temp/VRAM when load is N/A). */
 function GpuRow({ gpu }: { gpu: GpuInfo }): React.JSX.Element {
@@ -111,6 +112,9 @@ export function HudLayer(): React.JSX.Element {
         <StatCard title="Clock" delay={0.33}>
           <Clock />
         </StatCard>
+
+        {/* USAGE-CARD (Alan 2026-12-30): monthly token ledger beside the clock */}
+        <UsageCard delay={0.4} />
 
         {weather && (
           <StatCard title="Weather" delay={0.4}>

@@ -3,6 +3,8 @@
 export const IPC = {
   // main -> renderer (push)
   SYSTEM_STATS: 'system:stats',
+  /** USAGE-CARD: monthly token ledger totals (renderer pull) */
+  USAGE_MONTHS: 'usage:months',
   AI_TOKEN: 'ai:token',
   AI_DONE: 'ai:done',
   AI_ERROR: 'ai:error',

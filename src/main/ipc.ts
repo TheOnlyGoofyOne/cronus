@@ -36,6 +36,7 @@ import type { SkillsService } from './services/skills/SkillsService'
 import type { ToolRegistry } from './services/tools/ToolRegistry'
 import type { McpClientService, McpPeer } from './services/mcp/McpClientService'
 import type { PortalService } from './services/PortalService'
+import type { UsageLedgerService } from './services/UsageLedgerService'
 
 interface WindowController {
   setMode: (mode: WindowMode) => void
@@ -65,6 +66,7 @@ interface Services {
   tools: ToolRegistry
   mcp: McpClientService
   portal: PortalService
+  usageLedger: UsageLedgerService
   window: WindowController
 }
 
@@ -74,6 +76,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   services.workspace.attachWindow(getWindow)
 
   // ── workspace / studio ──
+  // ── usage ledger (USAGE-CARD) ──
+  ipcMain.handle(IPC.USAGE_MONTHS, () => services.usageLedger.months())
+
   ipcMain.handle(IPC.WORKSPACE_GET, () => services.workspace.getRoot())
 
   ipcMain.handle(IPC.WORKSPACE_PICK, async () => {

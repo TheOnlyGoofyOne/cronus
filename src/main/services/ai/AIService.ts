@@ -39,6 +39,7 @@ import type { ToolRegistry, ToolExecContext } from '../tools/ToolRegistry'
 import type { MemoryService } from '../MemoryService'
 import { skillNames } from '../skills/skillsPaths'
 import type { McpClientService } from '../mcp/McpClientService'
+import type { UsageLedgerService } from '../UsageLedgerService'
 import { ToolLedger } from './decision/ledger'
 import { formatDecisionFooter } from './decision/gate'
 import { TurnOperation, admitCall } from './decision/admission'
@@ -220,7 +221,8 @@ export class AIService {
     private readonly settings: SettingsService,
     private readonly tools: ToolRegistry,
     private readonly memory: MemoryService,
-    private readonly mcp?: McpClientService
+    private readonly mcp?: McpClientService,
+    private readonly usageLedger?: UsageLedgerService
   ) {
     // CRN-4 SPINE 2: the WorkspaceService injection is gone — the global
     // workspace root is dead; a filed chat's reach is its folder territory.
@@ -1143,6 +1145,10 @@ export class AIService {
   }
 
   private finish(win: BrowserWindow | null, requestId: string, usage?: AIDoneEvent['usage']): void {
+    // USAGE-CARD: every finished turn rides through here (desktop AND portal)
+    // — the monthly ledger sees all of them. Failed/aborted turns count too:
+    // the tokens were spent either way.
+    if (usage) this.usageLedger?.record({ promptTokens: usage.promptTokens, completionTokens: usage.completionTokens })
     this.emit(IPC.AI_DONE, { requestId, usage } satisfies AIDoneEvent, win)
   }
 

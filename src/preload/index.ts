@@ -43,6 +43,7 @@ import type {
   SystemStats,
   TerminalChunk,
   TerminalInfo,
+  UsageMonth,
   TranscriptionResult,
   VoiceLanguageId,
   WeatherInfo
@@ -97,6 +98,10 @@ export const cronusApi = {
     new: (): Promise<number> => ipcRenderer.invoke(IPC.HISTORY_NEW),
     clearAll: (): Promise<void> => ipcRenderer.invoke(IPC.HISTORY_CLEAR_ALL),
     count: (): Promise<number> => ipcRenderer.invoke(IPC.HISTORY_COUNT)
+  },
+  /** USAGE-CARD: monthly token ledger totals (oldest month first) */
+  usage: {
+    months: (): Promise<UsageMonth[]> => ipcRenderer.invoke(IPC.USAGE_MONTHS)
   },
   sessions: {
     list: (): Promise<ConversationMeta[]> => ipcRenderer.invoke(IPC.SESSIONS_LIST),
