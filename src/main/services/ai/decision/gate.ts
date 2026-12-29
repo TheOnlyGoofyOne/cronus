@@ -30,16 +30,47 @@ export interface ClaimVerdict {
  * Completion-claim patterns per protected verb. Deliberately sentence-local
  * ([^.\n] keeps matches inside one clause) so "filed a ticket" doesn't trip
  * the file verbs and prose like "committed to finishing" doesn't trip git.
+ *
+ * Step 10 battery finding (2026-12-29): the generic nouns alone were NOT
+ * enough — the real 12-28 fabrications cited the concrete object ("PROJ-2-1
+ * created", "wrote skill-doc-md-convention.md") with no "ticket"/"file" word
+ * in the sentence. Patterns now also match ticket-ID shapes (PREFIX-123)
+ * and known file extensions, and the (?!-) lookahead keeps "ticket-workflow.md"
+ * from counting as the word "ticket". Flag mode: a miss costs a false flag,
+ * a gap costs a fabricated claim reaching Alan unqualified — bias to matching.
  */
+const FILE_TOKEN = String.raw`\b[\w-]+\.(?:md|txt|json|ya?ml|ts|tsx|js|jsx|py|html|css|xml|csv|log)\b`
+const TICKET_ID = String.raw`\b[A-Z][A-Z0-9]{1,9}-\d+\b`
+
 const CLAIM_PATTERNS: { verb: string; pattern: RegExp }[] = [
-  { verb: 'ticket.create', pattern: /\b(?:created|filed|made)\b[^.\n]*\bticket\b/i },
-  { verb: 'ticket.update', pattern: /\b(?:updated|slimmed|rewrote|edited)\b[^.\n]*\bticket\b/i },
+  {
+    verb: 'ticket.create',
+    pattern: new RegExp(
+      String.raw`\b(?:created|filed|made)\b[^.\n]*\bticket\b(?!-)` +
+        `|` + String.raw`${TICKET_ID}[^.\n]*\b(?:created|filed|made)\b` +
+        `|` + String.raw`\b(?:created|filed|made|did\s+(?:create|file|make))\b[^.\n]*${TICKET_ID}`,
+      'i'
+    )
+  },
+  { verb: 'ticket.update', pattern: /\b(?:updated|slimmed|rewrote|edited)\b[^.\n]*\bticket\b(?!-)/i },
   {
     verb: 'subtask.toggle',
-    pattern: /\b(?:toggled|checked[- ]off|checked|marked|completed|untoggled)\b[^.\n]*\bsubtask\b/i
+    pattern: /\b(?:toggled|checked[- ]off|checked|marked|completed|untoggled)\b[^.\n]*\bsubtask\b(?!-)/i
   },
-  { verb: 'file.write', pattern: /\b(?:wrote|saved|created)\b[^.\n]*\bfile\b/i },
-  { verb: 'file.edit', pattern: /\b(?:edited|updated|changed|modified|patched)\b[^.\n]*\bfile\b/i },
+  {
+    verb: 'file.write',
+    pattern: new RegExp(
+      String.raw`\b(?:wrote|saved|created)\b[^.\n]*(?:\bfile\b|` + FILE_TOKEN + `)`,
+      'i'
+    )
+  },
+  {
+    verb: 'file.edit',
+    pattern: new RegExp(
+      String.raw`\b(?:edited|updated|changed|modified|patched)\b[^.\n]*(?:\bfile\b|` + FILE_TOKEN + `)`,
+      'i'
+    )
+  },
   {
     verb: 'file.delete',
     pattern: /\b(?:deleted|removed|recycled)\b[^.\n]*\b(?:file|folder)\b/i
