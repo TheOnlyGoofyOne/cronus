@@ -2312,11 +2312,40 @@ export function SettingsPanel(): React.JSX.Element {
           hint:
             card.id === 'weather'
               ? 'Live conditions for your city. Until you set one, it geolocates by IP.'
-              : undefined,
-          keywords: `hud card ${card.id} telemetry rail widget show hide toggle reorder drag order`,
+              : card.id === 'gpu'
+                ? 'iGPU toggles the motherboard-graphics row on the card — Windows lists the Intel chip but reports no live load or temp.'
+                : undefined,
+          keywords: `hud card ${card.id} telemetry rail widget show hide toggle reorder drag order igpu motherboard intel`,
+          // the GPU row carries a second control (Alan, 2026-12-29): the iGPU
+          // button sits in the row itself, between the label and the card toggle
           render: () =>
-            toggle(cardEnabled(settings.hudCards, card.id), (v) =>
-              void update({ hudCards: { ...settings.hudCards, [card.id]: v } })
+            card.id === 'gpu' ? (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() =>
+                    void update({ hudShowIntegratedGpu: settings.hudShowIntegratedGpu === false })
+                  }
+                  title={
+                    settings.hudShowIntegratedGpu !== false
+                      ? 'Hide the motherboard-graphics row on the GPU card'
+                      : 'Show the motherboard-graphics row on the GPU card'
+                  }
+                  className={`rounded-lg border px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest transition-colors ${
+                    settings.hudShowIntegratedGpu !== false
+                      ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
+                      : 'border-white/10 text-dim'
+                  }`}
+                >
+                  iGPU {settings.hudShowIntegratedGpu !== false ? 'on' : 'off'}
+                </button>
+                {toggle(cardEnabled(settings.hudCards, card.id), (v) =>
+                  void update({ hudCards: { ...settings.hudCards, [card.id]: v } })
+                )}
+              </div>
+            ) : (
+              toggle(cardEnabled(settings.hudCards, card.id), (v) =>
+                void update({ hudCards: { ...settings.hudCards, [card.id]: v } })
+              )
             )
         }
       }),

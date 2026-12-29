@@ -11,14 +11,11 @@ interface StatCardProps {
   /** tap-to-open action (calendar card). framer-motion's onTap cancels
    *  itself when the pointer moved into a drag, so a drag never fires it. */
   onTap?: () => void
-  /** small action rendered in the header instead of the accent dot
-   *  (GPU card's iGPU toggle, Alan 2026-12-29). */
-  headerAction?: ReactNode
 }
 
 /** A draggable holographic stat card with the signature bracket frame. The
  *  avatar can pick it up too: she drives the same motion values a drag does. */
-export function StatCard({ title, children, delay = 0, onTap, headerAction }: StatCardProps): React.JSX.Element {
+export function StatCard({ title, children, delay = 0, onTap }: StatCardProps): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const x = useMotionValue(0)
   const y = useMotionValue(0)
@@ -51,9 +48,7 @@ export function StatCard({ title, children, delay = 0, onTap, headerAction }: St
         <span className="font-display text-[10px] font-medium uppercase tracking-[0.25em] text-dim">
           {title}
         </span>
-        {headerAction ?? (
-          <span className="h-1 w-1 rounded-full" style={{ background: 'var(--accent)' }} />
-        )}
+        <span className="h-1 w-1 rounded-full" style={{ background: 'var(--accent)' }} />
       </div>
       {children}
     </motion.div>

@@ -116,29 +116,7 @@ export function HudLayer(): React.JSX.Element {
         ? stats?.gpus ?? []
         : (stats?.gpus ?? []).filter((g) => g.load != null || g.temp != null)
       return (
-        <StatCard
-          title="GPU"
-          delay={delay}
-          headerAction={
-            <button
-              onClick={() =>
-                void useSettingsStore.getState().update({ hudShowIntegratedGpu: !showIGPU })
-              }
-              title={
-                showIGPU
-                  ? 'Motherboard graphics shown — click to hide the integrated row (Windows lists the iGPU but reports no live load or temp)'
-                  : 'Motherboard graphics hidden — click to show the integrated row'
-              }
-              className={`rounded border px-1.5 py-0.5 font-ui text-[9px] font-bold uppercase tracking-widest transition-colors ${
-                showIGPU
-                  ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
-                  : 'border-white/10 text-dim'
-              }`}
-            >
-              iGPU {showIGPU ? 'on' : 'off'}
-            </button>
-          }
-        >
+        <StatCard title="GPU" delay={delay}>
           {!stats || gpus.length === 0 ? (
             <SubValue>detecting…</SubValue>
           ) : (
