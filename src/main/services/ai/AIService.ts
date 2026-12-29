@@ -39,7 +39,7 @@ import type { WorkspaceService } from '../WorkspaceService'
 import { skillNames } from '../skills/skillsPaths'
 import type { McpClientService } from '../mcp/McpClientService'
 import { ToolLedger } from './decision/ledger'
-import { formatClaimFlags } from './decision/gate'
+import { formatDecisionFooter } from './decision/gate'
 
 const MAX_TOOL_ROUNDS = 12
 /** agent/ultra can chain many more tool rounds — building a project needs them.
@@ -467,17 +467,18 @@ export class AIService {
         }
         messages.push({ role: 'tool-results', results })
       }
-      // DECISION LAYER (BUILD-7 step 3): CLAIM GATE, FLAG MODE. Scan the final
-      // text for completion claims; a claim without a ledger receipt gets a
-      // visible warning attached as the final token delta — both surfaces
-      // render it live (emit mirrors to the portal). The PERSISTED transcript
-      // stays CLEAN: flags ride the live stream only, never memory.append
-      // (v1 tradeoff: reloaded history won't show flags — noted in build log).
-      // The aborted path deliberately skips the gate: a stopped turn is the
-      // user's own decision, not a claim to adjudicate.
+      // DECISION LAYER (BUILD-7 steps 3-4): CLAIM GATE (FLAG MODE) + SETTLEMENT
+      // STATES. Scan the final text for completion claims; every non-done claim
+      // gets a visible warning, and every claiming reply gets its
+      // done/attempted/unconfirmed status line — emitted as the final token
+      // delta so BOTH surfaces render it live (emit mirrors to the portal).
+      // The PERSISTED transcript stays CLEAN: the footer rides the live stream
+      // only, never memory.append (v1 tradeoff: reloaded history won't show
+      // footers — noted in the build log). The aborted path deliberately skips
+      // the gate: a stopped turn is the user's own decision, not a claim.
       const replyText = fullText
-      const claimFlags = formatClaimFlags(replyText, ledger)
-      if (claimFlags) emit('\n\n' + claimFlags)
+      const decisionFooter = formatDecisionFooter(replyText, ledger)
+      if (decisionFooter) emit('\n\n' + decisionFooter)
       this.memory.append(
         'assistant',
         replyText,

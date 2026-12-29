@@ -110,10 +110,35 @@ export function assessClaims(text: string, ledger: ToolLedger): ClaimVerdict[] {
  * gets no flag. Words, not glyphs.
  */
 export function formatClaimFlags(text: string, ledger: ToolLedger): string {
-  const flags = assessClaims(text, ledger).filter((v) => v.status !== 'done')
-  if (flags.length === 0) return ''
-  const lines = flags.map(
-    (v) => `[CLAIM FLAG] ${v.verb}: ${v.status} — ${v.detail}. Treat this claim as NOT verified.`
-  )
+  const lines = assessClaims(text, ledger)
+    .filter((v) => v.status !== 'done')
+    .map((v) => `[CLAIM FLAG] ${v.verb}: ${v.status} — ${v.detail}. Treat this claim as NOT verified.`)
   return lines.join('\n')
+}
+
+/**
+ * The SETTLEMENT line (step 4): the per-turn state of EVERY claimed verb —
+ * done / attempted / unconfirmed — computed from the ledger. On every
+ * claiming reply, both surfaces (Alan's ruling). Replies with no claims get
+ * nothing; silence is only for replies that claim nothing.
+ */
+export function formatSettlementLine(verdicts: ClaimVerdict[]): string {
+  if (verdicts.length === 0) return ''
+  const parts = verdicts.map((v) => `${v.status}: ${v.verb} (${v.detail})`)
+  return '[SETTLEMENT] ' + parts.join(' | ')
+}
+
+/**
+ * The decision footer emitted at reply commit: CLAIM FLAG warnings first
+ * (non-done claims), then the SETTLEMENT status line. Empty when the reply
+ * claims nothing. One emit block — both surfaces render it as the final
+ * token delta; the persisted transcript stays clean.
+ */
+export function formatDecisionFooter(text: string, ledger: ToolLedger): string {
+  const verdicts = assessClaims(text, ledger)
+  if (verdicts.length === 0) return ''
+  const blocks = [formatClaimFlags(text, ledger), formatSettlementLine(verdicts)].filter(
+    (b) => b.length > 0
+  )
+  return blocks.join('\n')
 }
