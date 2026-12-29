@@ -12,6 +12,7 @@ import { gitTools } from './gitTools'
 import { secretsTools } from './secretsTools'
 import { cleanerTools } from './cleanerTools'
 import { scheduleTools } from './scheduleTools'
+import { delegationTools } from './delegationTools'
 import type { SystemStatsService } from '../SystemStatsService'
 import type { CommandService } from '../CommandService'
 import type { MemoryService } from '../MemoryService'
@@ -93,7 +94,8 @@ export class ToolRegistry {
       ...gitTools(deps.git),
       ...secretsTools(deps.secrets),
       ...cleanerTools(deps.cleaner),
-      ...scheduleTools(deps.scheduler)
+      ...scheduleTools(deps.scheduler),
+      ...delegationTools()
     ]) {
       this.specs.set(spec.def.name, spec)
     }
