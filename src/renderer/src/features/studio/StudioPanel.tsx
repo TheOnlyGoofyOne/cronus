@@ -244,7 +244,7 @@ export function StudioPanel(): React.JSX.Element {
               </button>
               <button
                 onClick={() => void updateSettings({ agentAutoApprove: !autoRun })}
-                title="Autonomous Builder — let the agent run its own terminal & file commands (install, build, test) without approving each step. Agent mode only; Stop always interrupts."
+                title="Autonomous Builder — let the agent run its own terminal & file commands (install, build, test) without approving each step. Agent/Ultra mode only; Stop always interrupts."
                 className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[10px] uppercase tracking-widest transition-colors ${
                   autoRun
                     ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'

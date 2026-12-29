@@ -1612,7 +1612,7 @@ export function SettingsPanel(): React.JSX.Element {
           <div className="flex items-center gap-3">
             {toggle(settings.agentAutoApprove, (v) => void update({ agentAutoApprove: v }))}
             <span className="max-w-[260px] font-ui text-[10px] leading-tight text-dim">
-              In Agent mode, let CRONUS run its own terminal & file commands (install, build, test) without approving each step. Stop always interrupts.
+              In Agent/Ultra mode, let CRONUS run its own terminal & file commands (install, build, test) without approving each step. Stop always interrupts.
             </span>
           </div>
         )
