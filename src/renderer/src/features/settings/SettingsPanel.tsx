@@ -49,7 +49,7 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     id: 'workspace',
     label: 'Workspace',
     icon: '▨',
-    desc: 'Agent projects, notes & connected accounts'
+    desc: 'Agent projects & connected accounts'
   },
   {
     id: 'intelligence',
@@ -103,8 +103,8 @@ export function SettingsPanel(): React.JSX.Element {
   const { settings, update } = useSettingsStore()
   const [search, setSearch] = useState('')
   const [activeGroup, setActiveGroup] = useState<GroupId>('personal') // matches GROUPS[0] — Personalization leads
-  const [workspaceRoot, setWorkspaceRoot] = useState('')
-  const [notesFolder, setNotesFolder] = useState('')
+  // CRN-4 SPINE 2 (rulings 5, 9): the workspaceRoot / notesFolder settings are
+  // dead — a filed chat's reach is its project folder; notes are project-based.
   const [skills, setSkills] = useState<SkillInfo[]>([])
   // full tool catalog (name + description) for the Tools-group detail modal
   const [toolCatalog, setToolCatalog] = useState<{ name: string; description: string }[]>([])
@@ -224,11 +224,6 @@ export function SettingsPanel(): React.JSX.Element {
 
   const settingsOpen = activePanel === 'settings'
 
-  // resolve the effective workspace folder (default is filled in by main)
-  useEffect(() => {
-    if (settingsOpen) void window.cronus.workspace.getRoot().then(setWorkspaceRoot)
-  }, [settingsOpen, settings.workspaceRoot])
-
   // reflect the connected GitHub account
   useEffect(() => {
     if (settingsOpen) void window.cronus.github.identity().then(setGhIdentity)
@@ -255,25 +250,6 @@ export function SettingsPanel(): React.JSX.Element {
       // keep the saved-state line (and its Edit/Remove buttons) painted after
       // a clean remove
       void useSettingsStore.getState().init()
-    })
-  }
-
-  const changeWorkspace = (): void => {
-    void window.cronus.workspace.pick().then((root) => {
-      setWorkspaceRoot(root)
-      void update({ workspaceRoot: root })
-    })
-  }
-
-  // resolve the notes/research .md export folder
-  useEffect(() => {
-    if (settingsOpen) void window.cronus.notes.getFolder().then(setNotesFolder)
-  }, [settingsOpen, settings.notesFolder])
-
-  const changeNotesFolder = (): void => {
-    void window.cronus.notes.pickFolder().then((dir) => {
-      setNotesFolder(dir)
-      void update({ notesFolder: dir })
     })
   }
 
@@ -1545,78 +1521,9 @@ export function SettingsPanel(): React.JSX.Element {
           )
         }
       },
-      {
-        id: 'workspace',
-        label: 'Agent Workspace',
-        group: 'workspace',
-        hint: 'Where the Studio builds projects',
-        keywords: 'workspace project folder studio agent code files directory build',
-        render: () => (
-          <div className="flex items-center gap-2">
-            <span
-              className="w-64 truncate rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-body"
-              title={workspaceRoot}
-            >
-              {workspaceRoot || 'Documents\\CRONUS Projects'}
-            </span>
-            <button
-              onClick={changeWorkspace}
-              className="shrink-0 rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
-            >
-              Change
-            </button>
-            <button
-              onClick={() => setPanel('studio')}
-              className="shrink-0 rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
-            >
-              Open Studio
-            </button>
-          </div>
-        )
-      },
-      {
-        id: 'notes-folder',
-        label: 'Notes Folder',
-        group: 'workspace',
-        hint: 'Where research & reports are saved',
-        keywords: 'notes folder research reports markdown md save location export documents',
-        render: () => (
-          <div className="flex items-center gap-2">
-            <span
-              className="w-64 truncate rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-body"
-              title={notesFolder}
-            >
-              {notesFolder || 'Documents\\CRONUS Notes'}
-            </span>
-            <button
-              onClick={changeNotesFolder}
-              className="shrink-0 rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
-            >
-              Change
-            </button>
-            <button
-              onClick={() => void window.cronus.notes.revealFolder()}
-              className="shrink-0 rounded-lg border border-white/10 px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
-            >
-              Open
-            </button>
-          </div>
-        )
-      },
-      {
-        id: 'agent-autorun',
-        label: 'Autonomous Builder',
-        group: 'workspace',
-        keywords: 'autonomous builder auto run approve agent terminal commands install packages build trust yolo',
-        render: () => (
-          <div className="flex items-center gap-3">
-            {toggle(settings.agentAutoApprove, (v) => void update({ agentAutoApprove: v }))}
-            <span className="max-w-[260px] font-ui text-[10px] leading-tight text-dim">
-              In Agent mode, let CRONUS run its own terminal & file commands (install, build, test) without approving each step. Stop always interrupts.
-            </span>
-          </div>
-        )
-      },
+      // CRN-4 SPINE 2 (rulings 5, 6, 9): the Agent Workspace, Notes Folder and
+      // Autonomous Builder rows are dead — project folders carry the reach,
+      // scoped approval rides the approval card, notes are project-based.
       {
         id: 'github',
         label: 'GitHub Account',
@@ -2377,7 +2284,7 @@ export function SettingsPanel(): React.JSX.Element {
     // "Add MCP Peer" button froze its form to null and painted nothing). The
     // eslint-disable stays ONLY as a guard against future accidental deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, update, workspaceRoot, notesFolder, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting, libForm, libFormEditing, libAddError])
+  }, [settings, update, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting, libForm, libFormEditing, libAddError])
 
   const query = search.trim().toLowerCase()
   const searching = query.length > 0

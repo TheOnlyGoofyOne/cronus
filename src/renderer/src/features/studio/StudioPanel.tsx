@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useUIStore } from '@/core/stores/useUIStore'
-import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import { useStudioStore } from './useStudioStore'
 import { ActivityBar } from './ActivityBar'
 import { FileExplorer, extColor } from './FileExplorer'
@@ -158,8 +157,8 @@ export function StudioPanel(): React.JSX.Element {
   const panels = useStudioStore((s) => s.panels)
   const sizes = useStudioStore((s) => s.sizes)
   const setSize = useStudioStore((s) => s.setSize)
-  const autoRun = useSettingsStore((s) => s.settings.agentAutoApprove)
-  const updateSettings = useSettingsStore((s) => s.update)
+  // CRN-4 SPINE 2 (ruling 6): the Autonomous Builder (auto-run) toggle is gone —
+  // scoped auto-approval is "Allow for this folder" on the approval card.
 
   useEffect(() => {
     if (open) void init()
@@ -241,21 +240,6 @@ export function StudioPanel(): React.JSX.Element {
                 className="rounded-md px-2.5 py-1 font-mono text-[10px] uppercase tracking-widest text-dim hover:bg-white/5 hover:text-body"
               >
                 Open Folder
-              </button>
-              <button
-                onClick={() => void updateSettings({ agentAutoApprove: !autoRun })}
-                title="Autonomous Builder — let the agent run its own terminal & file commands (install, build, test) without approving each step. Agent mode only; Stop always interrupts."
-                className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[10px] uppercase tracking-widest transition-colors ${
-                  autoRun
-                    ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
-                    : 'border-white/10 text-dim hover:text-body'
-                }`}
-              >
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ background: autoRun ? 'var(--accent)' : 'var(--dim)' }}
-                />
-                Auto-run
               </button>
               <div className="mx-1 h-4 w-px bg-white/10" />
               <button

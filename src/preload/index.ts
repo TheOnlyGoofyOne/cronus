@@ -30,8 +30,6 @@ import type {
   McpPeerInfo,
   MemoryCategory,
   MemoryItem,
-  Note,
-  NoteMeta,
   ScheduleMeta,
   NotificationPayload,
   PluginManifest,
@@ -158,16 +156,7 @@ export const cronusApi = {
     testStt: (baseUrl: string): Promise<{ ok: boolean; ms: number; detail: string }> =>
       ipcRenderer.invoke(IPC.STT_TEST, baseUrl)
   },
-  notes: {
-    list: (): Promise<NoteMeta[]> => ipcRenderer.invoke(IPC.NOTES_LIST),
-    get: (id: number): Promise<Note | null> => ipcRenderer.invoke(IPC.NOTES_GET, id),
-    save: (id: number | null, title: string, content: string): Promise<number> =>
-      ipcRenderer.invoke(IPC.NOTES_SAVE, id, title, content),
-    delete: (id: number): Promise<void> => ipcRenderer.invoke(IPC.NOTES_DELETE, id),
-    getFolder: (): Promise<string> => ipcRenderer.invoke(IPC.NOTES_FOLDER_GET),
-    pickFolder: (): Promise<string> => ipcRenderer.invoke(IPC.NOTES_FOLDER_PICK),
-    revealFolder: (): Promise<void> => ipcRenderer.invoke(IPC.NOTES_FOLDER_REVEAL)
-  },
+  // CRN-4 (ruling 9): the notes block is dead — Notes are gone entirely.
   /** HANDOFF-ARCHIVE: saved compaction handoffs (plaintext .md exports) */
   handoffs: {
     reveal: (path: string): Promise<void> => ipcRenderer.invoke(IPC.HANDOFF_REVEAL, path)

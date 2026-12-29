@@ -27,13 +27,12 @@ export function DashboardPanel(): React.JSX.Element {
   const userName = useSettingsStore((s) => s.settings.userName)
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [memoryCount, setMemoryCount] = useState(0)
-  const [noteCount, setNoteCount] = useState(0)
+  // CRN-4 (ruling 9): the Notes stat is gone — notes are dead.
 
   useEffect(() => {
     if (!open) return
     void window.cronus.vault.listAudit(100).then(setAudit)
     void window.cronus.vault.listMemories().then((m) => setMemoryCount(m.length))
-    void window.cronus.notes.list().then((n) => setNoteCount(n.length))
   }, [open])
 
   const hour = new Date().getHours()
@@ -47,7 +46,7 @@ export function DashboardPanel(): React.JSX.Element {
     { label: 'New Chat', run: () => { useAssistantStore.getState().clear(); setPanel('none') } },
     { label: 'Speak (Ctrl+J)', run: () => { setPanel('none'); void useVoiceStore.getState().togglePushToTalk() } },
     { label: 'App Centre', run: () => setPanel('apps') },
-    { label: 'Workspace', run: () => setPanel('workspace') },
+    // CRN-4 (ruling 9): the Workspace (notes) quick action is dead.
     { label: 'Vault', run: () => setPanel('vault') },
     { label: 'Compact Mode', run: () => useUIStore.getState().toggleCompact() }
   ]
@@ -91,7 +90,6 @@ export function DashboardPanel(): React.JSX.Element {
                 />
                 <Stat label="Actions today" value={String(actionsToday.length)} />
                 <Stat label="Memories" value={String(memoryCount)} />
-                <Stat label="Notes" value={String(noteCount)} />
                 <Stat
                   label="Denials today"
                   value={String(actionsToday.filter((a) => a.status === 'denied').length)}

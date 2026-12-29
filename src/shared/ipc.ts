@@ -97,13 +97,8 @@ export const IPC = {
   SECRETS_UPDATE: 'secrets:update',
   SECRETS_DELETE: 'secrets:delete',
   NOTIFY: 'app:notify',
-  NOTES_LIST: 'notes:list',
-  NOTES_GET: 'notes:get',
-  NOTES_SAVE: 'notes:save',
-  NOTES_DELETE: 'notes:delete',
-  NOTES_FOLDER_GET: 'notes:folder-get',
-  NOTES_FOLDER_PICK: 'notes:folder-pick',
-  NOTES_FOLDER_REVEAL: 'notes:folder-reveal',
+  // CRN-4 (ruling 9): NOTES_* channels are dead — Notes are gone entirely;
+  // a filed chat saves reports into its project folder.
   PLUGINS_GET: 'plugins:get',
   TOOLS_LIST: 'tools:list', // name+description of every registered tool (Settings hover cards)
   // ── skills ──

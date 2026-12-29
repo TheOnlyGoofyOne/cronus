@@ -36,7 +36,6 @@ import { MediaService } from './services/MediaService'
 import { WorkspaceService } from './services/WorkspaceService'
 import { PreviewServer } from './services/PreviewServer'
 import { GitService } from './services/GitService'
-import { NotesExportService } from './services/NotesExportService'
 import { CleanerService } from './services/CleanerService'
 import { SkillsService } from './services/skills/SkillsService'
 import { ensureSkillsHome } from './services/skills/skillsPaths'
@@ -93,9 +92,7 @@ const stats = new SystemStatsService()
 const weather = new WeatherService(settings)
 const commands = new CommandService()
 const embeddings = new EmbeddingService(settings)
-const notesExport = new NotesExportService(settings)
 const memory = new MemoryService(embeddings)
-memory.attachNotesExport(notesExport) // mirror notes + research reports to .md
 const secrets = new SecretsService() // encrypted API-key / password vault
 const scheduler = new SchedulerService() // timers + daily jobs (SQLite + 30s heartbeat)
 const browser = new BrowserService()
@@ -126,7 +123,7 @@ const tools = new ToolRegistry({
   cleaner,
   scheduler
 })
-const ai = new AIService(settings, tools, memory, workspace, mcp)
+const ai = new AIService(settings, tools, memory, mcp)
 // CRN-5: the Phone Portal — token-gated HTTP/WS door into the main chat.
 // OFF by default; Settings → Portal enables it. Additive: the desktop app
 // never routes through it, it only mirrors AI events out to phones.
@@ -454,7 +451,6 @@ if (!gotLock) {
       scheduler,
       preview,
       git,
-      notesExport,
       cleaner,
       skills,
       tools,

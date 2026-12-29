@@ -23,10 +23,11 @@ export class SkillsService {
     return userSkillsFolder()
   }
 
-  /** resolved workspace root, for the one-time legacy migration only */
+  /** legacy migration anchor — CRN-4 killed the global workspaceRoot setting
+   *  (ruling 5), so the one-time legacy skills migration has nothing to
+   *  anchor on anymore; the skills home is app-data only. */
   private async legacyRoot(): Promise<string | undefined> {
-    const configured = this.settings.get().workspaceRoot?.trim()
-    return configured && /^([a-zA-Z]:[\\/]|\\\\)/.test(configured) ? configured : undefined
+    return undefined
   }
 
   /** parse the simple `key: value` front-matter block of a SKILL.md */

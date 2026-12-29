@@ -79,13 +79,7 @@ export function StatusBar(): React.JSX.Element {
         >
           📅
         </button>
-        <button
-          onClick={() => setPanel('workspace')}
-          className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
-          title="Workspace — notes"
-        >
-          ✎
-        </button>
+        {/* CRN-4 (ruling 9): the notes Workspace button is gone — notes are dead */}
         <button
           onClick={() => setPanel('studio')}
           className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"

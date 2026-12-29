@@ -228,14 +228,7 @@ export function buildActions(): Action[] {
       section: 'settings',
       run: () => useUIStore.getState().setPanel('dashboard')
     },
-    {
-      id: 'open-workspace',
-      title: 'Open Workspace',
-      subtitle: 'Notes shared with the agents',
-      keywords: ['workspace', 'notes', 'note', 'markdown', 'write'],
-      section: 'settings',
-      run: () => useUIStore.getState().setPanel('workspace')
-    },
+    // CRN-4 (ruling 9): the Workspace/notes palette action is dead — notes are gone.
     {
       id: 'open-studio',
       title: 'Open Studio',

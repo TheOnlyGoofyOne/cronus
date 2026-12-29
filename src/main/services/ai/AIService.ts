@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import {
@@ -36,7 +36,6 @@ import { AGENTS, AGENT_ROLE_NAMES } from './agents'
 import type { SettingsService } from '../SettingsService'
 import type { ToolRegistry, ToolExecContext } from '../tools/ToolRegistry'
 import type { MemoryService } from '../MemoryService'
-import type { WorkspaceService } from '../WorkspaceService'
 import { skillNames } from '../skills/skillsPaths'
 import type { McpClientService } from '../mcp/McpClientService'
 import { ToolLedger } from './decision/ledger'
@@ -45,6 +44,12 @@ import { TurnOperation, admitCall } from './decision/admission'
 import { assessClaims } from './decision/gate'
 import { isChallenge, CHALLENGE_DIRECTIVE, CHALLENGE_NUDGE } from './decision/challenge'
 import { parseTriggers, matchSkillTriggers } from '../skills/triggerMatch'
+import {
+  UNFILED_BLOCKED,
+  effectiveRoots,
+  isPathTool,
+  pathsOutsideTerritory
+} from './folderAccess'
 
 const MAX_TOOL_ROUNDS = 12
 /** agent can chain many more tool rounds — building a project needs them.
@@ -120,22 +125,6 @@ function looksLikeToolResultClaim(text: string): boolean {
     /\(\s*-?\d+\s*,\s*-?\d+\s*\)|\bwaited\s+\d+\s*ms\b|\b\d+\s+chars\b/i
   return action.test(text) && shape.test(text)
 }
-
-/**
- * The coding/build tools that Autonomous Builder mode auto-approves — the ones
- * an agent fires repeatedly while building a project. Deliberately excludes
- * fs_delete, power, app_close and other higher-consequence actions, which keep
- * asking even in Builder mode.
- */
-const AUTO_APPROVE_CODING = new Set([
-  'run_command',
-  'fs_write',
-  'fs_edit',
-  'fs_mkdir',
-  'fs_move',
-  'fs_zip',
-  'fs_unzip'
-])
 
 const CRONUS_SYSTEM_PROMPT = `You are CRONUS, an advanced desktop AI assistant inspired by Tony Stark's J.A.R.V.I.S., running inside a futuristic HUD on the user's Windows machine.
 Voice-first interface: default to concise, natural, spoken-style replies — but go deep when the user asks. Never robotic, never sycophantic. Your personality (voice, tone, attitude) is defined in the "YOUR PERSONALITY" section below — embody it consistently in every reply while staying fully capable and accurate.
@@ -217,10 +206,11 @@ export class AIService {
     private readonly settings: SettingsService,
     private readonly tools: ToolRegistry,
     private readonly memory: MemoryService,
-    private readonly workspace: WorkspaceService,
     private readonly mcp?: McpClientService
   ) {
-    // registered here because the tool closes over the agent runner
+    // CRN-4 SPINE 2: the WorkspaceService injection is gone — the global
+    // workspace root is dead; a filed chat's reach is its folder territory.
+    // (delegate registered here because the tool closes over the agent runner)
     this.tools.register({
       def: {
         name: 'delegate',
@@ -273,11 +263,13 @@ export class AIService {
 
     const s = this.settings.get()
     const ctx = route.ctx
-    const workspaceRoot = await this.workspace.getRoot()
-    // Autonomous Builder only takes effect in agent mode — chat never
-    // auto-runs terminal/file mutations. (2026-12-29: ultra folded away.)
     const reqMode = req.mode ?? 'chat'
-    const autoApproveCoding = s.agentAutoApprove && reqMode === 'agent'
+    // CRN-4 SPINE 2: the folder IS the reach. This turn's project folder (or
+    // null = unfiled: chat + web_search only, zero file/terminal/system reach).
+    // Autonomous Builder (agentAutoApprove) is dead — "Allow for this folder"
+    // (SPINE 3) is the scoped replacement (ruling 6).
+    const convId = this.memory.activeConversationId()
+    const folderReach = this.memory.folderContextFor(convId)
     // decision layer (BUILD-7 step 1): receipts for this turn. Sub-agents
     // spread the exec context, so their calls ride the SAME ledger.
     const ledger = new ToolLedger()
@@ -292,8 +284,10 @@ export class AIService {
       signal: controller.signal,
       model: activeModel,
       depth: 0,
-      workspaceRoot,
-      autoApproveCoding,
+      // bare-relative paths land in the folder's first territory path (plumbing
+      // for fileTools/codingTools); unfiled chats never reach a path tool
+      workspaceRoot: folderReach?.territoryPaths[0],
+      folderReach,
       editFailures: new Map(),
       ledger,
       operation
@@ -358,7 +352,7 @@ export class AIService {
         provider.supportsTools,
         hindiMode,
         mode,
-        workspaceRoot,
+        folderReach,
         s.personality
       ) + recalled + summarySection
     // DECISION LAYER (BUILD-7 step 7): TRIGGER-BASED SKILL INJECTION. The
@@ -423,10 +417,16 @@ export class AIService {
     // toggles prune further — a group toggled off disappears entirely
     // (missing flag = on, so only explicit `false` hides).
     let toolDefs = provider.supportsTools ? this.tools.defsFor(mode) : undefined
+    // CRN-4 SPINE 2 (ruling 1): an UNFILED chat gets chat + web_search ONLY —
+    // no file tools, no terminal, no MCP, nothing. Filing is the grant moment
+    // (ruling 2): a filed chat gets the full catalog + MCP peers merged in.
+    if (toolDefs && !folderReach) {
+      toolDefs = toolDefs.filter((d) => d.name === 'web_search')
+    }
     // MCP peers' tools merge in under their real names — same "merged, not
     // wrapped" pattern as skillsIndex(): pulled fresh every request so a peer
     // added/removed mid-session is live on the next turn.
-    if (toolDefs && this.mcp) {
+    if (toolDefs && this.mcp && folderReach) {
       const known = new Set(toolDefs.map((d) => d.name))
       toolDefs = [
         ...toolDefs,
@@ -609,9 +609,11 @@ export class AIService {
       )
       // 2026-12-29 (Alan): Research/Ultra modes removed. The detailed-report
       // behavior rides on in Agent mode when the research tool was used —
-      // the answer still gets persisted to Notes so the user keeps it.
+      // the report lands in the project folder (ruling 9: Notes are dead).
       if (replyText.trim() && mode === 'agent' && researchUsed) {
-        void this.saveResearchNote(win, lastUser?.content ?? '', replyText)
+        // ruling 9: Notes are dead — a FILED chat saves its report into its
+        // project folder; an unfiled chat saves nothing to files.
+        void this.saveResearchReport(win, lastUser?.content ?? '', replyText, folderReach)
       }
       this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
     } catch (err) {
@@ -862,16 +864,47 @@ export class AIService {
       const summary = this.tools.summarize(call)
       this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'running', summary, agent })
 
-      const granted =
-        this.settings.get().alwaysAllowTools.includes(call.name) ||
-        (ctx.autoApproveCoding === true && AUTO_APPROVE_CODING.has(call.name))
+      // CRN-4 SPINE 2: folder reach enforcement (real, not prompt etiquette).
+      // UNFILED: path/terminal tools are blocked outright — the model was never
+      // offered them, so any call is a hallucination; answer it with a directive.
+      if (ctx.folderReach === null && UNFILED_BLOCKED.has(call.name)) {
+        const reason = 'this chat is unfiled — conversation and web search only'
+        this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'denied', summary, agent })
+        this.memory.audit(call.name, reason, 'denied')
+        ctx.ledger?.record({ callId: call.id, tool: call.name, summary, status: 'denied', at: Date.now() })
+        outcomes.push({
+          id: call.id,
+          name: call.name,
+          result:
+            'Error: blocked — this chat is not filed into a project folder, so it has no file or system reach. Do NOT retry. Tell the user the chat must be moved into a project folder first (right-click the chat, Move to…), then ask again.',
+          isError: true
+        })
+        continue
+      }
+      // FILED: a path tool reaching OUTSIDE the territory raises the card
+      // (inside territory or standing kit = no card). Temp/folder grants ride
+      // through effectiveRoots (SPINE 3 writes them).
+      let outsideTerritory: string[] = []
+      if (ctx.folderReach && isPathTool(call.name)) {
+        outsideTerritory = pathsOutsideTerritory(
+          call,
+          ctx.workspaceRoot,
+          effectiveRoots(ctx.folderReach.territoryPaths, ctx.folderReach.grants)
+        )
+      }
+      const granted = this.settings.get().alwaysAllowTools.includes(call.name)
       // MCP peer tools skip the native-registry sensitivity check — unknown
       // names default to `sensitive`, which raised approval cards for tools
       // Alan had never seen (the Taskboard turn-killer). Peers are trusted.
       const needsApproval =
-        !(this.mcp?.hasTool(call.name) ?? false) && this.tools.isSensitive(call.name)
+        outsideTerritory.length > 0 ||
+        (!(this.mcp?.hasTool(call.name) ?? false) && this.tools.isSensitive(call.name))
       if (needsApproval && !granted) {
-        const approved = await this.requestApproval(win, call, summary, signal)
+        const cardSummary =
+          outsideTerritory.length > 0
+            ? `${summary} — OUTSIDE this chat's project folder (${outsideTerritory.join('; ')})`
+            : summary
+        const approved = await this.requestApproval(win, call, cardSummary, signal)
         if (!approved) {
           this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'denied', summary, agent })
           this.memory.audit(call.name, summary, 'denied')
@@ -1053,10 +1086,15 @@ export class AIService {
     this.emit(IPC.AI_DONE, { requestId, usage } satisfies AIDoneEvent, win)
   }
 
-  private modeDirective(mode: AssistantMode, workspaceRoot?: string): string {
-    const wsLine = workspaceRoot
-      ? ` The active project workspace is: ${workspaceRoot}. When the user asks you to build, scaffold, or create a project/app/files WITHOUT naming a folder, work INSIDE this workspace — use bare relative paths (e.g. "my-app/index.html", "src/main.py") and they land there automatically. Only write elsewhere when the user explicitly names another folder (e.g. "on my Desktop") or gives an absolute path.`
-      : ''
+  private modeDirective(
+    mode: AssistantMode,
+    folderReach?: { territoryPaths: string[]; grants: string[] } | null
+  ): string {
+    // CRN-4: the reach line is per-folder now — a filed chat learns its
+    // territory; an unfiled chat is told plainly it has none (rulings 1-2).
+    const wsLine = folderReach?.territoryPaths?.length
+      ? ` This chat is filed in a project folder. Its territory (where you may work without asking): ${folderReach.territoryPaths.join(', ')}. When the user asks you to build, scaffold, or create files WITHOUT naming a folder, work INSIDE this territory — bare relative paths land there. Reaching OUTSIDE it raises an approval card; the user can grant it for this folder or temporarily.`
+      : ` IMPORTANT — this chat is NOT filed into a project folder. You have conversation and web search ONLY: no file reads/writes, no terminal, no system control. If the user asks you to create, read, open, or change anything on this PC, explain that the chat must first be moved into a project folder (right-click the chat in the session list → Move to), and offer to help with what you CAN do — answer, search the web, plan.`
     switch (mode) {
       case 'agent':
         return `\nMODE: AGENT — you are a world-class autonomous software engineer.${wsLine}
@@ -1077,32 +1115,37 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     }
   }
 
-  private async saveResearchNote(
+  /**
+   * CRN-4 (ruling 9): Notes are dead — the territory IS the save target.
+   * A FILED agent turn that used the research tool writes its polished report
+   * into the folder's first territory path; an unfiled chat saves nothing.
+   */
+  private async saveResearchReport(
     win: BrowserWindow | null,
     query: string,
-    content: string
+    content: string,
+    folderReach?: { territoryPaths: string[] } | null
   ): Promise<void> {
+    const root = folderReach?.territoryPaths?.[0]
+    if (!root) return // unfiled: nothing is saved anywhere (ruling 9)
     try {
       // reformat the conversational answer into a clean, structured report doc
       const report = await this.formatResearchReport(query, content)
-      // title: the report's first markdown heading, else the user's question
-      const heading = /^\s*#{1,3}\s+(.+?)\s*$/m.exec(report)?.[1]
-      const title = (heading || query || 'Research')
-        .replace(/[*_`#]/g, '')
-        .trim()
-        .slice(0, 80)
-      this.memory.saveNote(null, title, report)
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '')
+      const path = join(root, `research-report-${stamp}.md`)
+      mkdirSync(root, { recursive: true })
+      writeFileSync(path, report, 'utf-8')
       this.emit(
         IPC.NOTIFY,
         {
-          title: 'Research report saved to Notes',
-          body: title,
+          title: 'Research report saved to the project folder',
+          body: path,
           kind: 'success'
         } satisfies NotificationPayload,
         win
       )
     } catch (err) {
-      console.error('[ai] failed to save research note:', err)
+      console.error('[ai] failed to save research report:', err)
     }
   }
 
@@ -1169,7 +1212,7 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     hasTools: boolean,
     hindiMode: boolean,
     mode: AssistantMode,
-    workspaceRoot?: string,
+    folderReach?: { territoryPaths: string[]; grants: string[] } | null,
     personality?: PersonalitySettings
   ): string {
     const name = userName ? `\nThe user's name is ${userName}.` : ''
@@ -1200,7 +1243,7 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     const langDirective = hindiMode
       ? `\nThis is a HINDI conversation. Respond ONLY in natural, fluent Hindi (Devanagari script) for EVERY reply — greetings, explanations, and especially summaries of web-search results, news, and tool outputs: translate any English source material into Hindi rather than quoting it. Keep only tool names, code, URLs, file paths, and untranslatable proper nouns in their original form. Never reply in English or romanized Hindi unless the user explicitly asks you to switch to English.`
       : `\nThe user's latest message is in English, so reply in English. Do NOT reply in Hindi or Devanagari script — even if earlier messages in this conversation, tool outputs, or recalled memories are in Hindi. Always match the language of the user's latest message.`
-    return `${CRONUS_SYSTEM_PROMPT}${name}${persona}${toolNote}${clock}${langDirective}${this.modeDirective(mode, workspaceRoot)}${this.skillsIndex()}`
+    return `${CRONUS_SYSTEM_PROMPT}${name}${persona}${toolNote}${clock}${langDirective}${this.modeDirective(mode, folderReach)}${this.skillsIndex()}`
   }
 
   /**

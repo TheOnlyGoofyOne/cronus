@@ -64,6 +64,9 @@ export class WorkspaceService {
   private termTitleSeq = 0
   private termIdSeq = 0
   private static readonly PRIMARY = 'primary'
+  /** runtime Studio root move (folder picker) — the persisted workspaceRoot
+   *  setting is gone (CRN-4 ruling 5); this lives for the session only */
+  private rootOverride?: string
 
   constructor(private readonly settings: SettingsService) {}
 
@@ -74,10 +77,16 @@ export class WorkspaceService {
 
   // ── root ────────────────────────────────────────────────────────────────
 
-  /** the effective workspace root, created on disk if missing */
+  /** the effective Studio root, created on disk if missing.
+   *  CRN-4 SPINE 2: the global workspaceRoot SETTING is dead (ruling 5) —
+   *  this is Studio plumbing only now; the agent's reach is per-folder
+   *  territory. A runtime pick (Studio "Open Folder") still moves it via
+   *  setRoot, held in memory for the session. */
   async getRoot(): Promise<string> {
-    const configured = this.settings.get().workspaceRoot?.trim()
-    const root = configured && isAbsolute(configured) ? normalize(configured) : this.defaultRoot()
+    const root =
+      this.rootOverride && isAbsolute(this.rootOverride)
+        ? normalize(this.rootOverride)
+        : this.defaultRoot()
     if (!existsSync(root)) {
       try {
         await fs.mkdir(root, { recursive: true })
@@ -98,11 +107,12 @@ export class WorkspaceService {
     return join(docs, 'CRONUS Projects')
   }
 
-  /** persist a new root (from the folder picker / settings) */
+  /** move the Studio root (folder picker) — in-memory for the session;
+   *  the persisted workspaceRoot setting is gone (CRN-4 ruling 5) */
   async setRoot(dir: string): Promise<string> {
     const root = normalize(dir)
     await fs.mkdir(root, { recursive: true })
-    this.settings.set({ workspaceRoot: root })
+    this.rootOverride = root
     this.stopWatching() // re-attaches to the new root on next tree()
     // every terminal is rooted at the old folder — kill them so they respawn
     // in the new workspace on next use

@@ -31,7 +31,6 @@ import type { PluginService } from './services/PluginService'
 import type { WorkspaceService } from './services/WorkspaceService'
 import type { PreviewServer } from './services/PreviewServer'
 import type { GitService } from './services/GitService'
-import type { NotesExportService } from './services/NotesExportService'
 import type { CleanerService } from './services/CleanerService'
 import type { SkillsService } from './services/skills/SkillsService'
 import type { ToolRegistry } from './services/tools/ToolRegistry'
@@ -61,7 +60,6 @@ interface Services {
   workspace: WorkspaceService
   preview: PreviewServer
   git: GitService
-  notesExport: NotesExportService
   cleaner: CleanerService
   skills: SkillsService
   tools: ToolRegistry
@@ -266,19 +264,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   )
   ipcMain.handle(IPC.SECRETS_DELETE, (_e, id: number) => services.secrets.delete(id))
 
-  ipcMain.handle(IPC.NOTES_LIST, () => services.memory.listNotes())
-
-  ipcMain.handle(IPC.NOTES_GET, (_e, id: number) => services.memory.getNote(id))
-
-  ipcMain.handle(IPC.NOTES_SAVE, (_e, id: number | null, title: string, content: string) =>
-    services.memory.saveNote(id, title, content)
-  )
-
-  ipcMain.handle(IPC.NOTES_DELETE, (_e, id: number) => services.memory.deleteNote(id))
-
-  ipcMain.handle(IPC.NOTES_FOLDER_GET, () => services.notesExport.folder())
-  ipcMain.handle(IPC.NOTES_FOLDER_PICK, () => services.notesExport.pick(getWindow()))
-  ipcMain.handle(IPC.NOTES_FOLDER_REVEAL, () => services.notesExport.reveal())
+  // CRN-4 (ruling 9): NOTES_* handlers are dead — Notes are gone entirely;
+  // "notes are project based now": a filed chat saves reports into its
+  // project folder (AIService.saveResearchReport).
 
   ipcMain.handle(IPC.PLUGINS_GET, () => services.plugins.list())
 

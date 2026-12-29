@@ -49,64 +49,8 @@ export function memoryTools(memory: MemoryService): ToolSpec[] {
         return hits.map((m) => `#${m.id} [${m.category}] ${m.content}`).join('\n')
       }
     },
-    {
-      def: {
-        name: 'note_write',
-        description:
-          'Create or update a note in the user\'s workspace (markdown welcome). Pass id to update an existing note, omit to create.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            id: { type: 'number' },
-            title: { type: 'string' },
-            content: { type: 'string' }
-          },
-          required: ['title', 'content']
-        },
-        sensitive: false
-      },
-      summary: (a) => String(a.title ?? '').slice(0, 80),
-      run: async (a) => {
-        const id = memory.saveNote(
-          typeof a.id === 'number' ? a.id : null,
-          String(a.title),
-          String(a.content)
-        )
-        return `Saved note #${id} "${String(a.title)}" — visible in the Workspace panel.`
-      }
-    },
-    {
-      def: {
-        name: 'note_list',
-        description: 'List the notes in the user\'s workspace.',
-        inputSchema: { type: 'object', properties: {} },
-        sensitive: false
-      },
-      summary: () => 'list notes',
-      run: async () => {
-        const notes = memory.listNotes()
-        if (notes.length === 0) return 'No notes yet.'
-        return notes.map((n) => `#${n.id} ${n.title} (updated ${n.updatedAt})`).join('\n')
-      }
-    },
-    {
-      def: {
-        name: 'note_read',
-        description: 'Read a workspace note by id.',
-        inputSchema: {
-          type: 'object',
-          properties: { id: { type: 'number' } },
-          required: ['id']
-        },
-        sensitive: false
-      },
-      summary: (a) => `#${Number(a.id)}`,
-      run: async (a) => {
-        const note = memory.getNote(Number(a.id))
-        if (!note) return `No note #${Number(a.id)}.`
-        return `# ${note.title}\n\n${note.content}`
-      }
-    },
+    // CRN-4 (ruling 9): note_write / note_list / note_read are DEAD — notes
+    // are gone entirely; a filed chat saves reports into its project folder.
     {
       def: {
         name: 'memory_delete',

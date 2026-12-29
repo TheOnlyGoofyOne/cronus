@@ -54,10 +54,15 @@ export interface ToolExecContext {
   model: string
   /** 0 = orchestrator; sub-agents run at depth 1 and cannot delegate */
   depth: number
-  /** the active project root — bare-relative file paths resolve against it */
+  /** the active project root — bare-relative file paths resolve against it.
+   *  CRN-4: this is the filed folder's first territory path (was the global
+   *  workspace root until the folders-carry-abilities build killed it). */
   workspaceRoot?: string
-  /** Autonomous Builder on: skip approval for the coding/build tool set */
-  autoApproveCoding?: boolean
+  /** CRN-4 SPINE 2: this turn's folder reach — null = UNFILED (chat +
+   *  web_search only; path/terminal tools blocked at execution), object =
+   *  FILED (territory enforced; outside = approval card), undefined =
+   *  not yet determined (legacy/internal callers). Sub-agents inherit via spread. */
+  folderReach?: { folderId: number; territoryPaths: string[]; grants: string[] } | null
   /** per-file fs_edit failure counts — used to nudge weak models to fs_write */
   editFailures?: Map<string, number>
   /** decision layer (BUILD-7 step 1): every call is recorded here; sub-agent

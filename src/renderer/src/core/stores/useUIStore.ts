@@ -8,7 +8,6 @@ type Panel =
   | 'vault'
   | 'secrets'
   | 'dashboard'
-  | 'workspace'
   | 'apps'
   | 'studio'
   | 'personality'

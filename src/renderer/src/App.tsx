@@ -21,7 +21,6 @@ import { SettingsPanel } from '@/features/settings/SettingsPanel'
 import { VaultPanel } from '@/features/vault/VaultPanel'
 import { SecretsPanel } from '@/features/secrets/SecretsPanel'
 import { DashboardPanel } from '@/features/dashboard/DashboardPanel'
-import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
 import { StudioPanel } from '@/features/studio/StudioPanel'
 import { AppCenterPanel } from '@/features/appcenter/AppCenterPanel'
 import { PersonalityPanel } from '@/features/personality/PersonalityPanel'
@@ -157,7 +156,7 @@ export default function App(): React.JSX.Element {
           <VaultPanel />
           <SecretsPanel />
           <DashboardPanel />
-          <WorkspacePanel />
+          {/* CRN-4 (ruling 9): WorkspacePanel (notes) is dead — notes are project-based now */}
           <StudioPanel />
           <AppCenterPanel />
           <PersonalityPanel />

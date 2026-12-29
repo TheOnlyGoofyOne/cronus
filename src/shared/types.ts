@@ -519,25 +519,11 @@ export interface Settings {
   mediaPlayer: MediaPlayerMode
   /** how the assistant approaches each turn (chat/agent — 2026-12-29: research/ultra removed) */
   assistantMode: AssistantMode
-  /**
-   * The agent's project workspace — where files are created/edited when the
-   * user doesn't name a folder, and the root shown in the Studio (editor +
-   * terminal). Empty → resolved lazily to Documents/COSMOS Projects.
-   */
-  workspaceRoot: string
-  /**
-   * Where notes & research reports are also written as .md files on disk.
-   * Empty → resolved lazily to Documents/COSMOS Notes.
-   */
-  notesFolder: string
-  /**
-   * Autonomous Builder: in Agent mode, auto-approve the agent's coding
-   * tools (run_command, fs_write, fs_edit, fs_mkdir, fs_move) so it can build a
-   * whole project — install packages, scaffold, build, test — without a prompt
-   * per step. Off by default; Stop always interrupts. Other sensitive tools
-   * (delete, power, close app…) still ask.
-   */
-  agentAutoApprove: boolean
+  // CRN-4 SPINE 2 (rulings 5, 6, 9): workspaceRoot, notesFolder and
+  // agentAutoApprove are YANKED. A filed chat's reach is its project folder
+  // territory; scoped approval is "Allow for this folder" (SPINE 3); notes
+  // are project-based now. Old settings files may still carry the keys —
+  // SettingsService ignores what the type no longer declares.
   /** the connected GitHub account (token encrypted at rest) */
   github: GithubSettings
   /** tools granted permanent approval ("Always allow") */
@@ -673,16 +659,6 @@ export interface NotificationPayload {
   kind: 'info' | 'success' | 'error'
 }
 
-export interface NoteMeta {
-  id: number
-  title: string
-  updatedAt: string
-}
-
-export interface Note extends NoteMeta {
-  content: string
-}
-
 /** Declarative plugin format v1 — see docs/PLUGINS.md */
 export interface PluginCommand {
   id: string
@@ -750,9 +726,6 @@ export const DEFAULT_SETTINGS: Settings = {
   voice: DEFAULT_VOICE_SETTINGS,
   mediaPlayer: 'dedicated',
   assistantMode: 'chat',
-  workspaceRoot: '',
-  notesFolder: '',
-  agentAutoApprove: false,
   github: DEFAULT_GITHUB_SETTINGS,
   alwaysAllowTools: [],
   toolGroups: {},

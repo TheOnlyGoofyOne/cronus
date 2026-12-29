@@ -7,14 +7,11 @@ import type {
   ConversationMeta,
   MemoryCategory,
   MemoryItem,
-  Note,
-  NoteMeta,
   ProjectFolderMeta
 } from '@shared/types'
 import { COMPACT_NOTICE } from '@shared/types'
 import { decryptText, encryptText } from './secureText'
 import { cosine, type EmbeddingService } from './EmbeddingService'
-import type { NotesExportService } from './NotesExportService'
 
 interface SqliteDatabase {
   exec(sql: string): void
@@ -29,7 +26,9 @@ interface JsonStore {
   messages: ChatMessage[]
   memories: { id: number; content: string; category: MemoryCategory; embedding: number[] | null; createdAt: string }[]
   audit: AuditEntry[]
-  notes: Note[]
+  /** CRN-4 (ruling 9): notes are dead — old JSON files may carry a `notes`
+   *  array; it is ignored, never read or written. */
+  notes?: unknown[]
   /** compaction: running summary of the (single) JSON session */
   summary?: string
 }
@@ -47,16 +46,9 @@ export class MemoryService {
   private db: SqliteDatabase | null = null
   private conversationId = 0
   private jsonFile = ''
-  private json: JsonStore = { messages: [], memories: [], audit: [], notes: [] }
-
-  private notesExport?: NotesExportService
+  private json: JsonStore = { messages: [], memories: [], audit: [] }
 
   constructor(private readonly embeddings: EmbeddingService) {}
-
-  /** wire the on-disk .md export (set once at startup) */
-  attachNotesExport(exporter: NotesExportService): void {
-    this.notesExport = exporter
-  }
 
   async init(): Promise<void> {
     const dir = app.getPath('userData')
@@ -732,77 +724,12 @@ export class MemoryService {
       }))
   }
 
-  // ── workspace notes ────────────────────────────────────────────
-
-  listNotes(): NoteMeta[] {
-    if (this.db) {
-      return (
-        this.db
-          .prepare('SELECT id, title, updated_at FROM notes ORDER BY updated_at DESC')
-          .all() as { id: number; title: string; updated_at: string }[]
-      ).map((r) => ({ id: r.id, title: decryptText(r.title), updatedAt: r.updated_at }))
-    }
-    return this.json.notes.map(({ id, title, updatedAt }) => ({ id, title, updatedAt }))
-  }
-
-  getNote(id: number): Note | null {
-    if (this.db) {
-      const r = this.db
-        .prepare('SELECT id, title, content, updated_at FROM notes WHERE id = ?')
-        .get(id) as { id: number; title: string; content: string; updated_at: string } | undefined
-      if (!r) return null
-      return {
-        id: r.id,
-        title: decryptText(r.title),
-        content: decryptText(r.content),
-        updatedAt: r.updated_at
-      }
-    }
-    return this.json.notes.find((n) => n.id === id) ?? null
-  }
-
-  saveNote(id: number | null, title: string, content: string): number {
-    const now = new Date().toISOString()
-    const savedId = this.writeNote(id, title, content, now)
-    // mirror to the on-disk .md file (keeps the notes folder in sync)
-    this.notesExport?.write(savedId, title, content)
-    return savedId
-  }
-
-  private writeNote(id: number | null, title: string, content: string, now: string): number {
-    if (this.db) {
-      if (id != null && this.getNote(id)) {
-        this.db
-          .prepare('UPDATE notes SET title = ?, content = ?, updated_at = ? WHERE id = ?')
-          .run(encryptText(title), encryptText(content), now, id)
-        return id
-      }
-      const result = this.db
-        .prepare('INSERT INTO notes (title, content, updated_at) VALUES (?, ?, ?)')
-        .run(encryptText(title), encryptText(content), now) as { lastInsertRowid: number | bigint }
-      return Number(result.lastInsertRowid)
-    }
-    const existing = id != null ? this.json.notes.find((n) => n.id === id) : undefined
-    if (existing) {
-      Object.assign(existing, { title, content, updatedAt: now })
-      this.persistJson()
-      return existing.id
-    }
-    const newId = (this.json.notes.at(-1)?.id ?? 0) + 1
-    this.json.notes.push({ id: newId, title, content, updatedAt: now })
-    this.persistJson()
-    return newId
-  }
-
-  deleteNote(id: number): void {
-    this.notesExport?.remove(id)
-    if (this.db) {
-      this.db.prepare('DELETE FROM notes WHERE id = ?').run(id)
-      return
-    }
-    this.json.notes = this.json.notes.filter((n) => n.id !== id)
-    this.persistJson()
-  }
+  // ── workspace notes: DEAD (CRN-4 ruling 9) ─────────────────────────────
+  // listNotes/getNote/saveNote/writeNote/deleteNote and the NotesExportService
+  // mirror were removed with the Notes feature. "Notes are project based now"
+  // — a filed chat saves reports into its project folder (see
+  // AIService.saveResearchReport). The old sqlite `notes` table and any JSON
+  // `notes` array are orphaned data; the SPINE-6 nuke clears the disk copies.
 
   // ── audit log ──────────────────────────────────────────────────
 
