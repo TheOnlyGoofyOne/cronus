@@ -5,6 +5,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolSpec } from './ToolRegistry'
 
+/** npm-global shim targets — the shims are .cmd wrappers, but the real
+ *  binaries are native .exe and node can spawn those DIRECTLY: no cmd.exe,
+ *  no quoting layer, argv arrives intact (cmd /c + node's backslash escaping
+ *  was silently mangling the task prompt — found by smoke test 2026-12-29). */
+function workerExe(pkgBin: string): string {
+  const appData = process.env.APPDATA ?? ''
+  const exe = join(appData, 'npm', 'node_modules', pkgBin)
+  return existsSync(exe) ? exe : ''
+}
+
 /**
  * DELEGATION HANDS — BUILD-7 spine steps 8-9. Cronus is the orchestrator,
  * not the hand-typist: OpenCode and Claude Code are the WORKERS she fires
@@ -62,12 +72,21 @@ async function bridgeUp(): Promise<boolean> {
   }
 }
 
-/** Windows-safe command line: the task is one quoted argument, inner quotes doubled */
-function buildCommand(harness: 'opencode' | 'claude', task: string): { command: string; env?: NodeJS.ProcessEnv } {
-  const quoted = `"${task.replace(/"/g, '""')}"`
-  if (harness === 'opencode') return { command: `opencode run --model ${WORKER_BRAIN.opencodeModel} ${quoted}` }
+/** argv arrays — the exe is spawned directly, so the task rides as ONE clean argument */
+function buildArgs(
+  harness: 'opencode' | 'claude',
+  task: string
+): { exe: string; args: string[]; env?: NodeJS.ProcessEnv } | { error: string } {
+  if (harness === 'opencode') {
+    const exe = workerExe('@opencode/cli/bin/opencode.exe')
+    if (!exe) return { error: 'Error: opencode.exe not found in the npm global tree — is opencode-ai installed?' }
+    return { exe, args: ['run', '--model', WORKER_BRAIN.opencodeModel, task] }
+  }
+  const exe = workerExe('@anthropic-ai/claude-code/bin/claude.exe')
+  if (!exe) return { error: 'Error: claude.exe not found in the npm global tree — is @anthropic-ai/claude-code installed?' }
   return {
-    command: `claude -p ${quoted}`,
+    exe,
+    args: ['-p', task],
     env: {
       ...process.env,
       ANTHROPIC_BASE_URL: WORKER_BRAIN.claudeBaseUrl,
@@ -110,13 +129,14 @@ export function delegationTools(): ToolSpec[] {
         const id = randomUUID().slice(0, 8)
         const logPath = join(LOG_DIR, `${harness}-${id}.log`)
         writeFileSync(logPath, `# ${harness} delegation ${id}\n# cwd: ${cwd}\n# task: ${task}\n\n`, 'utf8')
-        const { command, env } = buildCommand(harness, task)
-        const child = spawn('cmd.exe', ['/c', command], {
+        const built = buildArgs(harness, task)
+        if ('error' in built) return built.error
+        const child = spawn(built.exe, built.args, {
           cwd,
           detached: true,
           stdio: ['ignore', 'pipe', 'pipe'],
           windowsHide: true,
-          env
+          env: built.env
         })
         const job: DelegationJob = {
           id,
