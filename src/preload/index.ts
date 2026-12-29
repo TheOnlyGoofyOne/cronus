@@ -272,6 +272,8 @@ export const cronusApi = {
     onNotify: (cb: (n: NotificationPayload) => void): Unsubscribe => subscribe(IPC.NOTIFY, cb),
     windowControl: (action: WindowControlAction): Promise<void> =>
       ipcRenderer.invoke(IPC.WINDOW_CONTROL, action),
+    /** CRN-4 SPINE 4: pick a project folder path (New Project flow) */
+    pickDirectory: (): Promise<string | null> => ipcRenderer.invoke(IPC.DIALOG_PICK_DIR),
     // frameless window has no native resize border on Windows — the renderer
     // detects edge hovers and streams cursor deltas here (same manual-drag
     // pattern the orb uses for moving)

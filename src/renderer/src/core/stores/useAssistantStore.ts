@@ -1,5 +1,12 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
-import type { Attachment, AssistantState, ChatMessage, ConversationMeta, ReasoningLevel } from '@shared/types'
+import type {
+  Attachment,
+  AssistantState,
+  ChatMessage,
+  ConversationMeta,
+  ProjectFolderMeta,
+  ReasoningLevel
+} from '@shared/types'
 import { COMPACT_NOTICE } from '@shared/types'
 import { compactBudgets } from '@shared/compaction'
 import { useSettingsStore } from './useSettingsStore'
@@ -174,6 +181,16 @@ interface AssistantStore {
   deleteSession: (id: number) => Promise<void>
   /** give a session a custom title */
   renameSession: (id: number, title: string) => Promise<void>
+  /** CRN-4 SPINE 4: project folders — the session library's grouping. Folders
+   *  carry abilities (territory + grants); a chat's reach comes from its folder. */
+  folders: ProjectFolderMeta[]
+  loadFolders: () => Promise<void>
+  createFolder: (name: string, territoryPaths: string[]) => Promise<void>
+  renameFolder: (id: number, name: string) => Promise<void>
+  /** DESTRUCTIVE by ruling: deletes the chats inside the folder too */
+  deleteFolder: (id: number) => Promise<void>
+  /** file a chat into a folder (null = unfiled) */
+  moveSession: (id: number, folderId: number | null) => Promise<void>
 }
 
 const nextId = (): string => `msg-${Date.now()}-${shared.idCounter++}`
@@ -248,6 +265,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
   messages: [],
   activeRequestId: null,
   sessions: [],
+  folders: [],
   currentSessionId: null,
   compactFailures: 0,
   sessionReasoning: null,
@@ -659,6 +677,45 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
 
   renameSession: async (id, title) => {
     await window.cronus.sessions.rename(id, title)
+    await get().loadSessions()
+  },
+
+  // ── CRN-4 SPINE 4: project folders ────────────────────────────────
+  loadFolders: async () => {
+    const folders = await window.cronus.folders.list()
+    set({ folders })
+  },
+
+  createFolder: async (name, territoryPaths) => {
+    await window.cronus.folders.create(name, territoryPaths)
+    await get().loadFolders()
+  },
+
+  renameFolder: async (id, name) => {
+    await window.cronus.folders.rename(id, name)
+    await get().loadFolders()
+  },
+
+  deleteFolder: async (id) => {
+    const { activeId, messages } = await window.cronus.folders.delete(id)
+    // the destructive delete may have taken the open chat with it — if the
+    // session we were showing is gone, adopt the fallback the backend picked
+    const stillThere = (await window.cronus.sessions.list()).some(
+      (s) => s.id === get().currentSessionId
+    )
+    if (!stillThere) {
+      get().interrupt()
+      set({
+        currentSessionId: activeId,
+        messages: messages.map((m) => ({ ...m, id: nextId() })),
+        compactFailures: 0
+      })
+    }
+    await Promise.all([get().loadFolders(), get().loadSessions()])
+  },
+
+  moveSession: async (id, folderId) => {
+    await window.cronus.sessions.move(id, folderId)
     await get().loadSessions()
   }
 })))

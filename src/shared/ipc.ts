@@ -34,6 +34,9 @@ export const IPC = {
   WORKSPACE_GET: 'workspace:get',
   WORKSPACE_PICK: 'workspace:pick',
   WORKSPACE_PICK_FILE: 'workspace:pick-file',
+  /** CRN-4 SPINE 4: plain directory picker for the New Project flow — returns
+   *  the chosen path (or null), touches NO settings and NO workspace root */
+  DIALOG_PICK_DIR: 'dialog:pick-dir',
   WORKSPACE_SET: 'workspace:set',
   FILES_TREE: 'files:tree',
   FILES_LIST: 'files:list',

@@ -11,8 +11,8 @@ import { MicButton } from '@/features/voice/MicButton'
 import { widgets } from '@/features/avatar/stage/widgets'
 import { ToolCard } from './ToolCard'
 import { ApprovalCard } from './ApprovalCard'
-import { SessionList } from './SessionList'
 import { AttachmentChips } from './AttachmentChips'
+import { LIBRARY_W, LIBRARY_W_EXPANDED } from './SessionLibrary'
 import { processFiles } from './attachments'
 import { Glass } from '@/shared/ui/Glass'
 import { StatusDot } from '@/shared/ui/StatusDot'
@@ -131,8 +131,17 @@ export function ChatPanel(): React.JSX.Element {
   const { messages, state, send, clear } = useAssistantStore()
   const sessions = useAssistantStore((s) => s.sessions)
   const currentSessionId = useAssistantStore((s) => s.currentSessionId)
-  const [sessionsOpen, setSessionsOpen] = useState(false)
+  // CRN-4 SPINE 4: the ☰ side-chat list is gone — the right-rail Session
+  // Library is THE session browser (ruling 10). The chat shifts left when the
+  // rail is open, and the rail widens when the chat is expanded.
+  // the rail only exists in the full desktop view — compact/orb never shift
+  const libraryOpen = useUIStore((s) => s.libraryOpen && s.mode === 'full')
+  const toggleLibrary = useUIStore((s) => s.toggleLibrary)
   const [expanded, setExpanded] = useState(false)
+  // the library reads this to widen in lockstep with the chat
+  useEffect(() => {
+    useUIStore.setState({ chatExpanded: expanded })
+  }, [expanded])
   /** HANDOFF-ARCHIVE: what the ✉ read popup is showing (summary + file) */
   const [handoffView, setHandoffView] = useState<{
     summary?: string
@@ -262,8 +271,17 @@ export function ChatPanel(): React.JSX.Element {
         expanded
           ? // pointer-events-none: the empty space around the panel lets clicks
             // fall through to the top bar / HUD underneath (they stay visible)
-            'pointer-events-none absolute inset-0 z-30 flex items-center justify-center px-10 py-12'
-          : 'absolute inset-y-0 right-0 z-20 flex w-[380px] flex-col justify-center py-8 pr-6'
+            'pointer-events-none absolute inset-0 z-30 flex items-center justify-center px-10 py-12 transition-[padding] duration-300'
+          : 'absolute inset-y-0 z-20 flex w-[380px] flex-col justify-center py-8 pr-6 transition-[right] duration-300'
+      }
+      style={
+        expanded
+          ? // expanded: make room for the (widened) library instead of centering over it
+            libraryOpen
+            ? { paddingRight: LIBRARY_W_EXPANDED + 24 }
+            : undefined
+          : // docked: slide left to the rail's edge when it is open
+            { right: libraryOpen ? LIBRARY_W + 8 : 0 }
       }
       initial={{ opacity: 0, x: expanded ? 0 : 40 }}
       animate={{ opacity: 1, x: 0 }}
@@ -302,18 +320,19 @@ export function ChatPanel(): React.JSX.Element {
           >
             <span className="text-sm leading-none">{expanded ? '⤡' : '⤢'}</span>
           </button>
+          {/* CRN-4 SPINE 4 (ruling 10): the ☰ session list is gone — the
+              right-rail library is the browser; this is a plain title now */}
+          <span className="min-w-0 flex-1 truncate px-2 py-1 font-ui text-xs font-semibold text-body">
+            {sessions.find((s) => s.id === currentSessionId)?.title ?? 'New chat'}
+          </span>
           <button
-            onClick={() => setSessionsOpen((o) => !o)}
-            title="Chats — switch, rename, delete"
-            className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 font-ui text-xs text-dim transition-colors hover:bg-white/5 hover:text-body ${
-              sessionsOpen ? 'bg-white/5 text-body' : ''
+            onClick={() => toggleLibrary()}
+            title={libraryOpen ? 'Hide the session library' : 'Show the session library'}
+            className={`stage-press flex shrink-0 items-center rounded-md px-2 py-1 font-ui text-xs transition-colors hover:bg-white/5 hover:text-body ${
+              libraryOpen ? 'text-body' : 'text-dim'
             }`}
           >
-            <span className="text-sm leading-none">☰</span>
-            <span className="truncate font-semibold">
-              {sessions.find((s) => s.id === currentSessionId)?.title ?? 'New chat'}
-            </span>
-            <span className="ml-auto shrink-0 text-[9px]">▾</span>
+            <span className="text-sm leading-none">{libraryOpen ? '▐◂' : '▌▐'}</span>
           </button>
           <button
             ref={newRef}
@@ -325,14 +344,6 @@ export function ChatPanel(): React.JSX.Element {
             <span className="text-sm leading-none">+</span> New
           </button>
           <StatusDot active={busy} />
-          {sessionsOpen && (
-            <>
-              <div className="fixed inset-0 z-20" onClick={() => setSessionsOpen(false)} />
-              <AnimatePresence>
-                <SessionList onClose={() => setSessionsOpen(false)} />
-              </AnimatePresence>
-            </>
-          )}
         </div>
 
         {/* brain switcher (MODEL-1e) — ONE chip replaces the four provider tabs */}

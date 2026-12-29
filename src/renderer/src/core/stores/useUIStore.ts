@@ -21,10 +21,17 @@ interface UIState {
   mode: WindowMode
   /** false while the window is hidden to tray or minimised — visual loops park */
   windowVisible: boolean
+  /** CRN-4 SPINE 4: the right-rail session library — present at all times,
+   *  hideable; when open it moves the chat panel over to make space */
+  libraryOpen: boolean
+  /** CRN-4 SPINE 4: mirrored from ChatPanel — the library widens when the
+   *  chat is on center stage (set by ChatPanel, read by SessionLibrary) */
+  chatExpanded: boolean
   init: () => void
   finishBoot: () => void
   togglePalette: (open?: boolean) => void
   setPanel: (panel: Panel) => void
+  toggleLibrary: (open?: boolean) => void
   /** switch window presentation: full app / compact panel / floating orb */
   setMode: (mode: WindowMode) => void
   /** convenience: compact ⇄ full toggle */
@@ -39,6 +46,8 @@ export const useUIStore = create<UIState>((set, get) => ({
   activePanel: 'none',
   mode: 'full',
   windowVisible: true,
+  libraryOpen: true,
+  chatExpanded: false,
 
   init: () => {
     if (initialized) return
@@ -55,6 +64,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   finishBoot: () => set({ phase: 'main' }),
   togglePalette: (open) => set((s) => ({ paletteOpen: open ?? !s.paletteOpen })),
   setPanel: (panel) => set({ activePanel: panel }),
+  toggleLibrary: (open) => set((s) => ({ libraryOpen: open ?? !s.libraryOpen })),
 
   setMode: (mode) => {
     void window.cronus.app.setMode(mode)

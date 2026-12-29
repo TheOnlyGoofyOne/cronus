@@ -100,6 +100,17 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
 
   ipcMain.handle(IPC.WORKSPACE_SET, (_e, dir: string) => services.workspace.setRoot(dir))
 
+  // CRN-4 SPINE 4: the New Project folder picker — pure dialog, no side effects
+  ipcMain.handle(IPC.DIALOG_PICK_DIR, async () => {
+    const win = getWindow()
+    const res = await dialog.showOpenDialog(win ?? undefined!, {
+      title: 'Choose the project folder (territory for its chats)',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    return res.filePaths[0]
+  })
+
   ipcMain.handle(IPC.FILES_TREE, () => services.workspace.tree())
   ipcMain.handle(IPC.FILES_LIST, (_e, relPath: string) => services.workspace.listDir(relPath))
   ipcMain.handle(IPC.FILES_READ, (_e, relPath: string) => services.workspace.readFile(relPath))

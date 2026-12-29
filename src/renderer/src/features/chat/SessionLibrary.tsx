@@ -1,0 +1,449 @@
+import { useEffect, useRef, useState } from 'react'
+import { useAssistantStore } from '@/core/stores/useAssistantStore'
+import { useUIStore } from '@/core/stores/useUIStore'
+
+/** compact relative time: "just now", "5m", "3h", "2d", else a date */
+function ago(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime()
+  const m = Math.floor(diff / 60000)
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m}m`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `${h}h`
+  const d = Math.floor(h / 24)
+  if (d < 7) return `${d}d`
+  return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })
+}
+
+/** widths shared with ChatPanel so the chat shifts exactly into place */
+export const LIBRARY_W = 264
+export const LIBRARY_W_EXPANDED = 340
+
+interface MenuState {
+  x: number
+  y: number
+  kind: 'chat' | 'folder'
+  id: number
+}
+
+/**
+ * CRN-4 SPINE 4 — the Session Library: the right-rail folders + sessions
+ * browser, present at ALL TIMES (ruling 10, Alan: Bionic's sidebar is the
+ * model, mirrored to the right side). Clicking any chat focuses it into the
+ * chat window — that is the ONE switching mechanism. Right-click a chat:
+ * Rename · Move to… · Delete. Right-click a folder: Rename · Delete
+ * (DESTRUCTIVE — takes its chats with it). Unfiled chats sit at the bottom.
+ */
+export function SessionLibrary(): React.JSX.Element {
+  const sessions = useAssistantStore((s) => s.sessions)
+  const folders = useAssistantStore((s) => s.folders)
+  const currentId = useAssistantStore((s) => s.currentSessionId)
+  const { loadSessions, loadFolders, switchSession, deleteSession, renameSession, moveSession } =
+    useAssistantStore()
+  const libraryOpen = useUIStore((s) => s.libraryOpen && s.mode === 'full')
+  const toggleLibrary = useUIStore((s) => s.toggleLibrary)
+  const chatExpanded = useUIStore((s) => s.chatExpanded)
+  const clear = useAssistantStore((s) => s.clear)
+
+  const [collapsed, setCollapsed] = useState<Set<number>>(new Set())
+  const [menu, setMenu] = useState<MenuState | null>(null)
+  const [renamingId, setRenamingId] = useState<number | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [confirmFolderId, setConfirmFolderId] = useState<number | null>(null)
+  const [projectOpen, setProjectOpen] = useState(false)
+  const [projectName, setProjectName] = useState('')
+  const [projectPath, setProjectPath] = useState('')
+  const [projectError, setProjectError] = useState('')
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    void loadSessions()
+    void loadFolders()
+  }, [loadSessions, loadFolders])
+
+  // click anywhere closes the context menu
+  useEffect(() => {
+    if (!menu) return
+    const close = (): void => setMenu(null)
+    window.addEventListener('click', close)
+    window.addEventListener('contextmenu', close)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('contextmenu', close)
+    }
+  }, [menu])
+
+  const width = chatExpanded ? LIBRARY_W_EXPANDED : LIBRARY_W
+
+  const startRename = (id: number, title: string): void => {
+    setMenu(null)
+    setRenamingId(id)
+    setRenameValue(title)
+  }
+  const commitRename = (kind: 'chat' | 'folder', id: number): void => {
+    const next = renameValue.trim()
+    setRenamingId(null)
+    if (!next) return
+    if (kind === 'chat') void renameSession(id, next)
+    else void useAssistantStore.getState().renameFolder(id, next)
+  }
+
+  const createProject = async (): Promise<void> => {
+    const name = projectName.trim()
+    if (!name || !projectPath) {
+      setProjectError('Give the project a name and pick its folder.')
+      return
+    }
+    setProjectError('')
+    await useAssistantStore.getState().createFolder(name, [projectPath])
+    setProjectName('')
+    setProjectPath('')
+    setProjectOpen(false)
+  }
+
+  const chatRow = (s: (typeof sessions)[number]): React.JSX.Element => (
+    <div
+      key={s.id}
+      onClick={() => {
+        if (renamingId !== s.id) void switchSession(s.id)
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        setMenu({ x: e.clientX, y: e.clientY, kind: 'chat', id: s.id })
+      }}
+      className={`group relative flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 transition-colors ${
+        s.id === currentId ? 'bg-white/10' : 'hover:bg-white/5'
+      }`}
+      style={s.id === currentId ? { boxShadow: 'inset 2px 0 0 var(--accent)' } : undefined}
+    >
+      <div className="min-w-0 flex-1">
+        {renamingId === s.id ? (
+          <input
+            autoFocus
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+            onClick={(e) => e.stopPropagation()}
+            onBlur={() => commitRename('chat', s.id)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitRename('chat', s.id)
+              if (e.key === 'Escape') setRenamingId(null)
+            }}
+            className="w-full rounded border border-[var(--accent-dim)] bg-black/40 px-1.5 py-0.5 font-ui text-[13px] text-body focus:outline-none"
+          />
+        ) : (
+          <p className="truncate font-ui text-[13px] text-body">{s.title}</p>
+        )}
+        <p className="truncate font-mono text-[10px] text-dim">
+          {ago(s.updatedAt)} · {s.messageCount} msg{s.messageCount === 1 ? '' : 's'}
+        </p>
+      </div>
+    </div>
+  )
+
+  return (
+    <>
+      {/* the rail — hidden collapses to the edge tab */}
+      <div
+        className={`absolute inset-y-0 right-0 z-10 flex flex-col border-l border-white/5 bg-black/25 backdrop-blur-md transition-all duration-300 ${
+          libraryOpen ? '' : 'pointer-events-none translate-x-full opacity-0'
+        }`}
+        style={{ width }}
+      >
+        {/* header */}
+        <div className="flex shrink-0 items-center gap-1.5 border-b border-white/5 px-3 py-2">
+          <span className="font-display text-[10px] font-bold uppercase tracking-[0.25em] text-body">
+            Sessions
+          </span>
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              onClick={() => {
+                clear()
+                void loadSessions()
+              }}
+              title="New chat"
+              className="rounded-md border border-[var(--accent-dim)] px-1.5 py-0.5 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+            >
+              + Chat
+            </button>
+            <button
+              onClick={() => setProjectOpen((v) => !v)}
+              title="New project — a folder whose chats inherit its territory"
+              className="rounded-md border border-white/15 px-1.5 py-0.5 font-ui text-[10px] font-bold uppercase tracking-widest text-dim transition-colors hover:bg-white/5 hover:text-body"
+            >
+              + Project
+            </button>
+            <button
+              onClick={() => toggleLibrary(false)}
+              title="Hide the session library"
+              className="rounded-md px-1 py-0.5 font-mono text-[11px] text-dim transition-colors hover:bg-white/5 hover:text-body"
+            >
+              »
+            </button>
+          </div>
+        </div>
+
+        {/* new project flow */}
+        {projectOpen && (
+          <div className="shrink-0 space-y-1.5 border-b border-white/5 bg-black/30 px-3 py-2">
+            <input
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder="Project name"
+              className="w-full rounded border border-white/10 bg-black/40 px-2 py-1 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent-dim)] focus:outline-none"
+            />
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() =>
+                  void window.cronus.app.pickDirectory().then((p) => {
+                    if (p) {
+                      setProjectPath(p)
+                      if (!projectName.trim()) {
+                        setProjectName(p.split(/[\\/]+/).filter(Boolean).pop() ?? 'Project')
+                      }
+                    }
+                  })
+                }
+                className="shrink-0 rounded border border-white/15 px-2 py-1 font-ui text-[10px] font-bold uppercase tracking-widest text-dim transition-colors hover:bg-white/5 hover:text-body"
+              >
+                Folder…
+              </button>
+              <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-dim" title={projectPath}>
+                {projectPath || 'no folder picked'}
+              </span>
+            </div>
+            {projectError && <p className="font-ui text-[10px] text-red-300">{projectError}</p>}
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => void createProject()}
+                className="rounded border border-[var(--accent-dim)] px-2 py-1 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
+              >
+                Create
+              </button>
+              <button
+                onClick={() => {
+                  setProjectOpen(false)
+                  setProjectError('')
+                }}
+                className="rounded px-2 py-1 font-ui text-[10px] uppercase tracking-widest text-dim hover:text-body"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* list: folders first, unfiled at the bottom */}
+        <div className="smooth-scroll min-h-0 flex-1 overflow-y-auto px-2 py-2">
+          {folders.length === 0 && sessions.filter((s) => s.folderId !== null).length === 0 && (
+            <p className="px-2 py-4 text-center font-ui text-[11px] leading-relaxed text-dim">
+              No projects yet. A project is a folder — its chats inherit the
+              folder's reach. Click + Project to create one.
+            </p>
+          )}
+          {folders.map((f) => {
+            const isCollapsed = collapsed.has(f.id)
+            const inside = sessions.filter((s) => s.folderId === f.id)
+            return (
+              <div key={f.id} className="mb-1">
+                <div
+                  onClick={() =>
+                    setCollapsed((prev) => {
+                      const next = new Set(prev)
+                      if (next.has(f.id)) next.delete(f.id)
+                      else next.add(f.id)
+                      return next
+                    })
+                  }
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setMenu({ x: e.clientX, y: e.clientY, kind: 'folder', id: f.id })
+                  }}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors hover:bg-white/5"
+                >
+                  <span className="font-mono text-[10px] text-dim">{isCollapsed ? '▸' : '▾'}</span>
+                  {renamingId === f.id ? (
+                    <input
+                      autoFocus
+                      value={renameValue}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onBlur={() => commitRename('folder', f.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') commitRename('folder', f.id)
+                        if (e.key === 'Escape') setRenamingId(null)
+                      }}
+                      className="min-w-0 flex-1 rounded border border-[var(--accent-dim)] bg-black/40 px-1.5 py-0.5 font-ui text-xs text-body focus:outline-none"
+                    />
+                  ) : (
+                    <span className="min-w-0 flex-1 truncate font-display text-[11px] font-bold uppercase tracking-[0.15em] text-body">
+                      {f.name}
+                    </span>
+                  )}
+                  <span className="shrink-0 font-mono text-[10px] text-dim">
+                    {f.chatCount || inside.length}
+                  </span>
+                </div>
+                {confirmFolderId === f.id && (
+                  <div className="mx-2 mb-1 rounded-md border border-red-400/30 bg-red-500/5 px-2 py-1.5">
+                    <p className="font-ui text-[10px] leading-snug text-red-200">
+                      Deleting this project deletes the {f.chatCount || inside.length} chat
+                      {f.chatCount === 1 ? '' : 's'} inside. There is no undo.
+                    </p>
+                    <div className="mt-1 flex gap-1.5">
+                      <button
+                        onClick={() => {
+                          void useAssistantStore.getState().deleteFolder(f.id)
+                          setConfirmFolderId(null)
+                        }}
+                        className="rounded border border-red-400/40 px-1.5 py-0.5 font-ui text-[10px] font-bold uppercase tracking-widest text-red-300 hover:bg-red-500/10"
+                      >
+                        Delete
+                      </button>
+                      <button
+                        onClick={() => setConfirmFolderId(null)}
+                        className="rounded px-1.5 py-0.5 font-ui text-[10px] uppercase tracking-widest text-dim hover:text-body"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {!isCollapsed && (
+                  <div className="ml-2 border-l border-white/5 pl-1.5">
+                    {inside.length === 0 && (
+                      <p className="px-2 py-1 font-ui text-[10px] italic text-dim">
+                        no chats filed — right-click a chat → Move to
+                      </p>
+                    )}
+                    {inside.map(chatRow)}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+
+          {/* unfiled — bottom of the list (ruling 10) */}
+          <div className="mt-2">
+            <p className="px-2 py-1 font-display text-[10px] font-bold uppercase tracking-[0.2em] text-dim">
+              Unfiled
+            </p>
+            {sessions
+              .filter((s) => s.folderId === null)
+              .map(chatRow)}
+          </div>
+        </div>
+
+        <div className="shrink-0 border-t border-white/5 px-3 py-1.5">
+          <p className="truncate font-mono text-[9px] text-dim/70" title={folders.map((f) => f.name).join(', ')}>
+            {folders.length} project{folders.length === 1 ? '' : 's'} · {sessions.length} chat
+            {sessions.length === 1 ? '' : 's'}
+          </p>
+        </div>
+      </div>
+
+      {/* edge tab — always reachable, even when hidden (ruling 10) */}
+      {!libraryOpen && (
+        <button
+          onClick={() => toggleLibrary(true)}
+          title="Show the session library"
+          className="absolute right-0 top-1/2 z-30 -translate-y-1/2 rounded-l-md border border-r-0 border-white/10 bg-black/40 px-1 py-3 font-mono text-[11px] text-dim backdrop-blur-md transition-colors hover:bg-white/5 hover:text-body"
+        >
+          ◂
+        </button>
+      )}
+
+      {/* context menu */}
+      {menu && (
+        <div
+          ref={menuRef}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed z-50 min-w-[150px] rounded-lg border border-white/10 bg-[color-mix(in_srgb,var(--bg)_94%,black)] py-1 shadow-2xl backdrop-blur-xl"
+          style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 200) }}
+        >
+          {menu.kind === 'chat' && (
+            <>
+              <MenuItem
+                label="Rename"
+                onClick={() => {
+                  const s = sessions.find((x) => x.id === menu.id)
+                  if (s) startRename(s.id, s.title)
+                }}
+              />
+              <p className="px-3 pb-0.5 pt-1.5 font-display text-[9px] uppercase tracking-[0.2em] text-dim">
+                Move to
+              </p>
+              <MenuItem
+                label="Unfiled (chat + search only)"
+                onClick={() => {
+                  void moveSession(menu.id, null)
+                  setMenu(null)
+                }}
+              />
+              {folders.map((f) => (
+                <MenuItem
+                  key={f.id}
+                  label={f.name}
+                  onClick={() => {
+                    void moveSession(menu.id, f.id)
+                    setMenu(null)
+                  }}
+                />
+              ))}
+              <div className="my-1 border-t border-white/5" />
+              <MenuItem
+                label="Delete"
+                danger
+                onClick={() => {
+                  void deleteSession(menu.id)
+                  setMenu(null)
+                }}
+              />
+            </>
+          )}
+          {menu.kind === 'folder' && (
+            <>
+              <MenuItem
+                label="Rename"
+                onClick={() => {
+                  const f = folders.find((x) => x.id === menu.id)
+                  if (f) startRename(f.id, f.name)
+                }}
+              />
+              <MenuItem
+                label="Delete (takes its chats)"
+                danger
+                onClick={() => {
+                  setConfirmFolderId(menu.id)
+                  setMenu(null)
+                }}
+              />
+            </>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+function MenuItem({
+  label,
+  onClick,
+  danger
+}: {
+  label: string
+  onClick: () => void
+  danger?: boolean
+}): React.JSX.Element {
+  return (
+    <button
+      onClick={onClick}
+      className={`block w-full px-3 py-1.5 text-left font-ui text-xs transition-colors hover:bg-white/5 ${
+        danger ? 'text-red-300' : 'text-body'
+      }`}
+    >
+      {label}
+    </button>
+  )
+}

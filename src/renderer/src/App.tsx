@@ -16,6 +16,7 @@ import { HudLayer } from '@/features/hud/HudLayer'
 import { StatusBar } from '@/features/hud/StatusBar'
 import { SchedulePopup } from '@/features/hud/SchedulePopup'
 import { ChatPanel } from '@/features/chat/ChatPanel'
+import { SessionLibrary } from '@/features/chat/SessionLibrary'
 import { CommandPalette } from '@/features/palette/CommandPalette'
 import { SettingsPanel } from '@/features/settings/SettingsPanel'
 import { VaultPanel } from '@/features/vault/VaultPanel'
@@ -150,6 +151,9 @@ export default function App(): React.JSX.Element {
           <StatusBar />
           <AgentRing />
           <HudLayer />
+          {/* CRN-4 SPINE 4: the right-rail session library — folders + sessions,
+              present at all times in the full desktop view (ruling 10) */}
+          <SessionLibrary />
           <ChatPanel />
           <CommandPalette />
           <SettingsPanel />
