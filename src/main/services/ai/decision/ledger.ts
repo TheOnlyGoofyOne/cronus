@@ -60,11 +60,11 @@ export class ToolLedger {
    * run ok AFTER the given anchor entry (or at all, if no anchor)? Used for
    * paired verification — git.push requires a fresh `ls-remote` read.
    */
-  probeAfter(tool: string, pattern: RegExp, after?: LedgerEntry): boolean {
+  probeAfter(tools: string[], pattern: RegExp, after?: LedgerEntry): boolean {
     const since = after ? after.at : 0
     return this.entries.some(
       (e) =>
-        e.tool === tool && e.status === 'ok' && e.at >= since && pattern.test(e.summary)
+        tools.includes(e.tool) && e.status === 'ok' && e.at >= since && pattern.test(e.summary)
     )
   }
 }
