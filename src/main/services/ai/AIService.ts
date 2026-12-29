@@ -41,6 +41,7 @@ import { skillNames } from '../skills/skillsPaths'
 import type { McpClientService } from '../mcp/McpClientService'
 import { ToolLedger } from './decision/ledger'
 import { formatDecisionFooter } from './decision/gate'
+import { TurnOperation, admitCall } from './decision/admission'
 
 const MAX_TOOL_ROUNDS = 12
 /** agent/ultra can chain many more tool rounds — building a project needs them.
@@ -278,6 +279,11 @@ export class AIService {
     // decision layer (BUILD-7 step 1): receipts for this turn. Sub-agents
     // spread the exec context, so their calls ride the SAME ledger.
     const ledger = new ToolLedger()
+    // DECISION LAYER (BUILD-7 step 5): the admitted operation — born exactly
+    // here, the ONE place a TurnOperation is constructed. Caller identity
+    // (DL3): win=null means a portal-initiated turn (PortalService), otherwise
+    // the desktop. Every call under this turn carries it through its grant.
+    const operation = new TurnOperation(req.requestId, reqMode, win ? 'desktop' : 'portal')
     const execCtx: ToolExecContext = {
       win,
       requestId: req.requestId,
@@ -287,7 +293,8 @@ export class AIService {
       workspaceRoot,
       autoApproveCoding,
       editFailures: new Map(),
-      ledger
+      ledger,
+      operation
     }
 
     const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')
@@ -504,6 +511,9 @@ export class AIService {
         }
         messages.push({ role: 'tool-results', results })
       }
+      // DECISION LAYER (BUILD-7 step 5): the turn's operation is finished —
+      // grants minted after this point are refused (operation-not-running).
+      operation.commit()
       // DECISION LAYER (BUILD-7 steps 3-4): CLAIM GATE (FLAG MODE) + SETTLEMENT
       // STATES. Scan the final text for completion claims; every non-done claim
       // gets a visible warning, and every claiming reply gets its
@@ -529,6 +539,7 @@ export class AIService {
       this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
     } catch (err) {
       if (controller.signal.aborted) {
+        operation.abort()
         this.memory.append(
           'assistant',
           fullText,
@@ -756,6 +767,19 @@ export class AIService {
       if (signal.aborted) {
         ctx.ledger?.record({ callId: call.id, tool: call.name, summary: '', status: 'interrupted', at: Date.now() })
         outcomes.push({ id: call.id, name: call.name, result: 'Interrupted.', isError: true })
+        continue
+      }
+      // DECISION LAYER (BUILD-7 step 5): ADMISSION — the one grant-constructing
+      // path. No operation or a finished one = the call is blocked BEFORE any
+      // execution, ledgered as denied with the reason, and made visible to the
+      // model as an error it must not narrate around.
+      const admission = admitCall(ctx.operation, call)
+      if (admission.denied) {
+        const reason = `blocked at admission (${admission.denied})`
+        this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'denied', summary: reason, agent })
+        this.memory.audit(call.name, reason, 'denied')
+        ctx.ledger?.record({ callId: call.id, tool: call.name, summary: reason, status: 'denied', at: Date.now() })
+        outcomes.push({ id: call.id, name: call.name, result: `Error: ${reason}. Do not retry or narrate this call.`, isError: true })
         continue
       }
       const summary = this.tools.summarize(call)

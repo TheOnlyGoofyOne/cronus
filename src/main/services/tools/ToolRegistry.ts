@@ -62,6 +62,9 @@ export interface ToolExecContext {
   /** decision layer (BUILD-7 step 1): every call is recorded here; sub-agent
    *  contexts spread the parent, so their receipts land in the same ledger */
   ledger?: import('../ai/decision/ledger').ToolLedger
+  /** decision layer (BUILD-7 step 5): the admitted TurnOperation — no
+   *  operation, no grant, no execution. Sub-agents inherit via spread. */
+  operation?: import('../ai/decision/admission').TurnOperation
 }
 
 export interface ToolSpec {
