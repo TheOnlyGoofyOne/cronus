@@ -55,11 +55,21 @@ export function StatCard({ title, children, delay = 0, onTap }: StatCardProps): 
   )
 }
 
-/** Slim accent progress bar used inside cards. */
-export function MeterBar({ value, danger = false }: { value: number; danger?: boolean }): React.JSX.Element {
+/** Slim accent progress bar used inside cards. `tick` marks a threshold
+ *  position (0-100) with a red hairline — the Token Watch context gauge uses
+ *  it for the compaction budget line. */
+export function MeterBar({
+  value,
+  danger = false,
+  tick
+}: {
+  value: number
+  danger?: boolean
+  tick?: number | null
+}): React.JSX.Element {
   const clamped = Math.max(0, Math.min(100, value))
   return (
-    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/5">
+    <div className="relative mt-2 h-1 w-full overflow-hidden rounded-full bg-white/5">
       <motion.div
         className="h-full rounded-full"
         style={{
@@ -69,6 +79,16 @@ export function MeterBar({ value, danger = false }: { value: number; danger?: bo
         animate={{ width: `${clamped}%` }}
         transition={{ type: 'spring', stiffness: 120, damping: 22 }}
       />
+      {tick != null && (
+        <div
+          className="absolute top-0 h-full w-px"
+          style={{
+            left: `${Math.max(0, Math.min(100, tick))}%`,
+            background: 'var(--danger)',
+            boxShadow: '0 0 4px var(--danger)'
+          }}
+        />
+      )}
     </div>
   )
 }

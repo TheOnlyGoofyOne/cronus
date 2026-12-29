@@ -540,6 +540,7 @@ export type HudCardId =
   | 'clock'
   | 'calendar'
   | 'usage'
+  | 'tokens'
   | 'weather'
   | 'battery'
   | 'uptime'

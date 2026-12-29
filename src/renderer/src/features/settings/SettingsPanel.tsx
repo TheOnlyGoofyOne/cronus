@@ -2341,7 +2341,9 @@ export function SettingsPanel(): React.JSX.Element {
               ? 'Live conditions for your city. Until you set one, it geolocates by IP.'
               : card.id === 'gpu'
                 ? 'iGPU toggles the motherboard-graphics row on the card — Windows lists the Intel chip but reports no live load or temp.'
-                : undefined,
+                : card.id === 'tokens'
+                  ? 'Session speed, TTFT, token totals and the context gauge with the compaction line. In-memory — clears on restart.'
+                  : undefined,
           keywords: `hud card ${card.id} telemetry rail widget show hide toggle reorder drag order igpu motherboard intel`,
           // the GPU row carries a second control (Alan, 2026-12-29): the iGPU
           // button sits in the row itself, between the label and the card toggle

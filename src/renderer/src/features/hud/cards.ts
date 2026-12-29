@@ -14,6 +14,7 @@ export const CARD_CATALOG: { id: HudCardId; label: string }[] = [
   { id: 'clock', label: 'Clock' },
   { id: 'calendar', label: 'Calendar' },
   { id: 'usage', label: 'Usage' },
+  { id: 'tokens', label: 'Token Watch' },
   { id: 'weather', label: 'Weather' },
   { id: 'battery', label: 'Battery' },
   { id: 'uptime', label: 'Uptime' }

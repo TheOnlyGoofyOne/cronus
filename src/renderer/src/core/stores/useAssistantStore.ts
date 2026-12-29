@@ -10,6 +10,7 @@ import type {
 import { COMPACT_NOTICE } from '@shared/types'
 import { compactBudgets } from '@shared/compaction'
 import { useSettingsStore } from './useSettingsStore'
+import { useTokenWatchStore } from './useTokenWatchStore'
 import { sound } from '@/core/sound/SoundEngine'
 import { voiceSignal } from '@/core/voice/voiceSignal'
 import { stageBridge } from '@/features/avatar/stage/bridge'
@@ -70,6 +71,10 @@ export interface UIMessage extends ChatMessage {
     /** pure generation time (first token → last token), ns — ⚡ t/s uses it
      *  when present so prefill doesn't drag the speed number down */
     genDurationNs?: number
+    /** time-to-first-token for this turn, ms — renderer-measured (request
+     *  dispatch → first stream delta), raw and honest incl. cold-load spin-up.
+     *  Absent when no delta streamed (tool-only turns) or pre-TTFT rows. */
+    ttftMs?: number
     /** context window in tokens (0 = unknown) */
     contextWindow: number
   }
@@ -229,6 +234,12 @@ let flushHandle = 0
 let lastFlushAt = 0
 const FLUSH_INTERVAL_MS = 40
 
+// TOKEN-WATCH: TTFT markers for the turn in flight — request dispatch time
+// and the first stream delta's time. Renderer-side by design: it measures
+// what the USER felt (send → first token), honest about cold-load spin-up.
+let turnStartAt = 0
+let firstDeltaAt = 0
+
 // Calendar-view receipt (Alan 2026-12-29: "we receipt everything, always"):
 // a fired schedule's chat turn is tracked here; onDone / onError close the
 // main-process dispatched receipt with the turn's outcome. Best-effort by
@@ -350,6 +361,8 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     window.cronus.ai.onToken(({ requestId, delta }) => {
       const { activeRequestId, messages, state } = get()
       if (requestId !== activeRequestId) return
+      // TOKEN-WATCH: stamp the first delta of this turn (TTFT numerator)
+      if (firstDeltaAt === 0 && turnStartAt > 0) firstDeltaAt = performance.now()
       const last = messages[messages.length - 1]
       if (!last || last.role !== 'assistant' || last.tool) return
       // with voice replies the player owns the 'speaking' state — until
@@ -381,13 +394,25 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       if (last?.role === 'assistant' && !last.tool && last.content === '') messages.pop()
       // attach the receipt telemetry to the final assistant bubble so the
       // ChatPanel can render the stats line under it
-      if (
-        usage &&
-        messages[messages.length - 1]?.role === 'assistant' &&
-        !messages[messages.length - 1]?.tool
-      ) {
-        messages[messages.length - 1] = { ...messages[messages.length - 1], usage }
+      // TOKEN-WATCH: feed the session accumulator and stamp TTFT on the
+      // receipt — desktop turns only (the requestId gate above already dropped
+      // portal/foreign turns)
+      if (usage) {
+        const ttftMs =
+          turnStartAt > 0 && firstDeltaAt > turnStartAt ? firstDeltaAt - turnStartAt : undefined
+        useTokenWatchStore.getState().recordTurn({ ...usage, ttftMs })
+        if (
+          messages[messages.length - 1]?.role === 'assistant' &&
+          !messages[messages.length - 1]?.tool
+        ) {
+          messages[messages.length - 1] = {
+            ...messages[messages.length - 1],
+            usage: { ...usage, ttftMs }
+          }
+        }
       }
+      turnStartAt = 0
+      firstDeltaAt = 0
       // eslint-disable-next-line no-console
       console.log('[cronus] ai done — usage:', usage, 'attached:', messages[messages.length - 1]?.usage ?? null)
       set({
@@ -563,6 +588,8 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
           if (get().activeRequestId !== requestId) return
           if (ok) {
             set({ compactFailures: 0 })
+            // TOKEN-WATCH: count it on the session gauge
+            useTokenWatchStore.getState().recordCompact()
             history = tail
             // Alan's ruling 2026-12-28 v2 SUPERSEDES ef5715b: the card in
             // the chat carries ONLY the locked one-liner + the ✉ icon — the
@@ -593,6 +620,10 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
 
     // NUKE (2026-12-28): no provider/model on the wire anymore — the main
     // process routes through the Model Library's active brain.
+    // TOKEN-WATCH: start the TTFT clock at dispatch, not at send() — the
+    // translate hop and compaction must not inflate it
+    turnStartAt = performance.now()
+    firstDeltaAt = 0
     await window.cronus.ai.chat({
       requestId,
       messages: history,

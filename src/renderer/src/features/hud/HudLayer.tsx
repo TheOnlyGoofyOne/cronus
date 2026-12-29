@@ -5,6 +5,7 @@ import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import { cardEnabled, formatTemp, railOrder } from './cards'
 import { CalendarCard } from './CalendarCard'
 import { BigValue, MeterBar, StatCard, SubValue } from './StatCard'
+import { TokenWatchCard } from './TokenWatchCard'
 import { UsageCard } from './UsageCard'
 
 /** One GPU's live status — name, load bar (or temp/VRAM when load is N/A). */
@@ -150,6 +151,8 @@ export function HudLayer(): React.JSX.Element {
     calendar: (delay) => <CalendarCard delay={delay} />,
     // USAGE-CARD (Alan 2026-12-30): monthly token ledger
     usage: (delay) => <UsageCard delay={delay} />,
+    // TOKEN-WATCH (CRN-3 #2): session speed/TTFT/totals + context gauge
+    tokens: (delay) => <TokenWatchCard delay={delay} />,
     weather: (delay) =>
       weather ? (
         <StatCard title="Weather" delay={delay}>

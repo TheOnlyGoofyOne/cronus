@@ -51,6 +51,9 @@ function UsageLine({ usage }: { usage: NonNullable<UIMessage['usage']> }): React
     `⬆︎ ${usage.promptTokens}`,
     `⬇︎ ${usage.completionTokens}`,
     ctxStr,
+    // TOKEN-WATCH: time-to-first-token rides the receipt too (approved in the
+    // CRN-3 plan: card + per-turn receipt line)
+    usage.ttftMs != null && usage.ttftMs > 0 ? `ttft ${(usage.ttftMs / 1000).toFixed(2)}s` : null,
     secs > 0.05 ? `⏱ ${secs.toFixed(1)}s` : null,
     tps > 0 ? `⚡ ${tps.toFixed(1)} t/s` : null,
     cost > 0 ? `💰 $${cost.toFixed(4)}` : null
