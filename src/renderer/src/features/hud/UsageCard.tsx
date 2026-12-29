@@ -67,9 +67,11 @@ export function UsageCard({ delay = 0.4 }: { delay?: number }): React.JSX.Elemen
           {cur ? ` · ${cur.turns} turn${cur.turns === 1 ? '' : 's'}` : ''}
         </SubValue>
 
-        {/* hover-expand: the month bar graph — curiosity gets the popover */}
+        {/* hover-expand: the month bar graph — curiosity gets the popover.
+            Alan 12-30: the popover wears the SAME glass recipe as the cards —
+            the old black/85 wash mismatched and let the cards behind bleed through. */}
         {hover && (
-          <div className="absolute left-0 top-full z-50 mt-1.5 w-52 rounded-lg border border-white/10 bg-black/85 p-3 shadow-2xl backdrop-blur-xl">
+          <div className="glass absolute left-0 top-full z-50 mt-1.5 w-52 p-3">
             {months.length === 0 ? (
               <p className="font-ui text-[11px] text-dim">no usage recorded yet</p>
             ) : (
