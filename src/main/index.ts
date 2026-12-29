@@ -61,7 +61,14 @@ if (!app.isPackaged && process.env.CRONUS_USER_DATA) app.setPath('userData', pro
 // dev only: expose CDP so tooling can inspect the running renderer
 // 9224, not 9223: a zombie kernel socket on 9223 (dead-PID listener leak,
 // 2026-12-22) blocks rebinding until reboot — bind() fails with 0x2740.
-if (!app.isPackaged) app.commandLine.appendSwitch('remote-debugging-port', '9224')
+// 2026-12-29: the SAME zombie hit 9224 (leak survives every process kill —
+// it is kernel-held, only a reboot clears it). CRONUS_CDP_PORT overrides
+// the port so verification can keep running on a fresh port between reboots.
+if (!app.isPackaged)
+  app.commandLine.appendSwitch(
+    'remote-debugging-port',
+    process.env.CRONUS_CDP_PORT || '9224'
+  )
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
