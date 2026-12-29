@@ -44,6 +44,7 @@ import { formatDecisionFooter } from './decision/gate'
 import { TurnOperation, admitCall } from './decision/admission'
 import { assessClaims } from './decision/gate'
 import { isChallenge, CHALLENGE_DIRECTIVE, CHALLENGE_NUDGE } from './decision/challenge'
+import { parseTriggers, matchSkillTriggers } from '../skills/triggerMatch'
 
 const MAX_TOOL_ROUNDS = 12
 /** agent/ultra can chain many more tool rounds — building a project needs them.
@@ -361,6 +362,61 @@ export class AIService {
         workspaceRoot,
         s.personality
       ) + recalled + summarySection
+    // DECISION LAYER (BUILD-7 step 7): TRIGGER-BASED SKILL INJECTION. The
+    // 12-28 root cause was a skill that existed and was skipped — prompt-side
+    // rules are advisory. Matched skills are now INJECTED, not suggested:
+    // scan the user message against each SKILL.md's `triggers:` list and
+    // ride the matching bodies into context before the turn. Load receipt:
+    // every injection is audited + logged (which skills each turn saw).
+    let skillInjection = ''
+    if (lastUser) {
+      try {
+        const all = skillNames()
+        const withTriggers = all
+          .map(({ name, dir }) => {
+            try {
+              return { name, dir, triggers: parseTriggers(readFileSync(join(dir, 'SKILL.md'), 'utf8')) }
+            } catch {
+              return { name, dir, triggers: [] as string[] }
+            }
+          })
+          .filter((s) => s.triggers.length > 0)
+        const matched = matchSkillTriggers(lastUser.content, withTriggers)
+        if (matched.length > 0) {
+          const blocks: string[] = []
+          for (const m of matched) {
+            const dir = all.find((s) => s.name === m.name)?.dir
+            if (!dir) continue
+            let body = ''
+            try {
+              body = readFileSync(join(dir, 'SKILL.md'), 'utf8')
+            } catch {
+              continue
+            }
+            const cap = 6_000
+            const trimmed =
+              body.length > cap ? body.slice(0, cap) + '\n[... skill body trimmed to keep the window sharp ...]' : body
+            blocks.push(`### ${m.name} (triggers matched: ${m.matched.join(', ')})\n${trimmed}`)
+          }
+          if (blocks.length > 0) {
+            skillInjection =
+              '\n\n[AUTO-INJECTED SKILLS — these matched the user\u0027s message; FOLLOW them:]\n' +
+              blocks.join('\n\n')
+            system += skillInjection
+            // load receipt — which skills this turn saw, in the audit log
+            this.memory.audit(
+              'skill-inject',
+              matched.map((m) => `${m.name}(${m.matched.join('/')})`).join(', '),
+              'ok'
+            )
+            // eslint-disable-next-line no-console
+            console.info('[skills] trigger-injected:', matched.map((m) => m.name).join(', '))
+          }
+        }
+      } catch (err) {
+        console.error('[skills] trigger injection failed (turn continues clean):', err)
+      }
+    }
     const maxRounds = mode === 'agent' || mode === 'ultra' ? MAX_AGENT_ROUNDS : MAX_TOOL_ROUNDS
     // NUKE: every model gets the full tool catalog — the Ollama-curated local
     // toolsets died with the legacy stack (small local models may want a
