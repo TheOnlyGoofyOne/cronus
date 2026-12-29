@@ -42,6 +42,8 @@ import type { McpClientService } from '../mcp/McpClientService'
 import { ToolLedger } from './decision/ledger'
 import { formatDecisionFooter } from './decision/gate'
 import { TurnOperation, admitCall } from './decision/admission'
+import { assessClaims } from './decision/gate'
+import { isChallenge, CHALLENGE_DIRECTIVE, CHALLENGE_NUDGE } from './decision/challenge'
 
 const MAX_TOOL_ROUNDS = 12
 /** agent/ultra can chain many more tool rounds — building a project needs them.
@@ -434,6 +436,14 @@ export class AIService {
     let keepGoing = 0
     let turnToolRan = false
     let phantomNudged = false
+    // DECISION LAYER (BUILD-7 step 6): CHALLENGE DETECTION. When the user's
+    // message disputes a prior claim, a verify-first directive rides the turn
+    // BEFORE generation, and the loop nudges once if the model ends with zero
+    // tool calls while re-asserting completion claims (bounded, same pattern
+    // as the phantom guard — doubling down is failure class 4).
+    const challenged = lastUser ? isChallenge(lastUser.content) : false
+    let challengeNudged = false
+    if (challenged) messages.push({ role: 'user', content: CHALLENGE_DIRECTIVE })
     // receipt telemetry — promptTokens/completionTokens are the BILL (summed
     // across all tool rounds of this turn). lastRoundPromptTokens is the TANK:
     // the newest round's request size — what 📐 must show as context fill.
@@ -476,6 +486,17 @@ export class AIService {
               content:
                 '\n\n[HARNESS CHECK: your reply describes a tool result, but NO tool call executed this turn — the MCP servers received nothing (verified against the audit log). This is your known failure mode. Either make the REAL tool call now, or reply exactly: "I did not call the tool." Describing results you did not receive is a violation.]'
             })
+            continue
+          }
+          if (
+            challenged &&
+            !challengeNudged &&
+            !turnToolRan &&
+            assessClaims(fullText, ledger).length > 0
+          ) {
+            challengeNudged = true
+            emit('\n\n')
+            messages.push({ role: 'user', content: CHALLENGE_NUDGE })
             continue
           }
           if (agentic && lastRoundFailed && keepGoing < KEEP_GOING_CAP && !controller.signal.aborted) {
