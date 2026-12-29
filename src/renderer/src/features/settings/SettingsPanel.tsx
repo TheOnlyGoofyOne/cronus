@@ -334,6 +334,33 @@ export function SettingsPanel(): React.JSX.Element {
   const selectLanguage = (next: VoiceLanguageId): void =>
     void update({ voice: { ...settings.voice, language: next } })
 
+  // CRN-3 weather city geocode: lifted to component scope (Alan, 2026-12-29 —
+  // "needs to be in the card that drags") so the catalog Weather row can carry
+  // its controls inline instead of a separate row below the drag list.
+  const applyCity = (): void => {
+    const q = cityQuery.trim()
+    if (!q || geocodeBusy) return
+    setGeocodeBusy(true)
+    setGeocodeError(null)
+    window.cronus.weather
+      .geocode(q)
+      .then((found) => {
+        if (!found) {
+          setGeocodeError(`No match for "${q}" — try the city name in English.`)
+          return
+        }
+        return update({ location: found })
+          .then(() => {
+            setCityQuery('')
+            // pull the new city right away — don't wait for the 10-min poll
+            void useSystemStore.getState().refreshWeather()
+          })
+          .catch(() => setGeocodeError('Could not save the location.'))
+      })
+      .catch(() => setGeocodeError('Geocoding failed — check the connection.'))
+      .finally(() => setGeocodeBusy(false))
+  }
+
   const rows = useMemo((): SettingRow[] => {
     const textInput = (
       value: string,
@@ -2342,6 +2369,54 @@ export function SettingsPanel(): React.JSX.Element {
                   void update({ hudCards: { ...settings.hudCards, [card.id]: v } })
                 )}
               </div>
+            ) : card.id === 'weather' ? (
+              // Alan, 2026-12-29: the weather controls live IN the card row
+              // that drags — city + Set + °C/°F + the card toggle, one row
+              // (same pattern as the GPU row's iGPU button). stopPropagation
+              // on pointerdown keeps the Reorder drag from hijacking the
+              // input/buttons.
+              <div
+                className="flex flex-col gap-1.5"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    value={cityQuery}
+                    onChange={(e) => setCityQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') applyCity()
+                    }}
+                    placeholder={settings.location.label || 'City name (e.g. Detroit)'}
+                    className="w-40 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
+                  />
+                  <button
+                    onClick={applyCity}
+                    disabled={geocodeBusy || cityQuery.trim().length === 0}
+                    className="rounded-lg border border-white/10 px-3 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body disabled:opacity-50"
+                  >
+                    {geocodeBusy ? 'Looking…' : 'Set'}
+                  </button>
+                  {(['C', 'F'] as const).map((u) => (
+                    <button
+                      key={u}
+                      onClick={() => void update({ tempUnit: u })}
+                      className={`rounded-lg border px-3 py-1 font-ui text-xs font-bold uppercase tracking-widest transition-colors ${
+                        (settings.tempUnit ?? 'C') === u
+                          ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
+                          : 'border-white/10 text-dim'
+                      }`}
+                    >
+                      {u === 'C' ? '°C' : '°F'}
+                    </button>
+                  ))}
+                  {toggle(cardEnabled(settings.hudCards, card.id), (v) =>
+                    void update({ hudCards: { ...settings.hudCards, [card.id]: v } })
+                  )}
+                </div>
+                {geocodeError && (
+                  <p className="font-ui text-[10px] text-red-300">{geocodeError}</p>
+                )}
+              </div>
             ) : (
               toggle(cardEnabled(settings.hudCards, card.id), (v) =>
                 void update({ hudCards: { ...settings.hudCards, [card.id]: v } })
@@ -2349,80 +2424,6 @@ export function SettingsPanel(): React.JSX.Element {
             )
         }
       }),
-      {
-        id: 'hud-weather-location',
-        label: 'Weather Location & Units',
-        group: 'hud',
-        when: cardEnabled(settings.hudCards, 'weather'),
-        keywords: 'weather city location geocode celsius fahrenheit unit temperature hud',
-        render: () => {
-          const loc = settings.location
-          const applyCity = (): void => {
-            const q = cityQuery.trim()
-            if (!q || geocodeBusy) return
-            setGeocodeBusy(true)
-            setGeocodeError(null)
-            window.cronus.weather
-              .geocode(q)
-              .then((found) => {
-                if (!found) {
-                  setGeocodeError(`No match for "${q}" — try the city name in English.`)
-                  return
-                }
-                return update({ location: found })
-                  .then(() => {
-                    setCityQuery('')
-                    // pull the new city right away — don't wait for the 10-min poll
-                    void useSystemStore.getState().refreshWeather()
-                  })
-                  .catch(() => setGeocodeError('Could not save the location.'))
-              })
-              .catch(() => setGeocodeError('Geocoding failed — check the connection.'))
-              .finally(() => setGeocodeBusy(false))
-          }
-          return (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <input
-                  value={cityQuery}
-                  onChange={(e) => setCityQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') applyCity()
-                  }}
-                  placeholder={loc.label || 'City name (e.g. Detroit)'}
-                  className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
-                />
-                <button
-                  onClick={applyCity}
-                  disabled={geocodeBusy || cityQuery.trim().length === 0}
-                  className="rounded-lg border border-white/10 px-3 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body disabled:opacity-50"
-                >
-                  {geocodeBusy ? 'Looking…' : 'Set'}
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="font-ui text-[11px] text-dim">Temperature unit</span>
-                {(['C', 'F'] as const).map((u) => (
-                  <button
-                    key={u}
-                    onClick={() => void update({ tempUnit: u })}
-                    className={`rounded-lg border px-3 py-1 font-ui text-xs font-bold uppercase tracking-widest transition-colors ${
-                      (settings.tempUnit ?? 'C') === u
-                        ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
-                        : 'border-white/10 text-dim'
-                    }`}
-                  >
-                    {u === 'C' ? '°C' : '°F'}
-                  </button>
-                ))}
-              </div>
-              {geocodeError && (
-                <p className="font-ui text-[10px] text-red-300">{geocodeError}</p>
-              )}
-            </div>
-          )
-        }
-      }
     ]
     // EVERY value a row's closure reads must be a dep. This memo is a closure
     // factory — a missing dep freezes that row's captured state forever (the
@@ -2501,7 +2502,10 @@ export function SettingsPanel(): React.JSX.Element {
     if (
       row.id === 'stt-custom-list' ||
       row.id === 'tts-custom-list' ||
-      row.id === 'hud-weather-location' ||
+      // weather row carries its controls inline (city + units + toggle), so
+      // full width: label/hint ABOVE the controls, nothing crushed (Alan,
+      // 2026-12-29)
+      row.id === 'hud-weather' ||
       row.id === 'connections' ||
       row.id === 'library' ||
       (row.id === 'mcp-add' && mcpFormOpen) ||
@@ -2659,9 +2663,10 @@ export function SettingsPanel(): React.JSX.Element {
                           {g.id === 'hud' && !searching ? (
                             (() => {
                               // drag-reorder (Alan, 2026-12-29): the card rows are
-                              // a Reorder list in rail order; the location row stays
-                              // put below. Drag is disabled while searching —
-                              // reordering a filtered list is how orders get corrupted.
+                              // a Reorder list in rail order — every row carries its
+                              // own controls inline now (Alan, 2026-12-29). Drag is
+                              // disabled while searching — reordering a filtered
+                              // list is how orders get corrupted.
                               const rowById = new Map(rows.map((r) => [r.id, r]))
                               const values =
                                 hudDragging && hudDragIds.length > 0
@@ -2699,8 +2704,6 @@ export function SettingsPanel(): React.JSX.Element {
                                       )
                                     })}
                                   </Reorder.Group>
-                                  {rowById.get('hud-weather-location') != null &&
-                                    renderRow(rowById.get('hud-weather-location')!)}
                                 </>
                               )
                             })()
