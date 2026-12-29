@@ -2321,18 +2321,6 @@ export function SettingsPanel(): React.JSX.Element {
         }
       }),
       {
-        id: 'hud-gpu-integrated',
-        label: 'GPU Card: Motherboard Graphics',
-        group: 'hud' as const,
-        when: cardEnabled(settings.hudCards, 'gpu'),
-        hint: 'Show the integrated graphics row on the GPU card (like the Intel motherboard chip — Windows lists it but reports no live load or temp). Off hides adapters with no readings at all.',
-        keywords: 'gpu card integrated motherboard intel igpu row hide show onboard',
-        render: () =>
-          toggle(settings.hudShowIntegratedGpu !== false, (v) =>
-            void update({ hudShowIntegratedGpu: v })
-          )
-      },
-      {
         id: 'hud-weather-location',
         label: 'Weather Location & Units',
         group: 'hud',
@@ -2687,8 +2675,6 @@ export function SettingsPanel(): React.JSX.Element {
                                       )
                                     })}
                                   </Reorder.Group>
-                                  {rowById.get('hud-gpu-integrated') != null &&
-                                    renderRow(rowById.get('hud-gpu-integrated')!)}
                                   {rowById.get('hud-weather-location') != null &&
                                     renderRow(rowById.get('hud-weather-location')!)}
                                 </>
