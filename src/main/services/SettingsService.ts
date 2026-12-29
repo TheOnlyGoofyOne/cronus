@@ -187,6 +187,13 @@ export class SettingsService {
       'ollamaNumCtx'
     ])
       delete (merged as unknown as Record<string, unknown>)[k]
+    // migrate (2026-12-29, Alan): Research and Ultra modes are gone —
+    // 'research' rides on in Agent (the research tool lives in its catalog),
+    // 'ultra' (the auto-picker) folds to the safe default, Chat. Anything
+    // else unrecognized also lands on Chat rather than crashing a turn.
+    if (merged.assistantMode === ('research' as string)) merged.assistantMode = 'agent'
+    else if (merged.assistantMode !== 'chat' && merged.assistantMode !== 'agent')
+      merged.assistantMode = 'chat'
     // migrate: seed the new unified conversation language from the previously
     // selected voice (a Hindi Piper voice → 'hi') so existing users keep it
     if (raw.voice?.language === undefined) {

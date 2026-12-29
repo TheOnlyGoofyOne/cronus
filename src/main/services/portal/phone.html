@@ -206,7 +206,6 @@
       <div id="modeMenu" class="ddMenu">
         <button class="mItem" data-m="chat">Chat</button>
         <button class="mItem" data-m="agent">Agent</button>
-        <button class="mItem" data-m="research">Research</button>
       </div>
     </div>
   </header>
@@ -470,7 +469,8 @@
     req('settings.public').then(function(s){
       publicSettings=s;
       if(s.userName) document.title='CRONUS · '+s.userName;
-      if(s.mode){ currentMode=s.mode; renderMode(); }
+      // 2026-12-29 (Alan): portal sessions always start in Chat — Agent is an
+      // explicit per-session choice from the mode menu, never inherited.
     }).catch(function(){});
     refreshSessions().then(function(){ return req('history.get'); }).then(function(msgs){
       renderMessages(msgs||[]);

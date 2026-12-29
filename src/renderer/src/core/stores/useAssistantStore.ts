@@ -574,6 +574,9 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
   clear: () => {
     get().interrupt()
     set({ messages: [], compactFailures: 0, sessionReasoning: null })
+    // 2026-12-29 (Alan): a new chat starts in Chat mode — Agent is a choice
+    // you make for the work, not a state a new conversation inherits.
+    void useSettingsStore.getState().update({ assistantMode: 'chat' })
     void window.cronus.history.new().then((id) => {
       set({ currentSessionId: id })
       void get().loadSessions()

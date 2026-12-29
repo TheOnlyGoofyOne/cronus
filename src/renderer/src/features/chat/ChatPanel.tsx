@@ -505,7 +505,7 @@ export function ChatPanel(): React.JSX.Element {
 
         {/* composer */}
         <div className="border-t border-white/5 p-3">
-          {/* mode selector: Chat / Agent / Research / Ultra */}
+          {/* mode selector: Chat / Agent (2026-12-29: Research/Ultra removed) */}
           <div className="mb-2 flex items-center gap-1">
             {ASSISTANT_MODES.map((m) => (
               <button

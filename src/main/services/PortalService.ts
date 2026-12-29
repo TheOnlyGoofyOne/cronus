@@ -44,7 +44,8 @@ import { PORTAL_ASSETS } from './portal/portalAssets'
 
 // NUKE (2026-12-28): PROVIDER_IDS died with the legacy stack — the brain is
 // whatever the Model Library says is active, resolved inside AIService.
-const MODE_IDS: AssistantMode[] = ['chat', 'agent', 'research', 'ultra']
+// 2026-12-29 (Alan): Research/Ultra removed — Chat + Agent only.
+const MODE_IDS: AssistantMode[] = ['chat', 'agent']
 
 /** AI channels mirrored from AIService to authenticated portal sockets. */
 const MIRRORED_CHANNELS = new Set<string>([

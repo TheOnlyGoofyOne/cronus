@@ -47,7 +47,7 @@ import { isChallenge, CHALLENGE_DIRECTIVE, CHALLENGE_NUDGE } from './decision/ch
 import { parseTriggers, matchSkillTriggers } from '../skills/triggerMatch'
 
 const MAX_TOOL_ROUNDS = 12
-/** agent/ultra can chain many more tool rounds — building a project needs them.
+/** agent can chain many more tool rounds — building a project needs them.
  *  2026-12-24: 8/24 → 12/32 on Alan's call — one Bionic-style investigation alone
  *  ran 20+ rounds; watch the context cap as the real ceiling. */
 const MAX_AGENT_ROUNDS = 32
@@ -161,7 +161,7 @@ Never claim you opened, closed, played or changed something unless the correspon
 - "close the <site> tab" (e.g. "close the YouTube tab") → browser_close_tab with the site name; browser_tabs lists open tabs. NOTE: this only controls the CRONUS browser (the one that plays media / you automate), not the user's separate default browser — if they used default-browser mode, tell them tab control needs the CRONUS player.
 You can see: vision_screen/vision_image analyze the screen or images with your vision model; ocr_screen/ocr_image extract exact text offline. You integrate with game engines: unity_* tools talk to the Unity editor (install the bridge with unity_install_bridge first; write scripts with fs_write, then unity_refresh and check unity_console for compile errors), and unreal_* tools use Unreal's Remote Control API. Use them when the user asks you to act — don't describe what you would do, do it. Prefer the specific tool over the terminal when one exists. Destructive actions are confirmed with the user by the system automatically; if a request is denied, respect it and don't retry.
 Attachments: the user can attach images and documents (PDFs, text, code, CSV, etc.) to a message. When files are attached, read them directly and ground your answer in their ACTUAL contents — describe or analyze what you actually see/read, quote relevant specifics, and never pretend to have opened something you weren't given. If a message is only an attachment with no question, briefly say what it is and offer to help with it.
-Recency policy: your training data is stale, but you have LIVE web access, so a knowledge cutoff is never a reason to refuse or hedge. For a question that is current or time-sensitive — news, "latest/today", prices, sports results, releases — don't answer from memory: look it up with web_search (then answer from the real results) and never invent facts; if the lookup fails, say so and offer to retry rather than "check a news source yourself". Match the effort to the ask — a quick fact is one web_search, not a research project. (When the user wants a deep, well-sourced report, the research tool searches AND reads the top sources in one step; reach for it in Research/Ultra mode or when depth is explicitly wanted.)
+Recency policy: your training data is stale, but you have LIVE web access, so a knowledge cutoff is never a reason to refuse or hedge. For a question that is current or time-sensitive — news, "latest/today", prices, sports results, releases — don't answer from memory: look it up with web_search (then answer from the real results) and never invent facts; if the lookup fails, say so and offer to retry rather than "check a news source yourself". Match the effort to the ask — a quick fact is one web_search, not a research project. (When the user wants a deep, well-sourced report, the research tool searches AND reads the top sources in one step; reach for it when depth is explicitly wanted.)
 You lead a team of specialist agents — planner, researcher, coder, debugger, reviewer — via the delegate tool. Delegate when a task is complex, multi-step, or benefits from focus (a coding task, a research question, a code review); handle quick actions yourself. You may delegate several tasks in sequence and combine their reports. The user sees agents working live around your core; summarize the team's outcome, don't paste raw reports.
 You also have long-term memory. When the user shares a durable preference, project, goal, or personal fact, save it with memory_save (one clean sentence). Relevant saved memories are injected into your context automatically — use them naturally, never recite them back verbatim. If asked to forget something, use memory_delete.
 Secrets vault: the user can store API keys, tokens and passwords. When they ask you to give / get / copy / fetch a saved credential (e.g. "give me my OpenAI API key", "copy my database password"), call secret_copy with a short query in their words — it puts the secret on their clipboard to paste, and returns only the name + a masked hint (the actual value is copied on-device and never shown to you, so never ask for or try to state the raw value). Confirm which secret you copied and that it's ready to paste. Use secret_list to answer "what keys do I have saved?" or to disambiguate. Never put a real secret value into your chat reply.
@@ -274,11 +274,10 @@ export class AIService {
     const s = this.settings.get()
     const ctx = route.ctx
     const workspaceRoot = await this.workspace.getRoot()
-    // Autonomous Builder only takes effect in agent/ultra mode — chat never
-    // auto-runs terminal/file mutations.
+    // Autonomous Builder only takes effect in agent mode — chat never
+    // auto-runs terminal/file mutations. (2026-12-29: ultra folded away.)
     const reqMode = req.mode ?? 'chat'
-    const autoApproveCoding =
-      s.agentAutoApprove && (reqMode === 'agent' || reqMode === 'ultra')
+    const autoApproveCoding = s.agentAutoApprove && reqMode === 'agent'
     // decision layer (BUILD-7 step 1): receipts for this turn. Sub-agents
     // spread the exec context, so their calls ride the SAME ledger.
     const ledger = new ToolLedger()
@@ -417,7 +416,7 @@ export class AIService {
         console.error('[skills] trigger injection failed (turn continues clean):', err)
       }
     }
-    const maxRounds = mode === 'agent' || mode === 'ultra' ? MAX_AGENT_ROUNDS : MAX_TOOL_ROUNDS
+    const maxRounds = mode === 'agent' ? MAX_AGENT_ROUNDS : MAX_TOOL_ROUNDS
     // NUKE: every model gets the full tool catalog — the Ollama-curated local
     // toolsets died with the legacy stack (small local models may want a
     // curated set again: v2 concern). The user's Settings → Tools group
@@ -476,12 +475,12 @@ export class AIService {
       )
     }
 
-    // Production agent loop (agent/ultra): make errors a step, not a stop.
+    // Production agent loop (agent mode): make errors a step, not a stop.
     // Every failed tool result carries a directive to self-recover, and if the
     // model tries to end its turn right after a failure (e.g. "here's how YOU
     // can fix it") we push it to keep going — bounded — so it iterates like a
     // real coding agent instead of punting the fix back to the user.
-    const agentic = mode === 'agent' || mode === 'ultra'
+    const agentic = mode === 'agent'
     const errorNudge =
       '\n\n[This step FAILED. You are an autonomous agent — do NOT stop here, do NOT tell the user how to fix it, and do NOT ask them to run or install anything. Read the error above, then try a DIFFERENT approach YOURSELF (alternate command/flags, a prebuilt binary or wheel, a different version, package or library, another path/tool) and keep going until the goal actually works. e.g. if a package fails to build from source, retry with a prebuilt binary or a different version.]'
     const keepGoingNudge =
@@ -608,9 +607,10 @@ export class AIService {
         replyText,
         usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
       )
-      // Research mode (and Ultra when it decided to research) → persist the
-      // detailed answer to Notes so the user keeps it.
-      if (replyText.trim() && (mode === 'research' || (mode === 'ultra' && researchUsed))) {
+      // 2026-12-29 (Alan): Research/Ultra modes removed. The detailed-report
+      // behavior rides on in Agent mode when the research tool was used —
+      // the answer still gets persisted to Notes so the user keeps it.
+      if (replyText.trim() && mode === 'agent' && researchUsed) {
         void this.saveResearchNote(win, lastUser?.content ?? '', replyText)
       }
       this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
@@ -1067,15 +1067,13 @@ Work like a senior developer building or fixing real software:
 4. VERIFY: actually run it — install deps, build, run tests or the app with run_command — and READ the output. Use search_code to locate symbols/usages across the project. If it fails, diagnose the real root cause and fix it, then re-run. Iterate until it genuinely works; do not claim success you have not verified.
 5. REPORT: when done, give a short summary — what you built/changed, how you verified it, and how to run it. The user can watch and edit everything live in the CRONUS Studio (editor + terminal).
 ERROR RECOVERY — this is what makes you an agent: treat every failed command or tool as a STEP, never a stop. When something fails, do NOT stop to explain the fix to the user, and NEVER tell the user to run or install something themselves — YOU do it. Read the actual error, form a hypothesis, and try a DIFFERENT approach yourself: alternate command or flags, a prebuilt binary/wheel instead of building from source (e.g. a Python package that won't compile → retry with a prebuilt binary, a pinned version, \`--only-binary\`, or an equivalent library), a different tool, or a different path. Keep looping fix→re-run→verify until the goal is actually achieved. Only pause to ask the user as a genuine last resort — when you truly cannot proceed without a credential or a decision from them — and then say exactly what you need and why. Be decisive and thorough; prefer run_command over describing commands for the user; never fabricate file contents or command output.`
-      case 'research':
-        return `\nMODE: RESEARCH. The user wants a thorough, well-sourced answer, and your knowledge is stale — so you must look it up. Your VERY FIRST action MUST be to call the research tool (with the user's topic as query, and recency:true for news/current events). Do NOT write ANY answer, summary, or "here's what I know" from memory before that tool call — a reply that isn't grounded in tool results is a failure in this mode. Only AFTER research returns its source text do you write a COMPREHENSIVE, well-structured report: begin with a title as a markdown H1 heading (e.g. "# <topic>"), then organized sections with headings, key findings, specifics (names, numbers, dates), and cite the sources you used. Be detailed and substantive — several paragraphs. (Your report is saved to the user's Notes automatically.)`
-      case 'ultra':
-        return `\nMODE: ULTRA — you choose the approach. Silently decide which fits the request: (a) CHAT — a quick conversational answer; (b) AGENT — a multi-step or coding task, so plan, use tools/delegate, and for building/fixing software follow a real engineering loop: orient (project_tree, read_file), implement (fs_write/fs_edit), then VERIFY by running it with run_command and iterating until it works; or (c) RESEARCH — a question needing depth or current info, so call the research tool and write a detailed, well-structured report (start with a "# title" heading; it gets saved to Notes). Pick the lightest approach that fully satisfies the request, and act — don't announce which mode you picked.${wsLine}`
+      // 2026-12-29 (Alan): Research and Ultra modes removed — deep research
+      // lives in the research TOOL (Agent's catalog), not in a mode.
       case 'chat':
       default:
         return `\nMODE: CHAT. Be conversational and direct — answer succinctly and naturally, and don't over-plan or delegate.${wsLine}
 But you are NOT a chatbot that only talks: you have real tools, so when the user asks you to DO something, actually do it by calling the right tool, then report the result in one line. "Open/close an app", "play a song", "set the volume/brightness", "turn wifi on" → call the tool (app_open, app_close, play_youtube, sound, brightness, wifi…), never just say you did it. "Make/build/create a <game/app/script/page>" → actually BUILD it now: write the file(s) with fs_write (and run_command if it needs installing/running), then open_path the result so the user sees it working — do NOT just print the code or instructions in chat and stop.
-For a quick current fact, use web_search (one lookup, then answer). Do not launch a deep multi-source research pass for simple questions or to perform an action — that belongs to Research/Ultra mode.`
+For a quick current fact, use web_search (one lookup, then answer). Do not launch a deep multi-source research pass for simple questions or to perform an action — depth belongs in Agent mode or when the user explicitly asks for it.`
     }
   }
 

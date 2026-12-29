@@ -86,16 +86,16 @@ export interface ConversationMeta {
  * How the assistant approaches a turn:
  *  - chat     — conversational, direct answers (still looks up current facts)
  *  - agent    — task execution: plans, uses tools, delegates to sub-agents
- *  - research — always researches, writes a detailed report, saves it to Notes
- *  - ultra    — auto-decides between chat / agent / research per query
+ *
+ *  2026-12-29 (Alan): Research and Ultra modes REMOVED — the decision layer +
+ *  the blueprint skill carry the discipline; deep research lives in Agent's
+ *  tool catalog (the research tool), not in a mode of its own.
  */
-export type AssistantMode = 'chat' | 'agent' | 'research' | 'ultra'
+export type AssistantMode = 'chat' | 'agent'
 
 export const ASSISTANT_MODES: { id: AssistantMode; label: string; hint: string }[] = [
   { id: 'chat', label: 'Chat', hint: 'Conversational, quick answers' },
-  { id: 'agent', label: 'Agent', hint: 'Plans & executes multi-step tasks with tools' },
-  { id: 'research', label: 'Research', hint: 'Deep research → detailed report, saved to Notes' },
-  { id: 'ultra', label: 'Ultra', hint: 'Auto-picks chat, agent, or research per query' }
+  { id: 'agent', label: 'Agent', hint: 'Plans & executes multi-step tasks with tools' }
 ]
 
 export interface ChatRequest {
@@ -495,7 +495,7 @@ export interface Settings {
   location: { lat: number | null; lon: number | null; label: string }
   voice: VoiceSettings
   mediaPlayer: MediaPlayerMode
-  /** how the assistant approaches each turn (chat/agent/research/ultra) */
+  /** how the assistant approaches each turn (chat/agent — 2026-12-29: research/ultra removed) */
   assistantMode: AssistantMode
   /**
    * The agent's project workspace — where files are created/edited when the
@@ -509,7 +509,7 @@ export interface Settings {
    */
   notesFolder: string
   /**
-   * Autonomous Builder: in Agent/Ultra mode, auto-approve the agent's coding
+   * Autonomous Builder: in Agent mode, auto-approve the agent's coding
    * tools (run_command, fs_write, fs_edit, fs_mkdir, fs_move) so it can build a
    * whole project — install packages, scaffold, build, test — without a prompt
    * per step. Off by default; Stop always interrupts. Other sensitive tools
