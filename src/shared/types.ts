@@ -584,6 +584,11 @@ export interface Settings {
    *  Ruling (Alan, 2026-12-29): drag, not typed numbers — "if we make someone
    *  type it in, 100% someone types in more than one 2". */
   hudOrder?: HudCardId[]
+  /** show unmeasurable adapters (e.g. the Intel motherboard iGPU — WMI lists it
+   *  but reports no load/temp) on the GPU card. Missing = ON, like every other
+   *  HUD switch. Alan 2026-12-29: "if not I dont want it at all" — hence the
+   *  toggle exists rather than a silent filter. */
+  hudShowIntegratedGpu?: boolean
   /** temperature unit for the HUD (weather + hardware temps); the services
    *  always report Celsius — conversion happens at display time */
   tempUnit?: 'C' | 'F'

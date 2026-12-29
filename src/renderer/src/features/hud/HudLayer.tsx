@@ -106,19 +106,29 @@ export function HudLayer(): React.JSX.Element {
         <MeterBar value={cpuLoad} danger={cpuLoad > 90} />
       </StatCard>
     ),
-    gpu: (delay) => (
-      <StatCard title="GPU" delay={delay}>
-        {!stats || stats.gpus.length === 0 ? (
-          <SubValue>detecting…</SubValue>
-        ) : (
-          <div className="flex flex-col gap-2.5">
-            {stats.gpus.map((gpu, i) => (
-              <GpuRow key={`${gpu.model}-${i}`} gpu={gpu} tempUnit={unit} />
-            ))}
-          </div>
-        )}
-      </StatCard>
-    ),
+    gpu: (delay) => {
+      // settings.hudShowIntegratedGpu (missing = ON): when off, adapters with no
+      // live readings at all (no load AND no temp — e.g. the Intel motherboard
+      // iGPU, which WMI lists but never measures) drop off the card. The 5090
+      // always has live nvidia-smi data, so it can never be filtered out.
+      const showIGPU = settings.hudShowIntegratedGpu !== false
+      const gpus = showIGPU
+        ? stats?.gpus ?? []
+        : (stats?.gpus ?? []).filter((g) => g.load != null || g.temp != null)
+      return (
+        <StatCard title="GPU" delay={delay}>
+          {!stats || gpus.length === 0 ? (
+            <SubValue>detecting…</SubValue>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {gpus.map((gpu, i) => (
+                <GpuRow key={`${gpu.model}-${i}`} gpu={gpu} tempUnit={unit} />
+              ))}
+            </div>
+          )}
+        </StatCard>
+      )
+    },
     memory: (delay) => (
       <StatCard title="Memory" delay={delay}>
         <BigValue>{stats ? formatBytes(stats.mem.used) : '—'}</BigValue>
