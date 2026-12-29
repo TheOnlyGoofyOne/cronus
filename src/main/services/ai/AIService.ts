@@ -39,6 +39,7 @@ import type { WorkspaceService } from '../WorkspaceService'
 import { skillNames } from '../skills/skillsPaths'
 import type { McpClientService } from '../mcp/McpClientService'
 import { ToolLedger } from './decision/ledger'
+import { formatClaimFlags } from './decision/gate'
 
 const MAX_TOOL_ROUNDS = 12
 /** agent/ultra can chain many more tool rounds — building a project needs them.
@@ -239,6 +240,9 @@ export class AIService {
     const reqMode = req.mode ?? 'chat'
     const autoApproveCoding =
       s.agentAutoApprove && (reqMode === 'agent' || reqMode === 'ultra')
+    // decision layer (BUILD-7 step 1): receipts for this turn. Sub-agents
+    // spread the exec context, so their calls ride the SAME ledger.
+    const ledger = new ToolLedger()
     const execCtx: ToolExecContext = {
       win,
       requestId: req.requestId,
@@ -248,9 +252,7 @@ export class AIService {
       workspaceRoot,
       autoApproveCoding,
       editFailures: new Map(),
-      // decision layer (BUILD-7 step 1): receipts for this turn. Sub-agents
-      // spread this context, so their calls ride the SAME ledger.
-      ledger: new ToolLedger()
+      ledger
     }
 
     const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')
@@ -465,15 +467,26 @@ export class AIService {
         }
         messages.push({ role: 'tool-results', results })
       }
+      // DECISION LAYER (BUILD-7 step 3): CLAIM GATE, FLAG MODE. Scan the final
+      // text for completion claims; a claim without a ledger receipt gets a
+      // visible warning attached as the final token delta — both surfaces
+      // render it live (emit mirrors to the portal). The PERSISTED transcript
+      // stays CLEAN: flags ride the live stream only, never memory.append
+      // (v1 tradeoff: reloaded history won't show flags — noted in build log).
+      // The aborted path deliberately skips the gate: a stopped turn is the
+      // user's own decision, not a claim to adjudicate.
+      const replyText = fullText
+      const claimFlags = formatClaimFlags(replyText, ledger)
+      if (claimFlags) emit('\n\n' + claimFlags)
       this.memory.append(
         'assistant',
-        fullText,
+        replyText,
         usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
       )
       // Research mode (and Ultra when it decided to research) → persist the
       // detailed answer to Notes so the user keeps it.
-      if (fullText.trim() && (mode === 'research' || (mode === 'ultra' && researchUsed))) {
-        void this.saveResearchNote(win, lastUser?.content ?? '', fullText)
+      if (replyText.trim() && (mode === 'research' || (mode === 'ultra' && researchUsed))) {
+        void this.saveResearchNote(win, lastUser?.content ?? '', replyText)
       }
       this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
     } catch (err) {
