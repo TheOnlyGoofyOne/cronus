@@ -146,7 +146,7 @@ export function SessionLibrary(): React.JSX.Element {
     <>
       {/* the rail — hidden collapses to the edge tab */}
       <div
-        className={`absolute inset-y-0 right-0 z-10 flex flex-col border-l border-white/5 bg-black/25 backdrop-blur-md transition-all duration-300 ${
+        className={`absolute bottom-0 right-0 top-11 z-10 flex flex-col border-l border-white/5 bg-black/25 backdrop-blur-md transition-all duration-300 ${
           libraryOpen ? '' : 'pointer-events-none translate-x-full opacity-0'
         }`}
         style={{ width }}
