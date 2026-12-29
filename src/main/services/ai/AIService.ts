@@ -38,6 +38,7 @@ import type { MemoryService } from '../MemoryService'
 import type { WorkspaceService } from '../WorkspaceService'
 import { skillNames } from '../skills/skillsPaths'
 import type { McpClientService } from '../mcp/McpClientService'
+import { ToolLedger } from './decision/ledger'
 
 const MAX_TOOL_ROUNDS = 12
 /** agent/ultra can chain many more tool rounds — building a project needs them.
@@ -246,7 +247,10 @@ export class AIService {
       depth: 0,
       workspaceRoot,
       autoApproveCoding,
-      editFailures: new Map()
+      editFailures: new Map(),
+      // decision layer (BUILD-7 step 1): receipts for this turn. Sub-agents
+      // spread this context, so their calls ride the SAME ledger.
+      ledger: new ToolLedger()
     }
 
     const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')
@@ -630,6 +634,7 @@ export class AIService {
     const outcomes: ToolOutcome[] = []
     for (const call of calls) {
       if (signal.aborted) {
+        ctx.ledger?.record({ callId: call.id, tool: call.name, summary: '', status: 'interrupted', at: Date.now() })
         outcomes.push({ id: call.id, name: call.name, result: 'Interrupted.', isError: true })
         continue
       }
@@ -649,6 +654,7 @@ export class AIService {
         if (!approved) {
           this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'denied', summary, agent })
           this.memory.audit(call.name, summary, 'denied')
+          ctx.ledger?.record({ callId: call.id, tool: call.name, summary, status: 'denied', at: Date.now() })
           outcomes.push({
             id: call.id,
             name: call.name,
@@ -663,11 +669,13 @@ export class AIService {
         const result = await this.executeWithTimeout(call, ctx)
         this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'ok', summary, agent })
         this.memory.audit(call.name, summary, 'ok')
+        ctx.ledger?.record({ callId: call.id, tool: call.name, summary, status: 'ok', at: Date.now() })
         outcomes.push({ id: call.id, name: call.name, result })
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
         this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'error', summary, agent })
         this.memory.audit(call.name, summary, 'error')
+        ctx.ledger?.record({ callId: call.id, tool: call.name, summary, status: 'error', at: Date.now() })
         outcomes.push({ id: call.id, name: call.name, result: `Error: ${message}`, isError: true })
       }
     }

@@ -59,6 +59,9 @@ export interface ToolExecContext {
   autoApproveCoding?: boolean
   /** per-file fs_edit failure counts — used to nudge weak models to fs_write */
   editFailures?: Map<string, number>
+  /** decision layer (BUILD-7 step 1): every call is recorded here; sub-agent
+   *  contexts spread the parent, so their receipts land in the same ledger */
+  ledger?: import('../ai/decision/ledger').ToolLedger
 }
 
 export interface ToolSpec {
