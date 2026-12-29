@@ -2687,6 +2687,8 @@ export function SettingsPanel(): React.JSX.Element {
                                       )
                                     })}
                                   </Reorder.Group>
+                                  {rowById.get('hud-gpu-integrated') != null &&
+                                    renderRow(rowById.get('hud-gpu-integrated')!)}
                                   {rowById.get('hud-weather-location') != null &&
                                     renderRow(rowById.get('hud-weather-location')!)}
                                 </>
