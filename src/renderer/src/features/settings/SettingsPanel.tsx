@@ -24,7 +24,7 @@ import { THEMES } from '@/core/theme/themes'
 import { AVATAR_IDS, AVATARS } from '@/features/avatar/avatars'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import { useSystemStore } from '@/core/stores/useSystemStore'
-import { CARD_CATALOG, cardEnabled, formatTemp, railOrder } from '@/features/hud/cards'
+import { CARD_CATALOG, cardEnabled, railOrder } from '@/features/hud/cards'
 import { useUIStore } from '@/core/stores/useUIStore'
 import { useNotificationStore } from '@/core/stores/useNotificationStore'
 import { useVoiceStore } from '@/features/voice/useVoiceStore'
@@ -111,9 +111,6 @@ export function SettingsPanel(): React.JSX.Element {
   const activePanel = useUIStore((s) => s.activePanel)
   const setPanel = useUIStore((s) => s.setPanel)
   const { settings, update } = useSettingsStore()
-  // live weather for the compact readout in the Weather Location row (Alan,
-  // 2026-12-29): the row shows what the card shows, minimized to fit
-  const weather = useSystemStore((s) => s.weather)
   const [search, setSearch] = useState('')
   const [activeGroup, setActiveGroup] = useState<GroupId>('personal') // matches GROUPS[0] — Personalization leads
   // CRN-4 SPINE 2 (rulings 5, 9): the workspaceRoot / notesFolder settings are
@@ -2418,24 +2415,6 @@ export function SettingsPanel(): React.JSX.Element {
                     {u === 'C' ? '°C' : '°F'}
                   </button>
                 ))}
-                {loc.label && (
-                  <span className="truncate font-mono text-[10px] text-dim">
-                    saved: {loc.label}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="font-ui text-[11px] text-dim">Now</span>
-                {weather ? (
-                  <span
-                    className="truncate font-mono text-[10px] text-body"
-                    title={`feels like ${formatTemp(weather.feelsLikeC, settings.tempUnit ?? 'C')} · wind ${weather.windKph} kph · humidity ${weather.humidity}%`}
-                  >
-                    {formatTemp(weather.tempC, settings.tempUnit ?? 'C')} · {weather.description}
-                  </span>
-                ) : (
-                  <span className="font-mono text-[10px] text-dim">waiting for the weather poll…</span>
-                )}
               </div>
               {geocodeError && (
                 <p className="font-ui text-[10px] text-red-300">{geocodeError}</p>
@@ -2450,7 +2429,7 @@ export function SettingsPanel(): React.JSX.Element {
     // "Add MCP Peer" button froze its form to null and painted nothing). The
     // eslint-disable stays ONLY as a guard against future accidental deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, update, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting, libForm, libFormEditing, libAddError, cityQuery, geocodeBusy, geocodeError, weather])
+  }, [settings, update, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting, libForm, libFormEditing, libAddError, cityQuery, geocodeBusy, geocodeError])
 
   const query = search.trim().toLowerCase()
   const searching = query.length > 0
