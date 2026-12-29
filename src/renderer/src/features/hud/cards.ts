@@ -12,6 +12,7 @@ export const CARD_CATALOG: { id: HudCardId; label: string }[] = [
   { id: 'memory', label: 'Memory' },
   { id: 'network', label: 'Network' },
   { id: 'clock', label: 'Clock' },
+  { id: 'calendar', label: 'Calendar' },
   { id: 'usage', label: 'Usage' },
   { id: 'weather', label: 'Weather' },
   { id: 'battery', label: 'Battery' }
@@ -30,4 +31,19 @@ export function formatTemp(tempC: number, unit: 'C' | 'F'): string {
   return unit === 'F'
     ? `${Math.round((tempC * 9) / 5 + 32)}°F`
     : `${Math.round(tempC)}°C`
+}
+
+/**
+ * The effective rail order: the user's saved order first (unknown and
+ * duplicated ids dropped), then any catalog cards they have never ordered —
+ * so a card added in a later build slots in without touching saved orders.
+ */
+export function railOrder(hudOrder: HudCardId[] | undefined): HudCardId[] {
+  const known = new Set(CARD_CATALOG.map((c) => c.id))
+  const ordered: HudCardId[] = []
+  for (const id of hudOrder ?? []) {
+    if (known.has(id) && !ordered.includes(id)) ordered.push(id)
+  }
+  const missing = CARD_CATALOG.map((c) => c.id).filter((id) => !ordered.includes(id))
+  return [...ordered, ...missing]
 }

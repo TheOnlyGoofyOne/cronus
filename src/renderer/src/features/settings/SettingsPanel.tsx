@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { motion, AnimatePresence, Reorder } from 'framer-motion'
 import {
   VOICE_LANGUAGES,
   type GithubIdentity,
+  type HudCardId,
   type LibraryModel,
   type ModelConnection,
   type ModelLibrary,
@@ -23,7 +24,7 @@ import { THEMES } from '@/core/theme/themes'
 import { AVATAR_IDS, AVATARS } from '@/features/avatar/avatars'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import { useSystemStore } from '@/core/stores/useSystemStore'
-import { CARD_CATALOG, cardEnabled } from '@/features/hud/cards'
+import { CARD_CATALOG, cardEnabled, railOrder } from '@/features/hud/cards'
 import { useUIStore } from '@/core/stores/useUIStore'
 import { useNotificationStore } from '@/core/stores/useNotificationStore'
 import { useVoiceStore } from '@/features/voice/useVoiceStore'
@@ -125,6 +126,13 @@ export function SettingsPanel(): React.JSX.Element {
   const [cityQuery, setCityQuery] = useState('')
   const [geocodeBusy, setGeocodeBusy] = useState(false)
   const [geocodeError, setGeocodeError] = useState<string | null>(null)
+  // HUD drag-reorder (Alan, 2026-12-29): local copy of the order while a drag
+  // is in flight; committed to settings.hudOrder on drop. Ruling: drag, not
+  // typed numbers — "if we make someone type it in, 100% someone types in
+  // more than one 2".
+  const [hudDragIds, setHudDragIds] = useState<HudCardId[]>([])
+  const [hudDragging, setHudDragging] = useState(false)
+  const hudDragIdsRef = useRef<HudCardId[]>([])
   const refreshPortal = (): void => {
     void window.cronus.portal.status().then(setPortalStatus)
   }
@@ -2291,30 +2299,27 @@ export function SettingsPanel(): React.JSX.Element {
           </select>
         )
       },
-      // ── HUD Cards (CRN-3) ─ one row per catalog card in rail order. The
-      // catalog (features/hud/cards.ts) is the single source: a future card
-      // gets its switch here for free, the rail picks it up in HudLayer.
-      ...CARD_CATALOG.filter((c) => c.id !== 'weather').map((card) => ({
-        id: `hud-${card.id}`,
-        label: card.label,
-        group: 'hud' as const,
-        keywords: `hud card ${card.id} telemetry rail widget show hide toggle`,
-        render: () =>
-          toggle(cardEnabled(settings.hudCards, card.id), (v) =>
-            void update({ hudCards: { ...settings.hudCards, [card.id]: v } })
-          )
-      })),
-      {
-        id: 'hud-weather',
-        label: 'Weather',
-        group: 'hud',
-        hint: 'Live conditions for your city. Until you set one, it geolocates by IP.',
-        keywords: 'hud card weather forecast rain temperature show hide toggle',
-        render: () =>
-          toggle(cardEnabled(settings.hudCards, 'weather'), (v) =>
-            void update({ hudCards: { ...settings.hudCards, weather: v } })
-          )
-      },
+      // ── HUD Cards (CRN-3) ─ one row per catalog card, in RAIL order (the
+      // saved hudOrder, same list the rail renders). The catalog
+      // (features/hud/cards.ts) is the single source: a future card gets its
+      // switch here for free, the rail picks it up in HudLayer.
+      ...railOrder(settings.hudOrder).map((id) => {
+        const card = CARD_CATALOG.find((c) => c.id === id)!
+        return {
+          id: `hud-${card.id}`,
+          label: card.label,
+          group: 'hud' as const,
+          hint:
+            card.id === 'weather'
+              ? 'Live conditions for your city. Until you set one, it geolocates by IP.'
+              : undefined,
+          keywords: `hud card ${card.id} telemetry rail widget show hide toggle reorder drag order`,
+          render: () =>
+            toggle(cardEnabled(settings.hudCards, card.id), (v) =>
+              void update({ hudCards: { ...settings.hudCards, [card.id]: v } })
+            )
+        }
+      }),
       {
         id: 'hud-weather-location',
         label: 'Weather Location & Units',
@@ -2627,27 +2632,77 @@ export function SettingsPanel(): React.JSX.Element {
                           </div>
                         </div>
                         <div className="rounded-2xl border border-white/5 bg-white/[0.02]">
-                          {(() => {
-                            const shownRows = groupRows.filter(
-                              (r) =>
-                                !(r.id === 'mcp-add' && mcpFormOpen) &&
-                                !(r.id === `mcp-${mcpFormEditing}` && mcpFormOpen) &&
-                                !(r.id === 'stt-custom-add' && sttFormOpen) &&
-                                !(r.id === 'tts-custom-add' && ttsFormOpen) &&
-                                !(r.id === 'conn-add' && connFormOpen) &&
-                                !(r.id === 'lib-add' && libFormOpen)
-                            )
-                            return shownRows.map((r, i) => (
-                              <div key={r.id}>
-                                {subHeadingFor(shownRows, i) && (
-                                  <p className="border-b border-white/5 px-4 pb-1.5 pt-3 font-ui text-[9px] font-bold uppercase tracking-[0.2em] text-dim">
-                                    {subHeadingFor(shownRows, i)}
-                                  </p>
-                                )}
-                                {renderRow(r)}
-                              </div>
-                            ))
-                          })()}
+                          {g.id === 'hud' && !searching ? (
+                            (() => {
+                              // drag-reorder (Alan, 2026-12-29): the card rows are
+                              // a Reorder list in rail order; the location row stays
+                              // put below. Drag is disabled while searching —
+                              // reordering a filtered list is how orders get corrupted.
+                              const rowById = new Map(rows.map((r) => [r.id, r]))
+                              const values =
+                                hudDragging && hudDragIds.length > 0
+                                  ? hudDragIds
+                                  : railOrder(settings.hudOrder)
+                              return (
+                                <>
+                                  <Reorder.Group
+                                    as="div"
+                                    axis="y"
+                                    values={values}
+                                    onReorder={(ids) => {
+                                      const next = ids as HudCardId[]
+                                      setHudDragIds(next)
+                                      hudDragIdsRef.current = next
+                                    }}
+                                  >
+                                    {values.map((id) => {
+                                      const row = rowById.get(`hud-${id}`)
+                                      if (!row) return null
+                                      return (
+                                        <Reorder.Item
+                                          key={id}
+                                          value={id}
+                                          as="div"
+                                          onDragStart={() => setHudDragging(true)}
+                                          onDragEnd={() => {
+                                            setHudDragging(false)
+                                            void update({ hudOrder: hudDragIdsRef.current })
+                                          }}
+                                          className="cursor-grab active:cursor-grabbing"
+                                        >
+                                          {renderRow(row)}
+                                        </Reorder.Item>
+                                      )
+                                    })}
+                                  </Reorder.Group>
+                                  {rowById.get('hud-weather-location') != null &&
+                                    renderRow(rowById.get('hud-weather-location')!)}
+                                </>
+                              )
+                            })()
+                          ) : (
+                            (() => {
+                              const shownRows = groupRows.filter(
+                                (r) =>
+                                  !(r.id === 'mcp-add' && mcpFormOpen) &&
+                                  !(r.id === `mcp-${mcpFormEditing}` && mcpFormOpen) &&
+                                  !(r.id === 'stt-custom-add' && sttFormOpen) &&
+                                  !(r.id === 'tts-custom-add' && ttsFormOpen) &&
+                                  !(r.id === 'conn-add' && connFormOpen) &&
+                                  !(r.id === 'lib-add' && libFormOpen)
+                              )
+                              return shownRows.map((r, i) => (
+                                <div key={r.id}>
+                                  {subHeadingFor(shownRows, i) && (
+                                    <p className="border-b border-white/5 px-4 pb-1.5 pt-3 font-ui text-[9px] font-bold uppercase tracking-[0.2em] text-dim">
+                                      {subHeadingFor(shownRows, i)}
+                                    </p>
+                                  )}
+                                  {renderRow(r)}
+                                </div>
+                              ))
+                            })()
+                          )}
                         </div>
                         {groupRows.some((r) => r.id === 'mcp-add' && mcpFormOpen) &&
                           renderRow(groupRows.find((r) => r.id === 'mcp-add')!)}

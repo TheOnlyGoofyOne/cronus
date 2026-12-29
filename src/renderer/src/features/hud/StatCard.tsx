@@ -8,11 +8,14 @@ interface StatCardProps {
   title: string
   children: ReactNode
   delay?: number
+  /** tap-to-open action (calendar card). framer-motion's onTap cancels
+   *  itself when the pointer moved into a drag, so a drag never fires it. */
+  onTap?: () => void
 }
 
 /** A draggable holographic stat card with the signature bracket frame. The
  *  avatar can pick it up too: she drives the same motion values a drag does. */
-export function StatCard({ title, children, delay = 0 }: StatCardProps): React.JSX.Element {
+export function StatCard({ title, children, delay = 0, onTap }: StatCardProps): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const x = useMotionValue(0)
   const y = useMotionValue(0)
@@ -33,8 +36,9 @@ export function StatCard({ title, children, delay = 0 }: StatCardProps): React.J
       dragMomentum={false}
       whileDrag={{ scale: 1.04, zIndex: 40 }}
       onDragStart={() => stageBridge.userGrabbed(id)}
+      onTap={onTap}
       style={{ x, y, scale, rotate, rotateY, transformPerspective: 900 }}
-      className="glass glass-hover brackets w-52 cursor-grab px-4 py-3 active:cursor-grabbing"
+      className={`glass glass-hover brackets w-52 px-4 py-3 ${onTap ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`}
       initial={{ opacity: 0, y: 14, filter: 'blur(8px)' }}
       animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
       transition={{ delay, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}

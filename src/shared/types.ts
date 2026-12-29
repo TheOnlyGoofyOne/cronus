@@ -521,6 +521,7 @@ export type HudCardId =
   | 'memory'
   | 'network'
   | 'clock'
+  | 'calendar'
   | 'usage'
   | 'weather'
   | 'battery'
@@ -560,6 +561,11 @@ export interface Settings {
    * a card only leaves the rail when explicitly toggled off.
    */
   hudCards?: Partial<Record<HudCardId, boolean>>
+  /** user-chosen rail order (drag-reorder in Settings → HUD Cards). Missing
+   *  or unknown ids fall back to catalog order — new cards slot in after.
+   *  Ruling (Alan, 2026-12-29): drag, not typed numbers — "if we make someone
+   *  type it in, 100% someone types in more than one 2". */
+  hudOrder?: HudCardId[]
   /** temperature unit for the HUD (weather + hardware temps); the services
    *  always report Celsius — conversion happens at display time */
   tempUnit?: 'C' | 'F'
