@@ -68,10 +68,14 @@ export function UsageCard({ delay = 0.4 }: { delay?: number }): React.JSX.Elemen
         </SubValue>
 
         {/* hover-expand: the month bar graph — curiosity gets the popover.
-            Alan 12-30: the popover wears the SAME glass recipe as the cards —
-            the old black/85 wash mismatched and let the cards behind bleed through. */}
+            Alan 12-30: SOLID background, no transparency — the glass recipe's
+            72% opacity still let the cards behind bleed through and it read
+            weird over them. Same colors as the cards, just opaque. */}
         {hover && (
-          <div className="glass absolute left-0 top-full z-50 mt-1.5 w-52 p-3">
+          <div
+            className="absolute left-0 top-full z-50 mt-1.5 w-52 rounded-2xl border p-3 shadow-2xl"
+            style={{ background: 'var(--bg-elevated)', borderColor: 'var(--accent-dim)' }}
+          >
             {months.length === 0 ? (
               <p className="font-ui text-[11px] text-dim">no usage recorded yet</p>
             ) : (
