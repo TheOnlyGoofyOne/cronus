@@ -40,10 +40,41 @@ function tailOf(text: string): string {
   return text.length > TAIL_BYTES ? text.slice(-TAIL_BYTES) : text
 }
 
+/** Basalt brain for workers — the SAME resident model Cronus rides (:8080).
+ *  Never let a worker pull a second model onto the GPU (VRAM law, Alan
+ *  2026-12-29): opencode got a `basalt` provider added to its global config;
+ *  claude rides the LiteLLM bridge at D:\Running_Tools\claude-bridge (:4000)
+ *  which translates Anthropic wire format to Basalt's OpenAI format. */
+const WORKER_BRAIN = { opencodeModel: 'basalt/qwen4', claudeBaseUrl: 'http://127.0.0.1:4000', claudeKey: 'sk-local-bridge', claudeModel: 'qwen4' }
+const BRIDGE_DOWN =
+  'Error: the claude bridge is not running (http://127.0.0.1:4000). Start it with \n' +
+  'D:\\Running_Tools\\claude-bridge\\start-bridge.bat (LiteLLM :4000 -> Basalt :8080, resident brain).\n' +
+  'Do NOT fall back to any other model — a worker must never load a second model onto the GPU.'
+
+async function bridgeUp(): Promise<boolean> {
+  try {
+    const res = await fetch(WORKER_BRAIN.claudeBaseUrl + '/health/liveness', {
+      signal: AbortSignal.timeout(3000)
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
 /** Windows-safe command line: the task is one quoted argument, inner quotes doubled */
-function buildCommand(harness: 'opencode' | 'claude', task: string): string {
+function buildCommand(harness: 'opencode' | 'claude', task: string): { command: string; env?: NodeJS.ProcessEnv } {
   const quoted = `"${task.replace(/"/g, '""')}"`
-  return harness === 'opencode' ? `opencode run ${quoted}` : `claude -p ${quoted}`
+  if (harness === 'opencode') return { command: `opencode run --model ${WORKER_BRAIN.opencodeModel} ${quoted}` }
+  return {
+    command: `claude -p ${quoted}`,
+    env: {
+      ...process.env,
+      ANTHROPIC_BASE_URL: WORKER_BRAIN.claudeBaseUrl,
+      ANTHROPIC_API_KEY: WORKER_BRAIN.claudeKey,
+      ANTHROPIC_MODEL: WORKER_BRAIN.claudeModel
+    }
+  }
 }
 
 export function delegationTools(): ToolSpec[] {
@@ -72,17 +103,20 @@ export function delegationTools(): ToolSpec[] {
         const harness = a.harness === 'claude' ? 'claude' : 'opencode'
         const task = String(a.task ?? '').trim()
         if (!task) return 'Error: task is required.'
+        if (harness === 'claude' && !(await bridgeUp())) return BRIDGE_DOWN
         const cwd = String(a.cwd ?? '').trim() || ctx.workspaceRoot || process.cwd()
         if (!existsSync(cwd)) return `Error: cwd does not exist: ${cwd}`
         if (!existsSync(LOG_DIR)) mkdirSync(LOG_DIR, { recursive: true })
         const id = randomUUID().slice(0, 8)
         const logPath = join(LOG_DIR, `${harness}-${id}.log`)
         writeFileSync(logPath, `# ${harness} delegation ${id}\n# cwd: ${cwd}\n# task: ${task}\n\n`, 'utf8')
-        const child = spawn('cmd.exe', ['/c', buildCommand(harness, task)], {
+        const { command, env } = buildCommand(harness, task)
+        const child = spawn('cmd.exe', ['/c', command], {
           cwd,
           detached: true,
           stdio: ['ignore', 'pipe', 'pipe'],
-          windowsHide: true
+          windowsHide: true,
+          env
         })
         const job: DelegationJob = {
           id,
