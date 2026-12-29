@@ -19,6 +19,7 @@ import type {
   VoiceLanguageId
 } from '@shared/types'
 import { buildPersonaPrompt } from '@shared/personality'
+import { compactBudgets } from '@shared/compaction'
 import type {
   AgentEvent,
   AgentMessage,
@@ -50,6 +51,38 @@ const MAX_SUBAGENT_ROUNDS = 10
 /** how many times the loop will push a stalling agent to keep fixing a failure */
 const KEEP_GOING_CAP = 3
 const APPROVAL_TIMEOUT_MS = 120_000
+
+/** UNIFY WINDOWS (BUILD-7 step 4.5): legacy safety slice when the active
+ *  model's context window is still unknown (fresh app, no receipt yet) —
+ *  the same 30-message fallback the renderer carried before COMPACT-1. */
+const WINDOW_FALLBACK_SLICE = 30
+/** law 5 anti-thrash: consecutive summarizer failures before the window
+ *  policy falls back to plain trims only (same counter rule as the renderer) */
+const WINDOW_COMPACT_MAX_ATTEMPTS = 2
+
+const estimateMsgTokens = (content: string | undefined): number =>
+  Math.ceil((content?.length ?? 0) / 4)
+
+type PlainAgentMessage = Extract<
+  AgentMessage,
+  { role: 'user' | 'assistant' | 'system' }
+>
+
+/** walk backwards from the newest message, keeping newest-first while it fits
+ *  the budget (always keeps at least the newest message) — the AIService twin
+ *  of the renderer's budgetTrim, same house estimator (+8 wire overhead) */
+function windowBudgetTrim(messages: PlainAgentMessage[], budget: number): PlainAgentMessage[] {
+  const kept: PlainAgentMessage[] = []
+  let used = 0
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    const cost = estimateMsgTokens(m.content) + 8
+    if (used + cost > budget && kept.length > 0) break
+    kept.unshift(m)
+    used += cost
+  }
+  return kept
+}
 
 /** COMPACT-6 (knob 1, per-turn cost): one heavy tool result must not be able
  *  to balloon the context window. Keep head + tail, mark the middle trimmed.
@@ -142,6 +175,8 @@ export class AIService {
   private readonly provider: AIProvider = openaiProvider
 
   private readonly inflight = new Map<string, AbortController>()
+  /** UNIFY WINDOWS law 5: consecutive window-policy summarizer failures */
+  private windowCompactFailures = 0
   private readonly pendingApprovals = new Map<
     string,
     { tool: string; resolve: (approved: boolean) => void }
@@ -299,7 +334,9 @@ export class AIService {
       console.error('[ai] summary load failed:', err)
     }
 
-    const messages: AgentMessage[] = [...req.messages]
+    // UNIFY WINDOWS (step 4.5): window policy at the chokepoint — no surface
+    // can ride an unbounded array into the provider (see enforceWindowPolicy)
+    const messages: AgentMessage[] = await this.enforceWindowPolicy([...req.messages])
     // Reply language = the language of the user's LATEST message: Devanagari →
     // Hindi, otherwise English. PURELY message-based so an English query always
     // gets an English reply (even mid-conversation after Hindi turns, and
@@ -511,6 +548,75 @@ export class AIService {
     } finally {
       this.inflight.delete(req.requestId)
     }
+  }
+
+  /**
+   * UNIFY WINDOWS (BUILD-7 step 4.5, per Alan): the context-window policy
+   * lives HERE — at the single chokepoint every surface rides — so no
+   * unbounded message array can ever reach the provider. The desktop
+   * renderer trims its own history before sending (same knobs, same
+   * estimator), so this is a NO-OP for it; the portal sends its raw array
+   * every turn and gets measured, trimmed and summarized instead of riding
+   * unbounded into the model. Law 2 (summary + verbatim tail) and law 5
+   * (anti-thrash: after WINDOW_COMPACT_MAX_ATTEMPTS failures, plain trims
+   * only) are enforced here too. Tool-loop messages (assistant-tools /
+   * tool-results) are never split — the policy only enforces on plain chat
+   * arrays. Renderer-side trim removal is a deliberate follow-up, not part
+   * of this step (one variable per edit).
+   */
+  private async enforceWindowPolicy(messages: AgentMessage[]): Promise<AgentMessage[]> {
+    const plain = messages.filter(
+      (m): m is PlainAgentMessage => m.role === 'user' || m.role === 'assistant' || m.role === 'system'
+    )
+    // arrays carrying tool-loop structure are mid-turn reconstructions —
+    // trimming could split a call from its results; leave them alone
+    if (plain.length !== messages.length) return messages
+
+    const total = plain.reduce((sum, m) => sum + estimateMsgTokens(m.content) + 8, 0)
+    const s = this.settings.get()
+    const lib = s.modelLibrary
+    const libModel = lib?.activeModelId
+      ? lib.models.find((m) => m.id === lib.activeModelId)
+      : undefined
+    const windowTokens = libModel && libModel.contextWindow > 0 ? libModel.contextWindow : 0
+
+    if (windowTokens <= 0) {
+      // window still unknown (fresh app, no receipt) — legacy safety slice
+      return plain.length > WINDOW_FALLBACK_SLICE
+        ? plain.slice(-WINDOW_FALLBACK_SLICE)
+        : messages
+    }
+
+    const { budget, keep } = compactBudgets(windowTokens)
+    if (total <= budget) return messages
+
+    // law 2: newest messages that fit the keep budget ride verbatim; the older
+    // rest is summarized into the session record (compactConversation also
+    // writes the handoff archive + compaction notice)
+    const tail = windowBudgetTrim(plain, Math.min(budget, keep))
+    const evicted = plain.slice(0, plain.length - tail.length)
+    // eslint-disable-next-line no-console
+    console.info(
+      `[window-policy] over budget ~${total}/${budget} tokens (window ${windowTokens}) — ` +
+        `summarizing ${evicted.length} messages, keeping ${tail.length} verbatim`
+    )
+
+    if (this.windowCompactFailures >= WINDOW_COMPACT_MAX_ATTEMPTS) {
+      // law 5 anti-thrash: the summarizer keeps failing — plain trim only
+      return windowBudgetTrim(plain, budget)
+    }
+    const res = await this.compactConversation(
+      evicted
+        .filter((m) => m.content.trim())
+        .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
+    )
+    if (res.ok) {
+      this.windowCompactFailures = 0
+      return tail
+    }
+    this.windowCompactFailures += 1
+    console.error(`[window-policy] summarizer failed: ${res.error ?? 'unknown'} — plain trim`)
+    return windowBudgetTrim(plain, budget)
   }
 
   abort(requestId: string): void {
