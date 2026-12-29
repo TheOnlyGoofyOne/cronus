@@ -35,6 +35,7 @@ import type {
   ScheduleMeta,
   NotificationPayload,
   PluginManifest,
+  ProjectFolderMeta,
   SecretInput,
   SecretMeta,
   Settings,
@@ -106,7 +107,21 @@ export const cronusApi = {
     delete: (id: number): Promise<{ activeId: number; messages: ChatMessage[] }> =>
       ipcRenderer.invoke(IPC.SESSIONS_DELETE, id),
     rename: (id: number, title: string): Promise<void> =>
-      ipcRenderer.invoke(IPC.SESSIONS_RENAME, id, title)
+      ipcRenderer.invoke(IPC.SESSIONS_RENAME, id, title),
+    /** CRN-4: file a chat into a project folder (null = unfiled) */
+    move: (id: number, folderId: number | null): Promise<void> =>
+      ipcRenderer.invoke(IPC.SESSIONS_MOVE, id, folderId)
+  },
+  /** CRN-4: project folders — a folder IS a chat's abilities (territory + grants) */
+  folders: {
+    list: (): Promise<ProjectFolderMeta[]> => ipcRenderer.invoke(IPC.FOLDERS_LIST),
+    create: (name: string, territoryPaths: string[]): Promise<ProjectFolderMeta> =>
+      ipcRenderer.invoke(IPC.FOLDERS_CREATE, name, territoryPaths),
+    rename: (id: number, name: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.FOLDERS_RENAME, id, name),
+    /** DESTRUCTIVE by ruling: deletes the chats inside the folder too */
+    delete: (id: number): Promise<{ activeId: number; messages: ChatMessage[] }> =>
+      ipcRenderer.invoke(IPC.FOLDERS_DELETE, id)
   },
   vault: {
     listMemories: (): Promise<MemoryItem[]> => ipcRenderer.invoke(IPC.MEMORY_LIST),

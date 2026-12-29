@@ -79,6 +79,13 @@ export const IPC = {
   SESSIONS_SWITCH: 'sessions:switch',
   SESSIONS_DELETE: 'sessions:delete',
   SESSIONS_RENAME: 'sessions:rename',
+  /** CRN-4: file a chat into a project folder (null = unfiled) */
+  SESSIONS_MOVE: 'sessions:move',
+  /** CRN-4: project folders — folders carry abilities (territory + grants) */
+  FOLDERS_LIST: 'folders:list',
+  FOLDERS_CREATE: 'folders:create',
+  FOLDERS_RENAME: 'folders:rename',
+  FOLDERS_DELETE: 'folders:delete',
   MEMORY_LIST: 'vault:memory-list',
   MEMORY_ADD: 'vault:memory-add',
   MEMORY_DELETE: 'vault:memory-delete',

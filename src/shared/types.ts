@@ -80,6 +80,28 @@ export interface ConversationMeta {
   title: string
   updatedAt: string
   messageCount: number
+  /** CRN-4 (2026-12-29): the project folder this chat is filed in; null = unfiled
+   *  (unfiled chats run at chat+web-search level with zero reach) */
+  folderId: number | null
+}
+
+/**
+ * CRN-4 (Alan, 2026-12-29): a project folder IS a chat's abilities — territory
+ * (the paths it may reach without a card), permanent grants saved from the
+ * approval card ("Allow for this folder", inherited by every future chat in
+ * the folder), and the standard kit (web search + Taskboard MCP + board-docs)
+ * enforced in AIService. Name/territory/grants are encrypted at rest like
+ * conversation titles.
+ */
+export interface ProjectFolderMeta {
+  id: number
+  name: string
+  /** absolute paths the chats inside this folder may reach without a card */
+  territoryPaths: string[]
+  /** permanent tool/path grants saved to the folder via the approval card */
+  grants: string[]
+  createdAt: string
+  chatCount: number
 }
 
 /**

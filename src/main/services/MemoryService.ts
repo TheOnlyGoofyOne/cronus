@@ -8,7 +8,8 @@ import type {
   MemoryCategory,
   MemoryItem,
   Note,
-  NoteMeta
+  NoteMeta,
+  ProjectFolderMeta
 } from '@shared/types'
 import { COMPACT_NOTICE } from '@shared/types'
 import { decryptText, encryptText } from './secureText'
@@ -105,6 +106,19 @@ export class MemoryService {
       this.addColumnIfMissing('conversations', 'summary', 'TEXT')
       // telemetry receipts (added on upgrade — JSON blob, nullable)
       this.addColumnIfMissing('messages', 'usage_json', 'TEXT')
+      // CRN-4 (2026-12-29): project folders — a folder IS a chat's abilities.
+      // territoryPaths + grants are encrypted JSON arrays (same safeStorage as
+      // titles/content); folder_id on conversations is NULL = unfiled.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS project_folders (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          territory TEXT NOT NULL,
+          grants TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+      `)
+      this.addColumnIfMissing('conversations', 'folder_id', 'INTEGER')
       const last = this.db
         .prepare('SELECT id FROM conversations ORDER BY id DESC LIMIT 1')
         .get() as { id: number } | undefined
@@ -333,6 +347,7 @@ export class MemoryService {
       const rows = this.db
         .prepare(
           `SELECT c.id AS id, c.title AS title, c.started_at AS started_at, c.updated_at AS updated_at,
+                  c.folder_id AS folder_id,
                   (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS msg_count,
                   (SELECT content FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user'
                      ORDER BY m.id LIMIT 1) AS first_user
@@ -344,6 +359,7 @@ export class MemoryService {
         title: string | null
         started_at: string
         updated_at: string | null
+        folder_id: number | null
         msg_count: number
         first_user: string | null
       }[]
@@ -355,12 +371,13 @@ export class MemoryService {
           id: r.id,
           title: this.titleFor(r.title, r.first_user),
           updatedAt: r.updated_at ?? r.started_at,
-          messageCount: r.msg_count
+          messageCount: r.msg_count,
+          folderId: r.folder_id ?? null
         }))
     }
     const first = this.json.messages.find((m) => m.role === 'user')?.content ?? null
     return this.json.messages.length > 0
-      ? [{ id: 1, title: this.titleFor(null, first), updatedAt: new Date().toISOString(), messageCount: this.json.messages.length }]
+      ? [{ id: 1, title: this.titleFor(null, first), updatedAt: new Date().toISOString(), messageCount: this.json.messages.length, folderId: null }]
       : []
   }
 
@@ -403,6 +420,199 @@ export class MemoryService {
     if (this.db) {
       this.db.prepare('UPDATE conversations SET title = ? WHERE id = ?').run(encryptText(clean), id)
     }
+  }
+
+  // ── project folders (CRN-4: folders carry abilities) ─────────────
+
+  private folderRow(id: number): {
+    id: number
+    name: string
+    territory: string
+    grants: string
+    created_at: string
+  } | null {
+    if (!this.db) return null
+    return (
+      (this.db
+        .prepare('SELECT id, name, territory, grants, created_at FROM project_folders WHERE id = ?')
+        .get(id) as {
+        id: number
+        name: string
+        territory: string
+        grants: string
+        created_at: string
+      }
+        | undefined) ?? null
+    )
+  }
+
+  private folderMeta(row: {
+    id: number
+    name: string
+    territory: string
+    grants: string
+    created_at: string
+  }): ProjectFolderMeta {
+    let paths: string[] = []
+    let grants: string[] = []
+    try {
+      paths = JSON.parse(decryptText(row.territory)) as string[]
+    } catch {
+      /* corrupt/legacy row — empty territory beats a crash */
+    }
+    try {
+      grants = JSON.parse(decryptText(row.grants)) as string[]
+    } catch {
+      /* same */
+    }
+    const chatCount = this.db
+      ? (
+          this.db
+            .prepare('SELECT COUNT(*) AS n FROM conversations WHERE folder_id = ?')
+            .get(row.id) as { n: number }
+        ).n
+      : 0
+    return {
+      id: row.id,
+      name: decryptText(row.name) || 'Project',
+      territoryPaths: paths,
+      grants,
+      createdAt: row.created_at,
+      chatCount
+    }
+  }
+
+  /** every project folder, oldest first (the panel lists them in creation order) */
+  listFolders(): ProjectFolderMeta[] {
+    if (!this.db) return []
+    const rows = this.db
+      .prepare('SELECT id, name, territory, grants, created_at FROM project_folders ORDER BY id')
+      .all() as {
+      id: number
+      name: string
+      territory: string
+      grants: string
+      created_at: string
+    }[]
+    return rows.map((r) => this.folderMeta(r))
+  }
+
+  /** create a project folder; territoryPaths = the folder(s) picked at creation */
+  createFolder(name: string, territoryPaths: string[]): ProjectFolderMeta {
+    const clean = name.trim().slice(0, 80) || 'Project'
+    const paths = (territoryPaths ?? []).filter((p) => typeof p === 'string' && p.trim())
+    if (!this.db) throw new Error('folders require the sqlite store')
+    const now = new Date().toISOString()
+    const res = this.db
+      .prepare(
+        'INSERT INTO project_folders (name, territory, grants, created_at) VALUES (?, ?, ?, ?)'
+      )
+      .run(encryptText(clean), encryptText(JSON.stringify(paths)), encryptText('[]'), now) as {
+      lastInsertRowid: number | bigint
+    }
+    const row = this.folderRow(Number(res.lastInsertRowid))
+    if (!row) throw new Error('folder insert failed')
+    console.log('[crn-4] folder created:', row.id, clean, paths)
+    return this.folderMeta(row)
+  }
+
+  renameFolder(id: number, name: string): void {
+    const clean = name.trim().slice(0, 80)
+    if (!clean || !this.db) return
+    this.db.prepare('UPDATE project_folders SET name = ? WHERE id = ?').run(encryptText(clean), id)
+  }
+
+  /**
+   * Delete a folder — DESTRUCTIVE by ruling (Alan, 2026-12-24 lock #4, reaffirmed
+   * 2026-12-29): the chats inside it are deleted too. No safety net, no
+   * fallback-to-unfiled. Mirrors deleteConversation's active-session recovery.
+   */
+  deleteFolder(id: number): { activeId: number; messages: ChatMessage[] } {
+    if (this.db) {
+      const inside = this.db
+        .prepare('SELECT id FROM conversations WHERE folder_id = ?')
+        .all(id) as { id: number }[]
+      const ids = inside.map((r) => r.id)
+      for (const cid of ids) {
+        this.db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(cid)
+        this.db.prepare('DELETE FROM conversations WHERE id = ?').run(cid)
+      }
+      this.db.prepare('DELETE FROM project_folders WHERE id = ?').run(id)
+      if (ids.includes(this.conversationId)) {
+        const last = this.db
+          .prepare('SELECT id FROM conversations ORDER BY COALESCE(updated_at, started_at) DESC LIMIT 1')
+          .get() as { id: number } | undefined
+        this.conversationId = last?.id ?? this.createConversation()
+      }
+      console.log('[crn-4] folder deleted:', id, 'chats removed:', ids.length)
+      return { activeId: this.conversationId, messages: this.history() }
+    }
+    return { activeId: this.conversationId, messages: this.history() }
+  }
+
+  /** file a chat into a folder, or pull it out (folderId null = unfiled) */
+  moveConversation(id: number, folderId: number | null): void {
+    if (!this.db) return
+    if (folderId !== null) {
+      const exists = this.db.prepare('SELECT id FROM project_folders WHERE id = ?').get(folderId)
+      if (!exists) return
+    }
+    this.db.prepare('UPDATE conversations SET folder_id = ? WHERE id = ?').run(folderId, id)
+    console.log('[crn-4] conversation', id, folderId === null ? 'unfiled' : `filed → folder ${folderId}`)
+  }
+
+  /** which folder a conversation is filed in (null = unfiled) */
+  folderOf(conversationId: number): number | null {
+    if (!this.db) return null
+    const row = this.db
+      .prepare('SELECT folder_id FROM conversations WHERE id = ?')
+      .get(conversationId) as { folder_id: number | null } | undefined
+    return row?.folder_id ?? null
+  }
+
+  /**
+   * The ENFORCEMENT read (SPINE 2): decrypted territory + grants for the
+   * folder a conversation is filed in, or null when unfiled (unfiled = zero
+   * reach — the caller suppresses path tools entirely, it does not consult
+   * this). Kept separate from the meta list so the hot path never builds
+   * titles/counts it does not need.
+   */
+  folderContextFor(conversationId: number): { folderId: number; territoryPaths: string[]; grants: string[] } | null {
+    const folderId = this.folderOf(conversationId)
+    if (folderId === null) return null
+    const row = this.folderRow(folderId)
+    if (!row) return null
+    let paths: string[] = []
+    let grants: string[] = []
+    try {
+      paths = JSON.parse(decryptText(row.territory)) as string[]
+    } catch {
+      /* empty beats a crash */
+    }
+    try {
+      grants = JSON.parse(decryptText(row.grants)) as string[]
+    } catch {
+      /* same */
+    }
+    return { folderId, territoryPaths: paths, grants }
+  }
+
+  /** SPINE 3: persist an "Allow for this folder" grant onto the folder record */
+  addFolderGrant(folderId: number, grant: string): void {
+    if (!this.db) return
+    const row = this.folderRow(folderId)
+    if (!row) return
+    let grants: string[] = []
+    try {
+      grants = JSON.parse(decryptText(row.grants)) as string[]
+    } catch {
+      /* start fresh */
+    }
+    if (!grants.includes(grant)) grants.push(grant)
+    this.db
+      .prepare('UPDATE project_folders SET grants = ? WHERE id = ?')
+      .run(encryptText(JSON.stringify(grants)), folderId)
+    console.log('[crn-4] grant saved to folder', folderId, ':', grant)
   }
 
   /**

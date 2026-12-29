@@ -230,6 +230,23 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
     services.memory.renameConversation(id, title)
   )
 
+  // ── CRN-4: project folders + filing (folders carry abilities) ──
+  ipcMain.handle(IPC.SESSIONS_MOVE, (_e, id: number, folderId: number | null) =>
+    services.memory.moveConversation(id, folderId)
+  )
+
+  ipcMain.handle(IPC.FOLDERS_LIST, () => services.memory.listFolders())
+
+  ipcMain.handle(IPC.FOLDERS_CREATE, (_e, name: string, territoryPaths: string[]) =>
+    services.memory.createFolder(name, territoryPaths)
+  )
+
+  ipcMain.handle(IPC.FOLDERS_RENAME, (_e, id: number, name: string) =>
+    services.memory.renameFolder(id, name)
+  )
+
+  ipcMain.handle(IPC.FOLDERS_DELETE, (_e, id: number) => services.memory.deleteFolder(id))
+
   ipcMain.handle(IPC.MEMORY_LIST, () => services.memory.listMemories())
 
   ipcMain.handle(IPC.MEMORY_ADD, (_e, content: string, category: MemoryCategory) =>
