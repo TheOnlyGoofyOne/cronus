@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ScheduleMeta } from '@shared/types'
 import { useUIStore } from '@/core/stores/useUIStore'
-import { StatCard, SubValue } from './StatCard'
+import { StatCard } from './StatCard'
 
 /** Friendly relative time — words, not glyphs. Past reads "3 min ago",
  *  future reads "in 20 min"; beyond a week it falls back to a date. */
@@ -21,10 +21,9 @@ function whenLabel(iso: string): string {
 
 /**
  * CALENDAR CARD (Alan, 2026-12-29 blueprint): a glance at the schedule.
- * Shows the TWO MOST RECENTLY FIRED jobs; if nothing has ever fired but
- * timers/jobs are set, shows the two soonest upcoming instead — never an
- * empty card unless the board is truly empty ("No timers" quiet line).
- * Clicking the card opens the full calendar popup.
+ * Exactly TWO entries, each tagged (Alan's amendment, same night): NEXT —
+ * the soonest upcoming enabled job — and LAST — the most recently fired one.
+ * Missing side reads "none". Clicking the card opens the full calendar popup.
  */
 export function CalendarCard({ delay = 0 }: { delay?: number }): React.JSX.Element {
   const setPanel = useUIStore((s) => s.setPanel)
@@ -48,41 +47,41 @@ export function CalendarCard({ delay = 0 }: { delay?: number }): React.JSX.Eleme
     }
   }, [])
 
-  const fired = items
-    .filter((s) => s.lastFiredAt != null)
-    .sort((a, b) => (a.lastFiredAt! < b.lastFiredAt! ? 1 : -1))
-    .slice(0, 2)
-  const upcoming =
-    fired.length === 0
-      ? items
-          .filter((s) => s.enabled)
-          .sort((a, b) => (a.nextFireAt < b.nextFireAt ? -1 : 1))
-          .slice(0, 2)
-      : []
-  const rows =
-    fired.length > 0
-      ? fired.map((s) => ({ id: s.id, label: s.label, when: whenLabel(s.lastFiredAt!) }))
-      : upcoming.map((s) => ({ id: s.id, label: s.label, when: whenLabel(s.nextFireAt) }))
+  // two fixed entries: NEXT (soonest upcoming enabled job) and LAST (most
+  // recently fired). Either side with nothing behind it reads "none".
+  const next =
+    items
+      .filter((s) => s.enabled)
+      .sort((a, b) => (a.nextFireAt < b.nextFireAt ? -1 : 1))[0] ?? null
+  const last =
+    items
+      .filter((s) => s.lastFiredAt != null)
+      .sort((a, b) => (a.lastFiredAt! < b.lastFiredAt! ? 1 : -1))[0] ?? null
+  const rows = [
+    { tag: 'Next', id: next?.id ?? -1, label: next?.label ?? 'none', when: next ? whenLabel(next.nextFireAt) : '' },
+    { tag: 'Last', id: last?.id ?? -2, label: last?.label ?? 'none', when: last ? whenLabel(last.lastFiredAt!) : '' }
+  ]
 
   return (
     <StatCard title="Calendar" delay={delay} onTap={() => setPanel('schedules')}>
-      {rows.length === 0 ? (
-        <SubValue>No timers or jobs yet</SubValue>
-      ) : (
-        <div className="flex flex-col gap-1.5">
-          {rows.map((r) => (
-            <div key={r.id} className="flex items-baseline justify-between gap-2">
-              <span className="truncate font-ui text-xs text-body" title={r.label}>
-                {r.label}
+      <div className="flex flex-col gap-1.5">
+        {rows.map((r) => (
+          <div key={`${r.tag}-${r.id}`} className="flex items-baseline justify-between gap-2">
+            <span className="truncate font-ui text-xs text-body" title={r.label}>
+              <span className="font-mono text-[9px] uppercase tracking-widest text-dim">
+                {r.tag}{' '}
               </span>
+              {r.label}
+            </span>
+            {r.when && (
               <span className="tabular shrink-0 font-mono text-[10px] text-dim">{r.when}</span>
-            </div>
-          ))}
-          <span className="font-ui text-[9px] uppercase tracking-widest text-dim">
-            click to open calendar
-          </span>
-        </div>
-      )}
+            )}
+          </div>
+        ))}
+        <span className="font-ui text-[9px] uppercase tracking-widest text-dim">
+          click to open calendar
+        </span>
+      </div>
     </StatCard>
   )
 }
