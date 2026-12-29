@@ -906,7 +906,7 @@ export class AIService {
           id: call.id,
           name: call.name,
           result:
-            'Error: blocked — this chat is not filed into a project folder, so it has no file or system reach. Do NOT retry. Tell the user the chat must be moved into a project folder first (right-click the chat, Move to…), then ask again.',
+            'Error: blocked — this chat is not filed into a project folder, so it has no file or system reach. Do NOT retry. Tell the user the chat must be moved into a project folder first (right-click the chat in the Session Library on the right, Move to…), then ask again.',
           isError: true
         })
         continue
@@ -1154,7 +1154,7 @@ export class AIService {
     // territory; an unfiled chat is told plainly it has none (rulings 1-2).
     const wsLine = folderReach?.territoryPaths?.length
       ? ` This chat is filed in a project folder. Its territory (where you may work without asking): ${folderReach.territoryPaths.join(', ')}. When the user asks you to build, scaffold, or create files WITHOUT naming a folder, work INSIDE this territory — bare relative paths land there. Reaching OUTSIDE it raises an approval card; the user can grant it for this folder or temporarily.`
-      : ` IMPORTANT — this chat is NOT filed into a project folder. You have conversation and web search ONLY: no file reads/writes, no terminal, no system control. If the user asks you to create, read, open, or change anything on this PC, explain that the chat must first be moved into a project folder (right-click the chat in the session list → Move to), and offer to help with what you CAN do — answer, search the web, plan.`
+      : ` IMPORTANT — this chat is NOT filed into a project folder. You have conversation and web search ONLY: no file reads/writes, no terminal, no system control. If the user asks you to create, read, open, or change anything on this PC, explain that the chat must first be moved into a project folder (right-click the chat in the Session Library on the right → Move to, or use + Project to make one), and offer to help with what you CAN do — answer, search the web, plan.`
     switch (mode) {
       case 'agent':
         return `\nMODE: AGENT — you are a world-class autonomous software engineer.${wsLine}

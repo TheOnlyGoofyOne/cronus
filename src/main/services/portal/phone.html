@@ -112,6 +112,11 @@
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .mItem.active{color:var(--accent-bright);
     background:color-mix(in srgb,var(--accent) 14%,transparent)}
+  /* CRN-4 SPINE 5: project sections in the sessions dropdown */
+  .mHead{padding:9px 10px 3px;font-size:10px;letter-spacing:.18em;
+    text-transform:uppercase;color:var(--accent-bright);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mItem.ind{padding-left:24px}
   .hbtn{flex:none;width:32px;height:32px;border-radius:9px;border:1px solid var(--line);
     background:var(--panel);color:var(--accent-bright);font-size:16px;line-height:1}
   /* ── chat zone ── */
@@ -234,7 +239,7 @@
 
   var ws=null, authenticated=false, reconnectTimer=null, retryDelay=1000;
   var pending={}, reqSeq=0;
-  var sessions=[], activeId=null;
+  var sessions=[], folders=[], activeId=null;
   var streamReqId=null, streamBubble=null, streamText='';
   var publicSettings={brain:'',mode:'chat',userName:''}; // nuke 2026-12-28: provider/model gone — brain label from the Model Library
   var approvals=[];
@@ -480,23 +485,52 @@
   function refreshSessions(){
     return req('sessions.list').then(function(list){
       sessions=list||[];
+      // CRN-4 SPINE 5: project folders group the dropdown — best-effort, the
+      // list still works if folders fail
+      return req('folders.list').then(function(f){ folders=f||[]; }).catch(function(){ folders=[]; });
+    }).then(function(){
       return req('sessions.active');
     }).then(function(aid){
       activeId=aid; renderSessions();
     });
   }
+  /* CRN-4 SPINE 5 (ruling 11): the dropdown is a drop LIST of projects and
+     the chats inside them, with unsorted chats (no project, no permissions)
+     in a section at the bottom. Any session from anywhere is selectable. */
   function renderSessions(){
     sessMenu.innerHTML='';
     var activeTitle='chats';
-    sessions.forEach(function(s){
+    function chatItem(s, grouped){
       var label=s.title||('chat '+s.id);
       if(s.id===activeId) activeTitle=label;
       var c=document.createElement('button');
-      c.className='mItem'+(s.id===activeId?' active':'');
+      c.className='mItem'+(s.id===activeId?' active':'')+(grouped?' ind':'');
       c.textContent=label;
       c.onclick=function(){ closeAllMenus(); switchTo(s.id); };
       sessMenu.appendChild(c);
+    }
+    function head(text){
+      var h=document.createElement('div');
+      h.className='mHead';
+      h.textContent=text;
+      sessMenu.appendChild(h);
+    }
+    folders.forEach(function(f){
+      head(f.name);
+      var inside=sessions.filter(function(s){ return s.folderId===f.id; });
+      if(!inside.length){
+        var e=document.createElement('button');
+        e.className='mItem ind';
+        e.textContent='no chats filed';
+        e.style.opacity='.5';
+        sessMenu.appendChild(e);
+      } else {
+        inside.forEach(function(s){ chatItem(s, true); });
+      }
     });
+    head('unsorted');
+    sessions.filter(function(s){ return s.folderId===null || !folders.some(function(f){ return f.id===s.folderId; }); })
+      .forEach(function(s){ chatItem(s, false); });
     sessTitle.textContent=activeTitle;
   }
   /* ── shared dropdown open/close (sessions + mode look identical) ── */

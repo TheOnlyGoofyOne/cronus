@@ -370,6 +370,9 @@ export class PortalService {
         return memory.renameConversation(Number(p.id), String(p.title ?? ''))
       case 'sessions.delete':
         return memory.deleteConversation(Number(p.id))
+      // CRN-4 SPINE 5: the phone top bar groups chats by project folder
+      case 'folders.list':
+        return memory.listFolders()
 
       // ── history of the active session ──
       case 'history.get':

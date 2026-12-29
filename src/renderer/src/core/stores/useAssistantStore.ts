@@ -160,6 +160,11 @@ interface AssistantStore {
    *  session or clear() resets it. */
   sessionReasoning: ReasoningLevel | null
   setSessionReasoning: (level: ReasoningLevel | null) => void
+  /** CRN-4 SPINE 5: a one-shot brief pre-filled into the composer (e.g. "New
+   *  chat in this project" seeds the project brief). Picked up by ChatPanel
+   *  and cleared immediately. */
+  seedInput: string | null
+  setSeedInput: (text: string | null) => void
   init: () => void
   send: (text: string, attachments?: Attachment[]) => Promise<void>
   interrupt: () => void
@@ -191,6 +196,8 @@ interface AssistantStore {
   deleteFolder: (id: number) => Promise<void>
   /** file a chat into a folder (null = unfiled) */
   moveSession: (id: number, folderId: number | null) => Promise<void>
+  /** SPINE 5: fresh chat filed into the folder from turn one, seeded brief */
+  newChatInFolder: (folderId: number) => Promise<void>
 }
 
 const nextId = (): string => `msg-${Date.now()}-${shared.idCounter++}`
@@ -269,6 +276,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
   currentSessionId: null,
   compactFailures: 0,
   sessionReasoning: null,
+  seedInput: null,
 
   init: () => {
     if (shared.initialized) return
@@ -589,6 +597,8 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
 
   setSessionReasoning: (level) => set({ sessionReasoning: level }),
 
+  setSeedInput: (text) => set({ seedInput: text }),
+
   clear: () => {
     get().interrupt()
     set({ messages: [], compactFailures: 0, sessionReasoning: null })
@@ -716,6 +726,35 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
 
   moveSession: async (id, folderId) => {
     await window.cronus.sessions.move(id, folderId)
+    await get().loadSessions()
+  },
+
+  /** CRN-4 SPINE 5: "New chat in this project" — a fresh session FILED into
+   *  the folder (so it inherits the territory from turn one), focused, with a
+   *  short project brief pre-filled in the composer. Judgment call (Alan
+   *  away): the brief names the project and its territory and points at the
+   *  build plan inside the folder — no separate plan-picker dialog. */
+  newChatInFolder: async (folderId) => {
+    get().interrupt()
+    const folder = get().folders.find((f) => f.id === folderId)
+    const id = await window.cronus.history.new()
+    await window.cronus.sessions.move(id, folderId)
+    set({
+      currentSessionId: id,
+      messages: [],
+      compactFailures: 0,
+      sessionReasoning: null
+    })
+    void useSettingsStore.getState().update({ assistantMode: 'chat' })
+    if (folder) {
+      const brief =
+        `Working on the "${folder.name}" project. ` +
+        (folder.territoryPaths.length
+          ? `Its territory is: ${folder.territoryPaths.join(', ')} — work inside it. `
+          : '') +
+        `The build plan and notes for this project live inside the folder. Start by reading them before doing anything else.`
+      set({ seedInput: brief })
+    }
     await get().loadSessions()
   }
 })))

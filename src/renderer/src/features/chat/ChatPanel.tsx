@@ -176,6 +176,16 @@ export function ChatPanel(): React.JSX.Element {
     el.style.height = `${Math.min(el.scrollHeight, 192)}px`
   }, [input])
 
+  /** CRN-4 SPINE 5: pick up a seeded brief ("New chat in this project") —
+   *  pre-fill the composer once, then clear the seed. */
+  const seedInput = useAssistantStore((s) => s.seedInput)
+  useEffect(() => {
+    if (!seedInput) return
+    setInput(seedInput)
+    useAssistantStore.getState().setSeedInput(null)
+    inputRef.current?.focus()
+  }, [seedInput])
+
   const onScroll = (): void => {
     const el = scrollRef.current
     if (!el) return

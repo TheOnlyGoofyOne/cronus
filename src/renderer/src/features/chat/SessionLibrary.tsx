@@ -31,7 +31,8 @@ interface MenuState {
  * browser, present at ALL TIMES (ruling 10, Alan: Bionic's sidebar is the
  * model, mirrored to the right side). Clicking any chat focuses it into the
  * chat window — that is the ONE switching mechanism. Right-click a chat:
- * Rename · Move to… · Delete. Right-click a folder: Rename · Delete
+ * Rename · Move to… · Delete. Right-click a folder: New chat in this project
+ * · Rename · Delete
  * (DESTRUCTIVE — takes its chats with it). Unfiled chats sit at the bottom.
  */
 export function SessionLibrary(): React.JSX.Element {
@@ -404,6 +405,13 @@ export function SessionLibrary(): React.JSX.Element {
           )}
           {menu.kind === 'folder' && (
             <>
+              <MenuItem
+                label="New chat in this project"
+                onClick={() => {
+                  void useAssistantStore.getState().newChatInFolder(menu.id)
+                  setMenu(null)
+                }}
+              />
               <MenuItem
                 label="Rename"
                 onClick={() => {
