@@ -74,6 +74,36 @@ export class WeatherService {
     }
   }
 
+  /** Drop the cached fetch — called when the saved location changes so the
+   *  new city shows on the next read instead of up to 10 minutes later. */
+  invalidate(): void {
+    this.cached = null
+  }
+
+  /** City name → coordinates via Open-Meteo geocoding (keyless, free).
+   *  Null when nothing matches or the lookup fails — never throws. */
+  async geocode(query: string): Promise<{ lat: number; lon: number; label: string } | null> {
+    const q = query.trim()
+    if (!q) return null
+    try {
+      const url =
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}` +
+        '&count=1&language=en&format=json'
+      const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
+      if (!res.ok) return null
+      const body = (await res.json()) as {
+        results?: { latitude: number; longitude: number; name: string; country?: string }[]
+      }
+      const hit = body.results?.[0]
+      if (!hit || typeof hit.latitude !== 'number') return null
+      const label = hit.country ? `${hit.name}, ${hit.country}` : hit.name
+      return { lat: hit.latitude, lon: hit.longitude, label }
+    } catch (err) {
+      console.error('[weather] geocode failed:', err)
+      return null
+    }
+  }
+
   private async resolveLocation(): Promise<{ lat: number; lon: number; label: string } | null> {
     const saved = this.settings.get().location
     if (saved.lat != null && saved.lon != null) {

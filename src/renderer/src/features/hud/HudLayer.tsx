@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
-import type { GpuInfo } from '@shared/types'
+import type { GpuInfo, HudCardId } from '@shared/types'
 import { useSystemStore } from '@/core/stores/useSystemStore'
+import { useSettingsStore } from '@/core/stores/useSettingsStore'
+import { cardEnabled, formatTemp } from './cards'
 import { BigValue, MeterBar, StatCard, SubValue } from './StatCard'
 import { UsageCard } from './UsageCard'
 
 /** One GPU's live status — name, load bar (or temp/VRAM when load is N/A). */
-function GpuRow({ gpu }: { gpu: GpuInfo }): React.JSX.Element {
+function GpuRow({ gpu, tempUnit }: { gpu: GpuInfo; tempUnit: 'C' | 'F' }): React.JSX.Element {
   const meta = [
-    gpu.temp != null ? `${gpu.temp}°C` : null,
+    gpu.temp != null ? formatTemp(gpu.temp, tempUnit) : null,
     gpu.vramTotal
       ? `${(((gpu.vramUsed ?? 0) / gpu.vramTotal) * 100).toFixed(0)}% VRAM`
       : null
@@ -66,10 +68,16 @@ function Clock(): React.JSX.Element {
   )
 }
 
-/** Left column of live holographic telemetry. Cards are draggable. */
+/** Left column of live holographic telemetry. Cards are draggable.
+ *  Which cards show is governed by Settings → HUD Cards (settings.hudCards);
+ *  missing switches default ON, the rail reflows around whatever is off. */
 export function HudLayer(): React.JSX.Element {
   const stats = useSystemStore((s) => s.stats)
   const weather = useSystemStore((s) => s.weather)
+  const settings = useSettingsStore((s) => s.settings)
+
+  const unit = settings.tempUnit ?? 'C'
+  const on = (id: HudCardId): boolean => cardEnabled(settings.hudCards, id)
 
   const cpuLoad = stats?.cpu.load ?? 0
   const memPct = stats ? (stats.mem.used / stats.mem.total) * 100 : 0
@@ -77,55 +85,65 @@ export function HudLayer(): React.JSX.Element {
   return (
     <div className="pointer-events-none absolute inset-y-0 left-0 z-20 flex flex-col justify-center gap-4 pl-6">
       <div className="pointer-events-auto flex flex-col gap-4">
-        <StatCard title="CPU" delay={0.05}>
-          <BigValue>{cpuLoad.toFixed(1)}%</BigValue>
-          <SubValue>
-            {stats?.cpu.cores ?? '—'} cores
-            {stats?.cpu.temp != null ? ` · ${stats.cpu.temp}°C` : ''}
-          </SubValue>
-          <MeterBar value={cpuLoad} danger={cpuLoad > 90} />
-        </StatCard>
+        {on('cpu') && (
+          <StatCard title="CPU" delay={0.05}>
+            <BigValue>{cpuLoad.toFixed(1)}%</BigValue>
+            <SubValue>
+              {stats?.cpu.cores ?? '—'} cores
+              {stats?.cpu.temp != null ? ` · ${formatTemp(stats.cpu.temp, unit)}` : ''}
+            </SubValue>
+            <MeterBar value={cpuLoad} danger={cpuLoad > 90} />
+          </StatCard>
+        )}
 
-        <StatCard title="GPU" delay={0.12}>
-          {!stats || stats.gpus.length === 0 ? (
-            <SubValue>detecting…</SubValue>
-          ) : (
-            <div className="flex flex-col gap-2.5">
-              {stats.gpus.map((gpu, i) => (
-                <GpuRow key={`${gpu.model}-${i}`} gpu={gpu} />
-              ))}
-            </div>
-          )}
-        </StatCard>
+        {on('gpu') && (
+          <StatCard title="GPU" delay={0.12}>
+            {!stats || stats.gpus.length === 0 ? (
+              <SubValue>detecting…</SubValue>
+            ) : (
+              <div className="flex flex-col gap-2.5">
+                {stats.gpus.map((gpu, i) => (
+                  <GpuRow key={`${gpu.model}-${i}`} gpu={gpu} tempUnit={unit} />
+                ))}
+              </div>
+            )}
+          </StatCard>
+        )}
 
-        <StatCard title="Memory" delay={0.19}>
-          <BigValue>{stats ? formatBytes(stats.mem.used) : '—'}</BigValue>
-          <SubValue>of {stats ? formatBytes(stats.mem.total) : '—'}</SubValue>
-          <MeterBar value={memPct} danger={memPct > 92} />
-        </StatCard>
+        {on('memory') && (
+          <StatCard title="Memory" delay={0.19}>
+            <BigValue>{stats ? formatBytes(stats.mem.used) : '—'}</BigValue>
+            <SubValue>of {stats ? formatBytes(stats.mem.total) : '—'}</SubValue>
+            <MeterBar value={memPct} danger={memPct > 92} />
+          </StatCard>
+        )}
 
-        <StatCard title="Network" delay={0.26}>
-          <BigValue>{stats ? formatRate(stats.net.rxSec) : '—'}</BigValue>
-          <SubValue>↑ {stats ? formatRate(stats.net.txSec) : '—'}</SubValue>
-        </StatCard>
+        {on('network') && (
+          <StatCard title="Network" delay={0.26}>
+            <BigValue>{stats ? formatRate(stats.net.rxSec) : '—'}</BigValue>
+            <SubValue>↑ {stats ? formatRate(stats.net.txSec) : '—'}</SubValue>
+          </StatCard>
+        )}
 
-        <StatCard title="Clock" delay={0.33}>
-          <Clock />
-        </StatCard>
+        {on('clock') && (
+          <StatCard title="Clock" delay={0.33}>
+            <Clock />
+          </StatCard>
+        )}
 
         {/* USAGE-CARD (Alan 2026-12-30): monthly token ledger beside the clock */}
-        <UsageCard delay={0.4} />
+        {on('usage') && <UsageCard delay={0.4} />}
 
-        {weather && (
+        {on('weather') && weather && (
           <StatCard title="Weather" delay={0.4}>
-            <BigValue>{Math.round(weather.tempC)}°C</BigValue>
+            <BigValue>{formatTemp(weather.tempC, unit)}</BigValue>
             <SubValue>
               {weather.description} · {weather.location}
             </SubValue>
           </StatCard>
         )}
 
-        {stats?.battery.hasBattery && (
+        {on('battery') && stats?.battery.hasBattery && (
           <StatCard title="Battery" delay={0.47}>
             <BigValue>
               {stats.battery.percent}%{stats.battery.isCharging ? ' ⚡' : ''}

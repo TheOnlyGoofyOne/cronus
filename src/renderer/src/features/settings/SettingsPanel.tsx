@@ -22,6 +22,8 @@ import { TOOL_GROUPS, TOOL_GROUP_MEMBERS } from '@shared/tools'
 import { THEMES } from '@/core/theme/themes'
 import { AVATAR_IDS, AVATARS } from '@/features/avatar/avatars'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
+import { useSystemStore } from '@/core/stores/useSystemStore'
+import { CARD_CATALOG, cardEnabled } from '@/features/hud/cards'
 import { useUIStore } from '@/core/stores/useUIStore'
 import { useNotificationStore } from '@/core/stores/useNotificationStore'
 import { useVoiceStore } from '@/features/voice/useVoiceStore'
@@ -37,6 +39,7 @@ type GroupId =
   | 'skills'
   | 'mcp'
   | 'personal'
+  | 'hud'
 
 const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
   {
@@ -80,6 +83,12 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     label: 'MCP',
     icon: '⧉',
     desc: 'Connected peers — Taskboard, UE5, anything that speaks MCP'
+  },
+  {
+    id: 'hud',
+    label: 'HUD Cards',
+    icon: '▦',
+    desc: 'The telemetry rail — which cards show, weather city & units'
   }
 ]
 
@@ -112,6 +121,10 @@ export function SettingsPanel(): React.JSX.Element {
   const [toolCardGroup, setToolCardGroup] = useState<string | null>(null)
   // CRN-5 Phone Portal row: live status (running/url/clients) polled on demand
   const [portalStatus, setPortalStatus] = useState<PortalStatus | null>(null)
+  // HUD Cards section (CRN-3): weather city geocoding state
+  const [cityQuery, setCityQuery] = useState('')
+  const [geocodeBusy, setGeocodeBusy] = useState(false)
+  const [geocodeError, setGeocodeError] = useState<string | null>(null)
   const refreshPortal = (): void => {
     void window.cronus.portal.status().then(setPortalStatus)
   }
@@ -2277,6 +2290,109 @@ export function SettingsPanel(): React.JSX.Element {
             <option value="default">Your browser — no playback controls</option>
           </select>
         )
+      },
+      // ── HUD Cards (CRN-3) ─ one row per catalog card in rail order. The
+      // catalog (features/hud/cards.ts) is the single source: a future card
+      // gets its switch here for free, the rail picks it up in HudLayer.
+      ...CARD_CATALOG.filter((c) => c.id !== 'weather').map((card) => ({
+        id: `hud-${card.id}`,
+        label: card.label,
+        group: 'hud' as const,
+        keywords: `hud card ${card.id} telemetry rail widget show hide toggle`,
+        render: () =>
+          toggle(cardEnabled(settings.hudCards, card.id), (v) =>
+            void update({ hudCards: { ...settings.hudCards, [card.id]: v } })
+          )
+      })),
+      {
+        id: 'hud-weather',
+        label: 'Weather',
+        group: 'hud',
+        hint: 'Live conditions for your city. Until you set one, it geolocates by IP.',
+        keywords: 'hud card weather forecast rain temperature show hide toggle',
+        render: () =>
+          toggle(cardEnabled(settings.hudCards, 'weather'), (v) =>
+            void update({ hudCards: { ...settings.hudCards, weather: v } })
+          )
+      },
+      {
+        id: 'hud-weather-location',
+        label: 'Weather Location & Units',
+        group: 'hud',
+        when: cardEnabled(settings.hudCards, 'weather'),
+        keywords: 'weather city location geocode celsius fahrenheit unit temperature hud',
+        render: () => {
+          const loc = settings.location
+          const applyCity = (): void => {
+            const q = cityQuery.trim()
+            if (!q || geocodeBusy) return
+            setGeocodeBusy(true)
+            setGeocodeError(null)
+            window.cronus.weather
+              .geocode(q)
+              .then((found) => {
+                if (!found) {
+                  setGeocodeError(`No match for "${q}" — try the city name in English.`)
+                  return
+                }
+                return update({ location: found })
+                  .then(() => {
+                    setCityQuery('')
+                    // pull the new city right away — don't wait for the 10-min poll
+                    void useSystemStore.getState().refreshWeather()
+                  })
+                  .catch(() => setGeocodeError('Could not save the location.'))
+              })
+              .catch(() => setGeocodeError('Geocoding failed — check the connection.'))
+              .finally(() => setGeocodeBusy(false))
+          }
+          return (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <input
+                  value={cityQuery}
+                  onChange={(e) => setCityQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') applyCity()
+                  }}
+                  placeholder={loc.label || 'City name (e.g. Detroit)'}
+                  className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
+                />
+                <button
+                  onClick={applyCity}
+                  disabled={geocodeBusy || cityQuery.trim().length === 0}
+                  className="rounded-lg border border-white/10 px-3 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body disabled:opacity-50"
+                >
+                  {geocodeBusy ? 'Looking…' : 'Set'}
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-ui text-[11px] text-dim">Temperature unit</span>
+                {(['C', 'F'] as const).map((u) => (
+                  <button
+                    key={u}
+                    onClick={() => void update({ tempUnit: u })}
+                    className={`rounded-lg border px-3 py-1 font-ui text-xs font-bold uppercase tracking-widest transition-colors ${
+                      (settings.tempUnit ?? 'C') === u
+                        ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
+                        : 'border-white/10 text-dim'
+                    }`}
+                  >
+                    {u === 'C' ? '°C' : '°F'}
+                  </button>
+                ))}
+                {loc.label && (
+                  <span className="truncate font-mono text-[10px] text-dim">
+                    saved: {loc.label}
+                  </span>
+                )}
+              </div>
+              {geocodeError && (
+                <p className="font-ui text-[10px] text-red-300">{geocodeError}</p>
+              )}
+            </div>
+          )
+        }
       }
     ]
     // EVERY value a row's closure reads must be a dep. This memo is a closure
@@ -2284,7 +2400,7 @@ export function SettingsPanel(): React.JSX.Element {
     // "Add MCP Peer" button froze its form to null and painted nothing). The
     // eslint-disable stays ONLY as a guard against future accidental deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, update, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting, libForm, libFormEditing, libAddError])
+  }, [settings, update, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting, libForm, libFormEditing, libAddError, cityQuery, geocodeBusy, geocodeError])
 
   const query = search.trim().toLowerCase()
   const searching = query.length > 0
@@ -2356,6 +2472,7 @@ export function SettingsPanel(): React.JSX.Element {
     if (
       row.id === 'stt-custom-list' ||
       row.id === 'tts-custom-list' ||
+      row.id === 'hud-weather-location' ||
       row.id === 'connections' ||
       row.id === 'library' ||
       (row.id === 'mcp-add' && mcpFormOpen) ||

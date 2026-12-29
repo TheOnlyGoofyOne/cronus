@@ -203,6 +203,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
 
   ipcMain.handle(IPC.SETTINGS_SET, (_e, patch: Partial<Settings>) => {
     const next = services.settings.set(patch)
+    // a location change drops the cached weather so the new city lands on
+    // the very next read instead of up to 10 minutes later
+    if (patch.location) services.weather.invalidate()
     // the portal reconciles itself against settings on every change —
     // enabling/disabling, bind/port edits and token writes all take effect
     // here, no restart needed
@@ -215,6 +218,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.PORTAL_ROTATE_TOKEN, () => services.portal.rotateToken())
 
   ipcMain.handle(IPC.WEATHER_GET, () => services.weather.get())
+  ipcMain.handle(IPC.WEATHER_GEOCODE, (_e, query: string) =>
+    services.weather.geocode(String(query ?? ''))
+  )
 
   ipcMain.handle(IPC.COMMAND_RUN, (_e, id: SystemCommandId, arg?: string) =>
     services.commands.run(id, arg)

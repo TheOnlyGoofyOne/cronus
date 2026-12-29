@@ -66,7 +66,10 @@ export const cronusApi = {
       subscribe(IPC.SYSTEM_STATS, cb)
   },
   weather: {
-    get: (): Promise<WeatherInfo | null> => ipcRenderer.invoke(IPC.WEATHER_GET)
+    get: (): Promise<WeatherInfo | null> => ipcRenderer.invoke(IPC.WEATHER_GET),
+    /** city name → coordinates; null when nothing matches (HUD weather row) */
+    geocode: (query: string): Promise<{ lat: number; lon: number; label: string } | null> =>
+      ipcRenderer.invoke(IPC.WEATHER_GEOCODE, query)
   },
   ai: {
     chat: (req: ChatRequest): Promise<string> => ipcRenderer.invoke(IPC.AI_CHAT, req),

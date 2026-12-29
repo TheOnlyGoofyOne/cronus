@@ -66,6 +66,8 @@ export const IPC = {
   SETTINGS_GET: 'settings:get',
   SETTINGS_SET: 'settings:set',
   WEATHER_GET: 'weather:get',
+  /** city name → coordinates (Open-Meteo geocoding, keyless) */
+  WEATHER_GEOCODE: 'weather:geocode',
   COMMAND_RUN: 'command:run',
   WINDOW_CONTROL: 'window:control',
   WINDOW_RESIZE_EDGE: 'window:resize-edge',

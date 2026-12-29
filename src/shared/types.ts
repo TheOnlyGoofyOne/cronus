@@ -514,6 +514,17 @@ export interface ModelLibrary {
   activeModelId?: string
 }
 
+/** One HUD rail card — Settings → HUD Cards (missing switches default ON). */
+export type HudCardId =
+  | 'cpu'
+  | 'gpu'
+  | 'memory'
+  | 'network'
+  | 'clock'
+  | 'usage'
+  | 'weather'
+  | 'battery'
+
 export interface Settings {
   theme: ThemeId
   soundEnabled: boolean
@@ -544,6 +555,14 @@ export interface Settings {
    * a group only disappears from the model when explicitly toggled off.
    */
   toolGroups?: Partial<Record<ToolGroupId, boolean>>
+  /**
+   * HUD card switches (Settings → HUD Cards). Missing keys default ON —
+   * a card only leaves the rail when explicitly toggled off.
+   */
+  hudCards?: Partial<Record<HudCardId, boolean>>
+  /** temperature unit for the HUD (weather + hardware temps); the services
+   *  always report Celsius — conversion happens at display time */
+  tempUnit?: 'C' | 'F'
   /** show the telemetry receipt line under each assistant reply (default on) */
   showUsageReceipts?: boolean
   /** the Phone Portal (CRN-5) — see PortalSettings */
@@ -739,6 +758,8 @@ export const DEFAULT_SETTINGS: Settings = {
   assistantMode: 'chat',
   github: DEFAULT_GITHUB_SETTINGS,
   toolGroups: {},
+  hudCards: {},
+  tempUnit: 'C',
   showUsageReceipts: true,
   portal: DEFAULT_PORTAL_SETTINGS,
   personality: DEFAULT_PERSONALITY
