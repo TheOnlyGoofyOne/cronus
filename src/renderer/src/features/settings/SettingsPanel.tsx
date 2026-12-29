@@ -2370,15 +2370,29 @@ export function SettingsPanel(): React.JSX.Element {
                 )}
               </div>
             ) : card.id === 'weather' ? (
-              // Alan, 2026-12-29: the weather controls live IN the card row
-              // that drags — city + Set + °C/°F + the card toggle, one row
-              // (same pattern as the GPU row's iGPU button). stopPropagation
-              // on pointerdown keeps the Reorder drag from hijacking the
-              // input/buttons.
+              // Alan, 2026-12-29: label + hint left, ENABLED flush right on
+              // line one (aligned with every other card's toggle); the city
+              // controls get their own full-width line below. renderRow
+              // renders this row bare inside the card silhouette so it owns
+              // its layout. stopPropagation on pointerdown keeps the Reorder
+              // drag from hijacking the input/buttons.
               <div
-                className="flex flex-col gap-1.5"
+                className="flex flex-col gap-2.5"
                 onPointerDown={(e) => e.stopPropagation()}
               >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <span className="font-ui text-sm font-semibold text-body">{card.label}</span>
+                    <p className="mt-0.5 font-ui text-[11px] leading-tight text-dim">
+                      Live conditions for your city. Until you set one, it geolocates by IP.
+                    </p>
+                  </div>
+                  <div className="shrink-0">
+                    {toggle(cardEnabled(settings.hudCards, card.id), (v) =>
+                      void update({ hudCards: { ...settings.hudCards, [card.id]: v } })
+                    )}
+                  </div>
+                </div>
                 <div className="flex items-center gap-2">
                   <input
                     value={cityQuery}
@@ -2387,7 +2401,7 @@ export function SettingsPanel(): React.JSX.Element {
                       if (e.key === 'Enter') applyCity()
                     }}
                     placeholder={settings.location.label || 'City name (e.g. Detroit)'}
-                    className="w-40 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
+                    className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent)] focus:outline-none"
                   />
                   <button
                     onClick={applyCity}
@@ -2409,9 +2423,6 @@ export function SettingsPanel(): React.JSX.Element {
                       {u === 'C' ? '°C' : '°F'}
                     </button>
                   ))}
-                  {toggle(cardEnabled(settings.hudCards, card.id), (v) =>
-                    void update({ hudCards: { ...settings.hudCards, [card.id]: v } })
-                  )}
                 </div>
                 {geocodeError && (
                   <p className="font-ui text-[10px] text-red-300">{geocodeError}</p>
@@ -2494,6 +2505,38 @@ export function SettingsPanel(): React.JSX.Element {
         </div>
       )
     }
+    // HUD card rows (Alan, 2026-12-29): every drag target gets a card
+    // silhouette — rounded background + breathing room — so you can see
+    // where each card starts/ends before grabbing it.
+    if (row.id.startsWith('hud-')) {
+      // weather composes its own layout (label/hint left, toggle flush right
+      // on line one, city controls on their own line below), so it renders
+      // bare inside the same silhouette
+      if (row.id === 'hud-weather') {
+        return (
+          <div
+            key={row.id}
+            className="mb-2 rounded-xl border border-white/[0.07] bg-white/[0.04] px-4 py-3 last:mb-0"
+          >
+            {content}
+          </div>
+        )
+      }
+      return (
+        <div
+          key={row.id}
+          className="mb-2 flex items-center justify-between gap-4 rounded-xl border border-white/[0.07] bg-white/[0.04] px-4 py-3 last:mb-0"
+        >
+          <div className="min-w-0">
+            <span className="font-ui text-sm font-semibold text-body">{row.label}</span>
+            {row.hint && (
+              <p className="mt-0.5 font-ui text-[11px] leading-tight text-dim">{row.hint}</p>
+            )}
+          </div>
+          <div className="shrink-0">{content}</div>
+        </div>
+      )
+    }
     // The expanded Add/Edit MCP Peer form needs the full row width — the standard
     // label|hint|shrink-0-control shell crushes it into a vertical ribbon. Same
     // for the custom STT/TTS engine lists: full-width card so the label + format
@@ -2502,10 +2545,6 @@ export function SettingsPanel(): React.JSX.Element {
     if (
       row.id === 'stt-custom-list' ||
       row.id === 'tts-custom-list' ||
-      // weather row carries its controls inline (city + units + toggle), so
-      // full width: label/hint ABOVE the controls, nothing crushed (Alan,
-      // 2026-12-29)
-      row.id === 'hud-weather' ||
       row.id === 'connections' ||
       row.id === 'library' ||
       (row.id === 'mcp-add' && mcpFormOpen) ||
