@@ -17,6 +17,7 @@ import type {
   VoiceLanguageId
 } from '@shared/types'
 import type { AIService } from './services/ai/AIService'
+import { CRONUS_SYSTEM_PROMPT } from './services/ai/AIService'
 import { probeConnection } from './services/ai/ModelProbeService'
 import type { SettingsService } from './services/SettingsService'
 import type { WeatherService } from './services/WeatherService'
@@ -335,6 +336,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.TOOLS_LIST, () =>
     services.tools.defs().map((d) => ({ name: d.name, description: d.description }))
   )
+
+  // ── editable system prompt (Personalization): the built-in default text,
+  // seeded into the editor so Alan tunes rules instead of writing from scratch ──
+  ipcMain.handle(IPC.PROMPT_DEFAULT_GET, () => CRONUS_SYSTEM_PROMPT)
 
   // ── skills ──
   ipcMain.handle(IPC.SKILLS_LIST, () => services.skills.list())

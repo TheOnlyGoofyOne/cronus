@@ -223,6 +223,10 @@ export const cronusApi = {
   plugins: {
     get: (): Promise<PluginManifest[]> => ipcRenderer.invoke(IPC.PLUGINS_GET)
   },
+  prompt: {
+    /** built-in default system prompt — seed for the Personalization editor */
+    getDefault: (): Promise<string> => ipcRenderer.invoke(IPC.PROMPT_DEFAULT_GET)
+  },
   skills: {
     list: (): Promise<SkillInfo[]> => ipcRenderer.invoke(IPC.SKILLS_LIST),
     revealFolder: (): Promise<void> => ipcRenderer.invoke(IPC.SKILLS_FOLDER_REVEAL),

@@ -122,6 +122,23 @@ export function SettingsPanel(): React.JSX.Element {
   const [toolCardGroup, setToolCardGroup] = useState<string | null>(null)
   // CRN-5 Phone Portal row: live status (running/url/clients) polled on demand
   const [portalStatus, setPortalStatus] = useState<PortalStatus | null>(null)
+  // Editable system prompt (LEARN-59 #59, Alan 2026-12-30): editor modal +
+  // draft text. Seeded with the saved override, or the built-in default when
+  // there is none — he tunes rules, he does not write from scratch.
+  const [promptEditorOpen, setPromptEditorOpen] = useState(false)
+  const [promptDraft, setPromptDraft] = useState('')
+  const openPromptEditor = (): void => {
+    void (async () => {
+      const current = settings.systemPromptOverride?.trim()
+      try {
+        const def = await window.cronus.prompt.getDefault()
+        setPromptDraft(current ? settings.systemPromptOverride! : def)
+      } catch {
+        setPromptDraft(settings.systemPromptOverride ?? '')
+      }
+      setPromptEditorOpen(true)
+    })()
+  }
   // HUD Cards section (CRN-3): weather city geocoding state
   const [cityQuery, setCityQuery] = useState('')
   const [geocodeBusy, setGeocodeBusy] = useState(false)
@@ -2373,6 +2390,32 @@ export function SettingsPanel(): React.JSX.Element {
           </select>
         )
       },
+      // ── System prompt (LEARN-59 #59) — END of Personalization (Alan:
+      // "think the prompt should be in personalization ... put it at the end").
+      // Collapsed: first few words of the saved prompt (or 'Built-in default')
+      // + Edit. Edit opens the large working window; Save closes.
+      {
+        id: 'system-prompt',
+        label: 'System Prompt',
+        group: 'personal',
+        hint: 'The core prompt that shapes how she thinks and behaves. Edits save to your settings and apply on her next turn — no rebuild, no restart.',
+        keywords: 'system prompt persona core rules edit editable override aiservice behavior instructions',
+        render: () => (
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 max-w-[280px] truncate font-mono text-xs text-dim">
+              {settings.systemPromptOverride?.trim()
+                ? `${settings.systemPromptOverride.trim().slice(0, 48)}…`
+                : 'Built-in default — shipped harness rules'}
+            </span>
+            <button
+              onClick={openPromptEditor}
+              className="shrink-0 rounded-lg border border-white/10 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-[var(--accent-bright)]"
+            >
+              Edit
+            </button>
+          </div>
+        )
+      },
       // ── HUD Cards (CRN-3) ─ one row per catalog card, in RAIL order (the
       // saved hudOrder, same list the rail renders). The catalog
       // (features/hud/cards.ts) is the single source: a future card gets its
@@ -2916,6 +2959,88 @@ export function SettingsPanel(): React.JSX.Element {
             </motion.div>
           )
         })()}
+    </AnimatePresence>
+
+    {/* System prompt editor — the LARGE working window (Alan 2026-12-30):
+        seeded with the built-in default or the saved override; Save closes;
+        backdrop/ESC closes WITHOUT saving; Restore default wipes the override
+        (empty = shipped prompt is back in force). */}
+    <AnimatePresence>
+      {promptEditorOpen && (
+        <motion.div
+          key="prompt-editor"
+          className="fixed inset-0 z-40 flex items-center justify-center"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)' }}
+          onClick={() => setPromptEditorOpen(false)}
+        >
+          <motion.div
+            initial={{ scale: 0.97, y: 12 }}
+            animate={{ scale: 1, y: 0 }}
+            exit={{ scale: 0.98, opacity: 0 }}
+            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[85vh] w-[860px] flex-col"
+          >
+            <Glass brackets className="flex min-h-0 flex-col overflow-hidden">
+              <div className="flex items-center justify-between border-b border-white/5 px-6 py-4">
+                <div>
+                  <h2 className="font-display text-sm font-bold uppercase tracking-[0.3em] text-body">
+                    System Prompt
+                  </h2>
+                  <p className="mt-1 font-ui text-[11px] text-dim">
+                    The core prompt she thinks from. Save applies on her next turn — name, clock,
+                    language, mode and skills still ride on top of whatever you write here.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setPromptEditorOpen(false)}
+                  className="rounded-md px-2 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
+                >
+                  ESC
+                </button>
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col p-4">
+                <textarea
+                  value={promptDraft}
+                  onChange={(e) => setPromptDraft(e.target.value)}
+                  spellCheck={false}
+                  className="smooth-scroll min-h-0 flex-1 resize-none rounded-xl border border-white/10 bg-black/30 p-4 font-mono text-[12px] leading-relaxed text-body focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 border-t border-white/5 px-6 py-3">
+                <button
+                  onClick={() => {
+                    void update({ systemPromptOverride: '' })
+                    setPromptEditorOpen(false)
+                  }}
+                  className="rounded-lg border border-white/10 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--danger)] hover:text-red-300"
+                  title="Wipe the override — the shipped default prompt is back in force"
+                >
+                  Restore default
+                </button>
+                <button
+                  onClick={() => setPromptEditorOpen(false)}
+                  className="rounded-lg border border-white/10 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-[var(--accent-bright)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    void update({ systemPromptOverride: promptDraft })
+                    setPromptEditorOpen(false)
+                  }}
+                  className="rounded-lg border border-[var(--accent-dim)] bg-white/5 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/10"
+                >
+                  Save
+                </button>
+              </div>
+            </Glass>
+          </motion.div>
+        </motion.div>
+      )}
     </AnimatePresence>
     </>
   )

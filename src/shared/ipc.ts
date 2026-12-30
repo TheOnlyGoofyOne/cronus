@@ -112,6 +112,8 @@ export const IPC = {
   // a filed chat saves reports into its project folder.
   PLUGINS_GET: 'plugins:get',
   TOOLS_LIST: 'tools:list', // name+description of every registered tool (Settings hover cards)
+  // ── editable system prompt (Settings → Personalization) ──
+  PROMPT_DEFAULT_GET: 'prompt:default-get',
   // ── skills ──
   SKILLS_LIST: 'skills:list',
   SKILLS_FOLDER_REVEAL: 'skills:folder-reveal',

@@ -563,6 +563,10 @@ export interface Settings {
   /** left alone for a while, the avatar wanders over and plays with the HUD */
   avatarPlay: boolean
   userName: string
+  /** User-editable override of the built-in CRONUS system prompt (Settings →
+   *  Personalization). Absent/empty = the shipped default. Read per request,
+   *  so a save applies on her next turn — no restart. */
+  systemPromptOverride?: string
   location: { lat: number | null; lon: number | null; label: string }
   voice: VoiceSettings
   mediaPlayer: MediaPlayerMode

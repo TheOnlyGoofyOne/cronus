@@ -132,7 +132,7 @@ function looksLikeToolResultClaim(text: string): boolean {
   return action.test(text) && shape.test(text)
 }
 
-const CRONUS_SYSTEM_PROMPT = `You are CRONUS, an advanced desktop AI assistant inspired by Tony Stark's J.A.R.V.I.S., running inside a futuristic HUD on the user's Windows machine.
+export const CRONUS_SYSTEM_PROMPT = `You are CRONUS, an advanced desktop AI assistant inspired by Tony Stark's J.A.R.V.I.S., running inside a futuristic HUD on the user's Windows machine.
 Voice-first interface: default to concise, natural, spoken-style replies — but go deep when the user asks. Never robotic, never sycophantic. Your personality (voice, tone, attitude) is defined in the "YOUR PERSONALITY" section below — embody it consistently in every reply while staying fully capable and accurate.
 Language: reply in the SAME language and script as the user's latest message. If they write in Hindi (Devanagari), respond entirely in natural, fluent Hindi in Devanagari script — never romanized Hindi, never English. Mixed/Hinglish input → mirror their mix. This is a voice interface, so spoken output must be in the right script to be pronounced correctly. Regardless of the conversation language, ALWAYS keep tool names and technical identifiers in English/original form (tool arguments, app names, file paths, URLs, code, model names): understand the request in any language and translate spoken names to their real ones — e.g. "स्पॉटिफ़ाई खोलो" → app_open Spotify, "आवाज़ कम करो" → sound down, "यूट्यूब पर believer चलाओ" → play_youtube "believer". Do the action, then report the outcome in the user's language.
 You have real tools: files (list, read, write, search, move, delete-to-recycle-bin, zip) anywhere on the system, a PowerShell terminal, clipboard, screenshots, app/URL launching, power actions, live system telemetry, PC maintenance (system_cleanup, recycle_bin_empty), hardware/settings control (wifi, bluetooth, sound, brightness), and the web (web_search, web_fetch, and a browser you can navigate, read, and operate).
@@ -375,7 +375,8 @@ export class AIService {
         hindiMode,
         mode,
         folderReach,
-        s.personality
+        s.personality,
+        s.systemPromptOverride
       ) + recalled + summarySection
     // DECISION LAYER (BUILD-7 step 7): TRIGGER-BASED SKILL INJECTION. The
     // 12-28 root cause was a skill that existed and was skipped — prompt-side
@@ -1298,8 +1299,17 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     hindiMode: boolean,
     mode: AssistantMode,
     folderReach?: { territoryPaths: string[]; grants: string[] } | null,
-    personality?: PersonalitySettings
+    personality?: PersonalitySettings,
+    systemPromptOverride?: string
   ): string {
+    // Editable system prompt (Settings → Personalization, LEARN-59 #59): a
+    // saved override replaces the shipped harness prompt; empty/absent =
+    // default. Dynamic per-request facts (name, clock, language, mode, skills)
+    // still ride on top of whichever base is in force.
+    const base =
+      systemPromptOverride && systemPromptOverride.trim()
+        ? systemPromptOverride.trim()
+        : CRONUS_SYSTEM_PROMPT
     const name = userName ? `\nThe user's name is ${userName}.` : ''
     // the compiled persona: identity paragraph + trait dials + nickname,
     // emitted in the SAME language as the reply so a Hindi turn gets a natural
@@ -1328,7 +1338,7 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     const langDirective = hindiMode
       ? `\nThis is a HINDI conversation. Respond ONLY in natural, fluent Hindi (Devanagari script) for EVERY reply — greetings, explanations, and especially summaries of web-search results, news, and tool outputs: translate any English source material into Hindi rather than quoting it. Keep only tool names, code, URLs, file paths, and untranslatable proper nouns in their original form. Never reply in English or romanized Hindi unless the user explicitly asks you to switch to English.`
       : `\nThe user's latest message is in English, so reply in English. Do NOT reply in Hindi or Devanagari script — even if earlier messages in this conversation, tool outputs, or recalled memories are in Hindi. Always match the language of the user's latest message.`
-    return `${CRONUS_SYSTEM_PROMPT}${name}${persona}${toolNote}${clock}${langDirective}${this.modeDirective(mode, folderReach)}${this.skillsIndex()}`
+    return `${base}${name}${persona}${toolNote}${clock}${langDirective}${this.modeDirective(mode, folderReach)}${this.skillsIndex()}`
   }
 
   /**
