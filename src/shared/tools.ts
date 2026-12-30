@@ -14,6 +14,7 @@ export type ToolGroupId =
   | 'web'
   | 'power'
   | 'build'
+  | 'visuals'
 
 export interface ToolGroupMeta {
   id: ToolGroupId
@@ -27,7 +28,8 @@ export const TOOL_GROUPS: ToolGroupMeta[] = [
   { id: 'files', label: 'Files & Memory', icon: '▤', desc: 'File tools, long-term memory & the secrets vault' },
   { id: 'web', label: 'Web & Vision', icon: '⊕', desc: 'Search, page reads, the browser, vision & OCR' },
   { id: 'power', label: 'Power & Maintenance', icon: '⚡', desc: 'System cleaner, schedules & the power actions' },
-  { id: 'build', label: 'Build & Code', icon: '⚙', desc: 'Coding tools, git/GitHub, Unity, Unreal & delegation' }
+  { id: 'build', label: 'Build & Code', icon: '⚙', desc: 'Coding tools, git/GitHub, Unity, Unreal & delegation' },
+  { id: 'visuals', label: 'Visuals', icon: '◫', desc: 'Show generated work — HTML, images, audio & docs as chat cards' }
 ]
 
 /**
@@ -64,7 +66,9 @@ export const TOOL_GROUP_MEMBERS: Record<string, ToolGroupId> = {
   git_init: 'build', git_branch: 'build', git_commit: 'build', git_push: 'build',
   git_pull: 'build', git_set_remote: 'build', git_clone: 'build',
   github_publish: 'build', unity_install_bridge: 'build', unity_refresh: 'build',
-  unity_console: 'build', unreal_console: 'build'
+  unity_console: 'build', unreal_console: 'build',
+  // ── visuals: show generated work as cards (CRN-9 M1) ──
+  show_card: 'visuals'
 }
 
 export interface ToolDef {

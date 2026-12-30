@@ -2,6 +2,7 @@ import type { BrowserWindow } from 'electron'
 import type { AssistantMode } from '@shared/types'
 import type { ToolCall, ToolDef } from '@shared/tools'
 import { fileTools } from './fileTools'
+import { cardTools } from './cardTools'
 import { systemTools } from './systemTools'
 import { systemControlTools } from './systemControlTools'
 import { memoryTools } from './memoryTools'
@@ -90,6 +91,7 @@ export class ToolRegistry {
   constructor(deps: RegistryDeps) {
     for (const spec of [
       ...fileTools,
+      ...cardTools,
       ...systemTools(deps.stats, deps.commands, deps.media),
       ...systemControlTools(),
       ...memoryTools(deps.memory),
