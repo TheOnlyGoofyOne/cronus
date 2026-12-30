@@ -220,6 +220,21 @@ export const cronusApi = {
     receipt: (scheduleId: number, status: 'clean' | 'error', detail?: string): Promise<void> =>
       ipcRenderer.invoke(IPC.SCHEDULES_RECEIPT, scheduleId, status, detail)
   },
+  /** CRN-18 M4: the Eunomia build-ledger kanban */
+  eunomia: {
+    projects: (): Promise<Array<{ prefix: string; name: string; status: string }>> =>
+      ipcRenderer.invoke(IPC.EUNOMIA_PROJECTS),
+    board: (
+      project: string
+    ): Promise<{ ok: boolean; error?: string; tickets?: Array<Record<string, unknown>> }> =>
+      ipcRenderer.invoke(IPC.EUNOMIA_BOARD, project),
+    move: (
+      project: string,
+      ticketNumber: number,
+      status: string
+    ): Promise<{ ok: boolean; error?: string }> =>
+      ipcRenderer.invoke(IPC.EUNOMIA_MOVE, project, ticketNumber, status)
+  },
   plugins: {
     get: (): Promise<PluginManifest[]> => ipcRenderer.invoke(IPC.PLUGINS_GET)
   },

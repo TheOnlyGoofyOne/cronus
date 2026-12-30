@@ -7,7 +7,7 @@
 PRAGMA journal_mode = WAL;
 
 CREATE TABLE IF NOT EXISTS projects (
-  id          TEXT PRIMARY KEY,
+  id          TEXT PRIMARY KEY NOT NULL, -- NOT NULL is explicit: SQLite lets a bare TEXT PK hold NULL
   prefix      TEXT NOT NULL UNIQUE,          -- lane code: CRN, SHOW, ...
   name        TEXT NOT NULL,
   folder      TEXT NOT NULL,                 -- folder name under eunomia\
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS projects (
 );
 
 CREATE TABLE IF NOT EXISTS tickets (
-  id           TEXT PRIMARY KEY,
+  id           TEXT PRIMARY KEY NOT NULL,
   project_id   TEXT NOT NULL REFERENCES projects(id),
   number       INTEGER NOT NULL,             -- the lane number: CRN-18
   title        TEXT NOT NULL,
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS tickets (
 );
 
 CREATE TABLE IF NOT EXISTS subtasks (
-  id          TEXT PRIMARY KEY,
+  id          TEXT PRIMARY KEY NOT NULL,
   ticket_id   TEXT NOT NULL REFERENCES tickets(id),
   title       TEXT NOT NULL,
   completed   INTEGER NOT NULL DEFAULT 0,

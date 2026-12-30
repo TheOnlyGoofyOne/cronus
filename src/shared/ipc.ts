@@ -135,6 +135,10 @@ export const IPC = {
   SCHEDULES_FIRES: 'schedules:fires',
   /** renderer reports how a fired schedule's chat turn ended — the receipt */
   SCHEDULES_RECEIPT: 'schedules:receipt',
+  // ── eunomia (CRN-18 M4: the build-ledger kanban view) ──
+  EUNOMIA_PROJECTS: 'eunomia:projects',
+  EUNOMIA_BOARD: 'eunomia:board',
+  EUNOMIA_MOVE: 'eunomia:move',
   APPS_LIST: 'apps:list',
   APPS_LAUNCH: 'apps:launch',
   // ── system cleaner ──

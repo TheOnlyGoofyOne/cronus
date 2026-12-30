@@ -14,6 +14,7 @@ type Panel =
   | 'cleaner'
   | 'schedules'
   | 'calendar'
+  | 'eunomia'
 
 interface UIState {
   phase: Phase

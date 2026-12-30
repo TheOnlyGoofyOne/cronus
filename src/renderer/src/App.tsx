@@ -16,6 +16,7 @@ import { HudLayer } from '@/features/hud/HudLayer'
 import { StatusBar } from '@/features/hud/StatusBar'
 import { SchedulePopup } from '@/features/hud/SchedulePopup'
 import { CalendarModal } from '@/features/hud/CalendarModal'
+import { KanbanPanel } from '@/features/eunomia/KanbanPanel'
 import { ChatPanel } from '@/features/chat/ChatPanel'
 import { SessionLibrary } from '@/features/chat/SessionLibrary'
 import { BrowserPanel } from '@/features/browser/BrowserPanel'
@@ -171,6 +172,8 @@ export default function App(): React.JSX.Element {
           <CleanerPanel />
           <SchedulePopup />
           <CalendarModal />
+          {/* CRN-18 M4: the Eunomia kanban — Alan's view into the build ledger */}
+          <KanbanPanel />
           <NotificationCenter />
           <Toasts />
         </motion.main>

@@ -513,6 +513,7 @@ if (!gotLock) {
       usageLedger,
       cards,
       browserPanel,
+      eunomia,
       window: {
         setMode: setWindowMode,
         show: showMainWindow,

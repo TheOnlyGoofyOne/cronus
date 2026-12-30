@@ -74,6 +74,7 @@ interface Services {
   usageLedger: UsageLedgerService
   cards: import('./services/CardService').CardService
   browserPanel: BrowserPanelService
+  eunomia: import('./services/eunomia/EunomiaService').EunomiaService
   window: WindowController
 }
 
@@ -394,6 +395,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
     IPC.SCHEDULES_RECEIPT,
     (_e, scheduleId: number, status: 'clean' | 'error', detail?: string) =>
       services.scheduler.receipt(Number(scheduleId), status === 'error' ? 'error' : 'clean', detail)
+  )
+
+  // ── eunomia (CRN-18 M4): the build-ledger kanban view ──
+  ipcMain.handle(IPC.EUNOMIA_PROJECTS, () => services.eunomia.projectsList())
+  ipcMain.handle(IPC.EUNOMIA_BOARD, (_e, project: string) => services.eunomia.board(project))
+  ipcMain.handle(
+    IPC.EUNOMIA_MOVE,
+    (_e, project: string, ticketNumber: number, status: string) =>
+      services.eunomia.move({ project, ticketNumber: Number(ticketNumber), status })
   )
 
   ipcMain.handle(IPC.APPS_LIST, (_e, refresh?: boolean) =>

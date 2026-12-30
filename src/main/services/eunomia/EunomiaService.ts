@@ -103,7 +103,10 @@ export class EunomiaService {
       if (!this.db) return { ok: false, error: 'eunomia unavailable' }
       const project = this.findProject(opts.project)
       if (!project) return { ok: false, error: `no project ${opts.project.toUpperCase()}` }
-      let ticketId: number | null = null
+      // ids are TEXT (ULID) — never Number() them; the standalone MCP
+      // server got this right and the in-process twin got it wrong (bug
+      // caught by the M4 kanban probe: FK violation + silent no-op UPDATE)
+      let ticketId: string | null = null
       if (opts.ticketNumber !== undefined) {
         const t = this.q(
           'SELECT id FROM tickets WHERE project_id = ? AND number = ?',
@@ -111,7 +114,7 @@ export class EunomiaService {
           opts.ticketNumber
         )[0]
         if (!t) return { ok: false, error: `no ticket #${opts.ticketNumber} in ${project.prefix}` }
-        ticketId = Number(t.id)
+        ticketId = String(t.id)
       }
       const info = this.db
         .prepare(
@@ -145,7 +148,7 @@ export class EunomiaService {
         opts.ticketNumber
       )[0]
       if (!ticket) return { ok: false, error: `no ticket #${opts.ticketNumber} in ${project.prefix}` }
-      const ticketId = Number(ticket.id)
+      const ticketId = String(ticket.id)
       const now = new Date().toISOString()
       if (opts.status) {
         if (!['todo', 'in_progress', 'done'].includes(opts.status)) {
@@ -165,7 +168,7 @@ export class EunomiaService {
         if (matches.length > 1) return { ok: false, error: `"${opts.subtaskTitle}" matches ${matches.length} subtasks — ambiguous, refusing to guess` }
         this.db
           .prepare('UPDATE subtasks SET completed = ?, updated_at = ? WHERE id = ?')
-          .run(opts.subtaskCompleted ? 1 : 0, now, Number(matches[0].id))
+          .run(opts.subtaskCompleted ? 1 : 0, now, String(matches[0].id))
       }
       if (!opts.status && !opts.subtaskTitle) {
         return { ok: false, error: 'nothing to write — pass status and/or subtask fields' }
@@ -175,6 +178,54 @@ export class EunomiaService {
       console.error('[eunomia] ticket write failed:', err)
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+  }
+
+  /** M4 kanban: the project selector's data — prefix, name, status */
+  projectsList(): Row[] {
+    return this.q('SELECT prefix, name, status FROM projects ORDER BY prefix')
+  }
+
+  /** M4 kanban: one project's board — every ticket with its subtask
+   *  done/total counts, so a card can show progress without doc reads */
+  board(project: string): { ok: boolean; error?: string; tickets?: Row[] } {
+    try {
+      if (!this.db) return { ok: false, error: 'eunomia unavailable' }
+      const p = this.findProject(project)
+      if (!p) return { ok: false, error: `no project ${project.toUpperCase()}` }
+      const tickets = this.q(
+        `SELECT t.number, t.title, t.status, t.priority,
+                (SELECT COUNT(*) FROM subtasks s WHERE s.ticket_id = t.id AND s.completed = 1) AS sub_done,
+                (SELECT COUNT(*) FROM subtasks s WHERE s.ticket_id = t.id) AS sub_total
+         FROM tickets t WHERE t.project_id = ? ORDER BY t.number`,
+        p.id
+      )
+      return { ok: true, tickets }
+    } catch (err) {
+      console.error('[eunomia] board read failed:', err)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /** M4 kanban: a drag between columns is a status move — the record moves
+   *  AND the move is receipted, same session (Ticket-Sync Law) */
+  move(opts: {
+    project: string
+    ticketNumber: number
+    status: string
+  }): { ok: boolean; error?: string } {
+    const moved = this.ticketWrite({
+      project: opts.project,
+      ticketNumber: opts.ticketNumber,
+      status: opts.status
+    })
+    if (!moved.ok) return moved
+    const noted = this.receipt({
+      project: opts.project,
+      ticketNumber: opts.ticketNumber,
+      kind: 'move',
+      summary: `Kanban drag: ticket #${opts.ticketNumber} moved to ${opts.status}.`
+    })
+    return noted.ok ? { ok: true } : { ok: false, error: noted.error }
   }
 
   close(): void {

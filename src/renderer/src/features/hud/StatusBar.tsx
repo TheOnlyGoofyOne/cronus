@@ -101,6 +101,14 @@ export function StatusBar(): React.JSX.Element {
         >
           📅
         </button>
+        {/* CRN-18 M4: the Eunomia build-ledger kanban — rides next to the calendar */}
+        <button
+          onClick={() => setPanel('eunomia')}
+          className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
+          title="Eunomia — build ledger kanban"
+        >
+          ▤
+        </button>
         {/* CRN-4 (ruling 9): the notes Workspace button is gone — notes are dead */}
         <button
           onClick={() => setPanel('studio')}
