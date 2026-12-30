@@ -24,6 +24,7 @@ import { TtsService } from './services/voice/TtsService'
 import { ToolRegistry } from './services/tools/ToolRegistry'
 import { MemoryService } from './services/MemoryService'
 import { UsageLedgerService } from './services/UsageLedgerService'
+import { CardService } from './services/CardService'
 import { SchedulerService } from './services/SchedulerService'
 import { SecretsService } from './services/SecretsService'
 import { EmbeddingService } from './services/EmbeddingService'
@@ -102,6 +103,7 @@ const workspace = new WorkspaceService(settings)
 const preview = new PreviewServer(workspace)
 const git = new GitService(settings, workspace)
 const cleaner = new CleanerService()
+const cards = new CardService() // CRN-9 M1: show_card file delivery
 const skills = new SkillsService(settings) // SKILLS settings page twin of skillsIndex()
 // CRN-8: seed the app-data skills home once (%APPDATA%\CRONUS\SKILLS) —
 // bundled defaults + one-time migration of the old workspace-anchored
@@ -461,6 +463,7 @@ if (!gotLock) {
       mcp,
       portal,
       usageLedger,
+      cards,
       window: {
         setMode: setWindowMode,
         show: showMainWindow,

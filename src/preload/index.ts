@@ -49,7 +49,7 @@ import type {
   VoiceLanguageId,
   WeatherInfo
 } from '@shared/types'
-import type { AgentEvent, ToolApprovalRequest, ToolEvent } from '@shared/tools'
+import type { AgentEvent, CardLoadResult, ToolApprovalRequest, ToolEvent } from '@shared/tools'
 import type { PortalStatus } from '@shared/types'
 
 type Unsubscribe = () => void
@@ -106,6 +106,11 @@ export const cronusApi = {
   /** USAGE-CARD: monthly token ledger totals (oldest month first) */
   usage: {
     months: (): Promise<UsageMonth[]> => ipcRenderer.invoke(IPC.USAGE_MONTHS)
+  },
+  /** CRN-9 M1: show_card file delivery — load the file a card displays */
+  cards: {
+    load: (absPath: string): Promise<CardLoadResult> =>
+      ipcRenderer.invoke(IPC.CARDS_LOAD, absPath)
   },
   sessions: {
     list: (): Promise<ConversationMeta[]> => ipcRenderer.invoke(IPC.SESSIONS_LIST),

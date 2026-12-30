@@ -116,6 +116,37 @@ export interface ToolEvent {
   agent?: AgentRole
 }
 
+/**
+ * CRN-9 M1 — show_card card types (main + preload + renderer share these).
+ * The tool result is the JSON envelope; the renderer pulls the file through
+ * CARDS_LOAD and renders it in a sandboxed iframe bubble.
+ */
+export type CardKind = 'html' | 'image' | 'audio' | 'pdf' | 'markdown' | 'sheet' | 'file'
+
+export interface CardEnvelope {
+  type: 'cronus-card'
+  kind: CardKind
+  title: string
+  path: string
+  sizeBytes: number
+}
+
+/** What CARDS_LOAD returns. html/markdown/csv ride as text; image/audio/pdf
+ *  ride as data URLs; sheet(xlsx)/file are metadata-only in M1. */
+export interface CardLoadResult {
+  kind: CardKind
+  title: string
+  path: string
+  sizeBytes: number
+  mime?: string
+  /** utf-8 text for html / markdown / csv kinds */
+  text?: string
+  /** base64 data URL for image / audio / pdf kinds */
+  dataUrl?: string
+  /** human note when the payload could not ride (e.g. xlsx preview = M2) */
+  note?: string
+}
+
 export type AgentRole = 'planner' | 'researcher' | 'coder' | 'debugger' | 'reviewer'
 
 export type AgentStatus = 'started' | 'done' | 'error'

@@ -1,5 +1,6 @@
 import { stat } from 'fs/promises'
 import { extname } from 'path'
+import type { CardEnvelope, CardKind } from '@shared/tools'
 import type { ToolSpec } from './ToolRegistry'
 import { resolveUserPath } from '../userPaths'
 
@@ -26,8 +27,6 @@ import { resolveUserPath } from '../userPaths'
 
 const MAX_HTML_BYTES = 256 * 1024
 
-export type CardKind = 'html' | 'image' | 'audio' | 'pdf' | 'markdown' | 'sheet' | 'file'
-
 const KIND_BY_EXT: Record<string, CardKind> = {
   '.html': 'html', '.htm': 'html',
   '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.gif': 'image',
@@ -42,13 +41,7 @@ export function cardKindFor(filePath: string): CardKind {
   return KIND_BY_EXT[extname(filePath).toLowerCase()] ?? 'file'
 }
 
-export interface CardEnvelope {
-  type: 'cronus-card'
-  kind: CardKind
-  title: string
-  path: string
-  sizeBytes: number
-}
+export { KIND_BY_EXT as CARD_KIND_BY_EXT, MAX_HTML_BYTES }
 
 export const cardTools: ToolSpec[] = [
   {

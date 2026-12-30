@@ -48,6 +48,8 @@ export const IPC = {
   FILES_RENAME: 'files:rename',
   FILES_DELETE: 'files:delete',
   FILES_REVEAL: 'files:reveal',
+  /** CRN-9 M1: load a card file for the show_card bubble (renderer pull) */
+  CARDS_LOAD: 'cards:load',
   TERM_START: 'term:start',
   TERM_LIST: 'term:list',
   TERM_CREATE: 'term:create',

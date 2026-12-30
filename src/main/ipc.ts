@@ -67,6 +67,7 @@ interface Services {
   mcp: McpClientService
   portal: PortalService
   usageLedger: UsageLedgerService
+  cards: import('./services/CardService').CardService
   window: WindowController
 }
 
@@ -115,6 +116,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
     if (res.canceled || !res.filePaths[0]) return null
     return res.filePaths[0]
   })
+
+  // ── CRN-9 M1: show_card file delivery ──
+  // The renderer asks for the file the agent displayed; main reads it safely
+  // and returns text or a data URL. html rides as TEXT (renderer puts it in a
+  // sandboxed srcdoc iframe — fully origin-isolated). Never fail quiet: any
+  // read error rejects with a human-readable message the card shows verbatim.
+  ipcMain.handle(IPC.CARDS_LOAD, (_e, absPath: string) => services.cards.load(absPath))
 
   ipcMain.handle(IPC.FILES_TREE, () => services.workspace.tree())
   ipcMain.handle(IPC.FILES_LIST, (_e, relPath: string) => services.workspace.listDir(relPath))
