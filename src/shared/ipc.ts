@@ -114,6 +114,8 @@ export const IPC = {
   TOOLS_LIST: 'tools:list', // name+description of every registered tool (Settings hover cards)
   // ── editable system prompt (Settings → Personalization) ──
   PROMPT_DEFAULT_GET: 'prompt:default-get',
+  // ── house vocabulary how-to doc (Settings bottom card) ──
+  DOCS_HOWTO_GET: 'docs:howto-get',
   // ── skills ──
   SKILLS_LIST: 'skills:list',
   SKILLS_FOLDER_REVEAL: 'skills:folder-reveal',

@@ -1,5 +1,7 @@
 import { ipcMain, dialog, shell, type BrowserWindow } from 'electron'
-import { normalize, sep } from 'path'
+import { normalize, join, sep } from 'path'
+import { readFileSync } from 'node:fs'
+import { cronusRoot } from './services/dataPaths'
 import {
   IPC,
   type ApprovalDecision,
@@ -345,6 +347,17 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.PROMPT_DEFAULT_GET, () => {
     const s = services.settings.get()
     return CRONUS_SYSTEM_PROMPT + buildPersonaPrompt(s.personality, 'en')
+  })
+
+  // ── house vocabulary how-to doc (Settings bottom card, Alan 2026-12-30):
+  // the doc lives at docs\HOW-TO-TALK-TO-CRONUS.md in the app root — ONE
+  // source of truth, editable in any editor; the card just reads it. ──
+  ipcMain.handle(IPC.DOCS_HOWTO_GET, () => {
+    try {
+      return readFileSync(join(cronusRoot(), 'docs', 'HOW-TO-TALK-TO-CRONUS.md'), 'utf8')
+    } catch {
+      return ''
+    }
   })
 
   // ── skills ──

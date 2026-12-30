@@ -30,6 +30,7 @@ import { useNotificationStore } from '@/core/stores/useNotificationStore'
 import { useVoiceStore } from '@/features/voice/useVoiceStore'
 import { sound } from '@/core/sound/SoundEngine'
 import { Glass } from '@/shared/ui/Glass'
+import { Markdown } from '@/shared/ui/Markdown'
 
 /** the settings categories shown in the sidebar, in display order */
 type GroupId =
@@ -127,6 +128,20 @@ export function SettingsPanel(): React.JSX.Element {
   // there is none — he tunes rules, he does not write from scratch.
   const [promptEditorOpen, setPromptEditorOpen] = useState(false)
   const [promptDraft, setPromptDraft] = useState('')
+  // House vocabulary how-to card (Alan 2026-12-30): a persistent readable
+  // card at the BOTTOM of the settings content pane. Content is read from
+  // docs\HOW-TO-TALK-TO-CRONUS.md in the app root — one source of truth,
+  // editable in any editor, no popup, no separate page.
+  const [howto, setHowto] = useState('')
+  useEffect(() => {
+    void (async () => {
+      try {
+        setHowto(await window.cronus.docs.howto())
+      } catch {
+        setHowto('')
+      }
+    })()
+  }, [])
   const openPromptEditor = (): void => {
     void (async () => {
       const current = settings.systemPromptOverride?.trim()
@@ -2875,6 +2890,26 @@ export function SettingsPanel(): React.JSX.Element {
                       </section>
                     )
                   })}
+                  {/* House vocabulary — the persistent bottom card (hidden
+                      while searching so it never clutters the filtered list) */}
+                  {!searching && howto.trim() && (
+                    <section className="mb-6">
+                      <div className="mb-3 flex items-baseline gap-3">
+                        <span className="text-base text-[var(--accent-bright)]">✎</span>
+                        <div>
+                          <h3 className="font-display text-xs font-bold uppercase tracking-[0.25em] text-body">
+                            House Vocabulary
+                          </h3>
+                          <p className="mt-0.5 font-ui text-[11px] text-dim">
+                            How to talk to CRONUS — trigger words, disciplines & where things live
+                          </p>
+                        </div>
+                      </div>
+                      <div className="rounded-2xl border border-white/5 bg-white/[0.02] p-4 font-ui text-[13px] leading-relaxed text-body">
+                        <Markdown>{howto}</Markdown>
+                      </div>
+                    </section>
+                  )}
                   {visibleRows.length === 0 && (
                     <p className="py-16 text-center font-ui text-sm text-dim">
                       No settings match “{search.trim()}”

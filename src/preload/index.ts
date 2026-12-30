@@ -227,6 +227,10 @@ export const cronusApi = {
     /** built-in default system prompt — seed for the Personalization editor */
     getDefault: (): Promise<string> => ipcRenderer.invoke(IPC.PROMPT_DEFAULT_GET)
   },
+  docs: {
+    /** house vocabulary how-to doc — Settings bottom card reads it from disk */
+    howto: (): Promise<string> => ipcRenderer.invoke(IPC.DOCS_HOWTO_GET)
+  },
   skills: {
     list: (): Promise<SkillInfo[]> => ipcRenderer.invoke(IPC.SKILLS_LIST),
     revealFolder: (): Promise<void> => ipcRenderer.invoke(IPC.SKILLS_FOLDER_REVEAL),
