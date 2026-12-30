@@ -1,0 +1,228 @@
+#!/usr/bin/env node
+/**
+ * Eunomia MCP server (CRN-18 M1) — the door for agents into the house of
+ * record. Standalone Node, stdio JSON-RPC, zero dependencies. Shares
+ * databases\eunomia.db with Cronus via WAL.
+ *
+ * FEW VERBS, MANY SKILLS law: three verbs only —
+ *   eunomia_digest   one call = full project state from rows, zero doc reads
+ *   eunomia_bulk     filtered reads over tickets / subtasks / receipts
+ *   eunomia_receipt  write ONE concise-sentence receipt (the record side)
+ * Everything else is a skill's judgment, not a verb.
+ */
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
+
+const root = join(dirname(dirname(dirname(fileURLToPath(import.meta.url))))) // repo root (tools/eunomia-mcp/ is two deep)
+const dbPath = join(root, 'databases', 'eunomia.db')
+const db = new DatabaseSync(dbPath)
+
+// ── verb implementations ────────────────────────────────────────────────
+
+function findProject(prefix) {
+  return prefix
+    ? db.prepare('SELECT * FROM projects WHERE prefix = ?').get(prefix.toUpperCase())
+    : null
+}
+
+function digest(args) {
+  const out = []
+  const projects = args.project
+    ? [findProject(args.project)].filter(Boolean)
+    : db.prepare('SELECT * FROM projects ORDER BY prefix').all()
+  if (!projects.length) {
+    return args.project ? `No project with prefix ${args.project}.` : 'Eunomia is empty — no projects yet.'
+  }
+  for (const p of projects) {
+    const tickets = db
+      .prepare('SELECT number, title, status, priority, doc_path FROM tickets WHERE project_id = ? ORDER BY number')
+      .all(p.id)
+    const receiptCount = db
+      .prepare('SELECT COUNT(*) AS n FROM receipts WHERE project_id = ?')
+      .get(p.id).n
+    const lastReceipts = db
+      .prepare('SELECT kind, summary, created_at FROM receipts WHERE project_id = ? ORDER BY id DESC LIMIT 5')
+      .all(p.id)
+    const openSubtasks = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM subtasks s JOIN tickets t ON s.ticket_id = t.id
+         WHERE t.project_id = ? AND s.completed = 0`
+      )
+      .get(p.id).n
+    out.push({
+      project: { prefix: p.prefix, name: p.name, folder: `eunomia\\${p.folder}`, status: p.status },
+      docs: 'six-doc scaffold + ticket docs live in the project folder above',
+      tickets,
+      openSubtasks,
+      receiptCount,
+      lastReceipts
+    })
+  }
+  return JSON.stringify(out, null, 1)
+}
+
+function bulk(args) {
+  const project = findProject(args.project)
+  const limit = Math.min(Math.max(args.limit ?? 50, 1), 500)
+  if (args.table === 'tickets') {
+    if (!project) return 'Specify an existing project prefix.'
+    const rows = db
+      .prepare(
+        `SELECT number, title, status, priority, doc_path, updated_at FROM tickets
+         WHERE project_id = ? AND (? IS NULL OR status = ?) ORDER BY number LIMIT ?`
+      )
+      .all(project.id, args.status ?? null, args.status ?? null, limit)
+    return JSON.stringify(rows, null, 1)
+  }
+  if (args.table === 'subtasks') {
+    if (!project) return 'Specify an existing project prefix.'
+    const rows = db
+      .prepare(
+        `SELECT s.id, t.number AS ticket, s.title, s.completed, s.position
+         FROM subtasks s JOIN tickets t ON s.ticket_id = t.id
+         WHERE t.project_id = ? AND (? IS NULL OR s.completed = ?) ORDER BY s.position LIMIT ?`
+      )
+      .all(project.id, args.completed === undefined ? null : args.completed ? 1 : 0, args.completed === undefined ? null : args.completed ? 1 : 0, limit)
+    return JSON.stringify(rows, null, 1)
+  }
+  if (args.table === 'receipts') {
+    if (!project) return 'Specify an existing project prefix.'
+    const rows = db
+      .prepare(
+        `SELECT r.id, r.kind, r.summary, r.created_at, t.number AS ticket
+         FROM receipts r LEFT JOIN tickets t ON r.ticket_id = t.id
+         WHERE r.project_id = ? AND (? IS NULL OR r.kind = ?) ORDER BY r.id DESC LIMIT ?`
+      )
+      .all(project.id, args.kind ?? null, args.kind ?? null, limit)
+    return JSON.stringify(rows, null, 1)
+  }
+  return `Unknown table "${args.table}" — use tickets, subtasks, or receipts.`
+}
+
+function receipt(args) {
+  const project = findProject(args.project)
+  if (!project) return `No project with prefix ${args.project}.`
+  if (!args.summary || !args.summary.trim()) return 'A receipt is ONE concise sentence. summary is required.'
+  let ticketId = null
+  if (args.ticket_number !== undefined && args.ticket_number !== null) {
+    const t = db
+      .prepare('SELECT id FROM tickets WHERE project_id = ? AND number = ?')
+      .get(project.id, args.ticket_number)
+    if (!t) return `No ticket #${args.ticket_number} in project ${project.prefix}.`
+    ticketId = t.id
+  }
+  const kind = args.kind ?? 'event'
+  const info = db
+    .prepare(
+      'INSERT INTO receipts (project_id, ticket_id, kind, summary, doc_path, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    )
+    .run(project.id, ticketId, kind, args.summary.trim(), args.doc_path ?? '', new Date().toISOString())
+  return `Receipt #${info.lastInsertRowid} recorded for ${project.prefix}${ticketId ? ` ticket #${args.ticket_number}` : ''}: ${args.summary.trim()}`
+}
+
+// ── tool surface ────────────────────────────────────────────────────────
+
+const TOOLS = [
+  {
+    name: 'eunomia_digest',
+    description:
+      'One call = full project state from the record: project rows, tickets with statuses, open subtask count, receipt counts and the last receipts, plus where the docs live. No doc reads. Omit project for every project.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Project prefix (CRN, SHOW...). Omit for all projects.' }
+      }
+    }
+  },
+  {
+    name: 'eunomia_bulk',
+    description:
+      'Filtered reads over the record: table = tickets | subtasks | receipts, optional project prefix, optional status (tickets) / completed (subtasks) / kind (receipts) filter, optional limit (default 50).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        table: { type: 'string', enum: ['tickets', 'subtasks', 'receipts'] },
+        project: { type: 'string' },
+        status: { type: 'string', description: 'tickets only: todo | in_progress | done' },
+        completed: { type: 'boolean', description: 'subtasks only' },
+        kind: { type: 'string', description: 'receipts only: event | battery | commit | decision | bug' },
+        limit: { type: 'number' }
+      },
+      required: ['table']
+    }
+  },
+  {
+    name: 'eunomia_receipt',
+    description:
+      'Write ONE concise-sentence receipt into the record — the same session it happened. kind: event | battery | commit | decision | bug. Ticket number optional.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Project prefix' },
+        ticket_number: { type: 'number', description: 'Optional ticket number within the project' },
+        kind: { type: 'string', enum: ['event', 'battery', 'commit', 'decision', 'bug'] },
+        summary: { type: 'string', description: 'ONE concise sentence' },
+        doc_path: { type: 'string', description: 'Optional pointer to the full story' }
+      },
+      required: ['project', 'summary']
+    }
+  }
+]
+
+function handleToolCall(name, args) {
+  try {
+    if (name === 'eunomia_digest') return digest(args ?? {})
+    if (name === 'eunomia_bulk') return bulk(args ?? {})
+    if (name === 'eunomia_receipt') return receipt(args ?? {})
+    return `Unknown tool ${name}`
+  } catch (err) {
+    return `Eunomia error: ${err instanceof Error ? err.message : String(err)}`
+  }
+}
+
+// ── stdio JSON-RPC loop ─────────────────────────────────────────────────
+
+let buffer = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buffer += chunk
+  let idx
+  while ((idx = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, idx).trim()
+    buffer = buffer.slice(idx + 1)
+    if (!line) continue
+    let msg
+    try {
+      msg = JSON.parse(line)
+    } catch {
+      continue // non-JSON noise on the wire is ignored, never fatal
+    }
+    const { id, method, params } = msg
+    if (method === 'initialize') {
+      send({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: '2024-11-05',
+          capabilities: { tools: {} },
+          serverInfo: { name: 'eunomia', version: '0.1.0' }
+        }
+      })
+    } else if (method === 'tools/list') {
+      send({ jsonrpc: '2.0', id, result: { tools: TOOLS } })
+    } else if (method === 'tools/call') {
+      const text = handleToolCall(params?.name, params?.arguments)
+      send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }] } })
+    } else if (method === 'ping') {
+      send({ jsonrpc: '2.0', id, result: {} })
+    } else if (id !== undefined) {
+      send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } })
+    }
+    // notifications (no id) get no reply
+  }
+})
+
+function send(obj) {
+  process.stdout.write(JSON.stringify(obj) + '\n')
+}
