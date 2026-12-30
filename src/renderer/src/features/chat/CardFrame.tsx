@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { UIMessage } from '@/core/stores/useAssistantStore'
 import type { CardLoadResult } from '@shared/tools'
 import { Markdown } from '@/shared/ui/Markdown'
@@ -11,15 +11,24 @@ import { Markdown } from '@/shared/ui/Markdown'
  * across reloads: the message re-renders the card from its path alone.
  *
  * Locked rulings (Alan): sandboxed iframe, NEVER allow-same-origin;
- * FULLSCREEN is the primary affordance (it's just a click); game-ready —
- * iframe takes focus on click, chat never steals keys; html auto-resizes
- * via postMessage (the V4 pattern); parse/read failure falls back to
- * plain text with the path. No "go to folder" button — folder access has
- * another way.
+ * FULLSCREEN is the primary affordance; game-ready — iframe focus on click,
+ * chat never steals keys; html auto-resizes via postMessage (the V4 pattern);
+ * parse/read failure falls back to plain text with the path. No "go to
+ * folder" button — folder access has another way.
+ *
+ * 2026-12-30 fixes (Alan's eyes on the LEGO House):
+ *  - SCALE: pages are designed for a desktop viewport. The iframe renders at
+ *    DESIGN_W (1280) and is CSS-scaled to fit the card — the WHOLE page is
+ *    always visible, and the inner canvas sizes itself like a real window.
+ *  - FULLSCREEN: requestFullscreen() died silently in Electron (and in the
+ *    portal on a phone). Now it's a fixed in-app overlay — deterministic,
+ *    platform-free, Esc or the button closes it. Never fail quiet: no
+ *    swallowed promises anywhere.
  */
 
-const MAX_IFRAME_H = 560
-const DEFAULT_IFRAME_H = 320
+const DESIGN_W = 1280 // the viewport pages are designed for; iframe renders here, we scale it
+const MAX_CARD_H = 560
+const DEFAULT_CARD_H = 380
 
 const KIND_ICON: Record<string, string> = {
   html: '◫', image: '▣', audio: '♪', pdf: '▤', markdown: '¶', sheet: '⊞', file: '⎘'
@@ -47,14 +56,54 @@ async function dataUrlToBlobUrl(dataUrl: string): Promise<string> {
   return URL.createObjectURL(await res.blob())
 }
 
+/** track an element's width (RO) — the scale math needs it */
+function useElementWidth<T extends HTMLElement>(ref: React.RefObject<T | null>): number {
+  const [w, setW] = useState(0)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver((entries) => {
+      const cw = entries[0]?.contentRect.width ?? 0
+      setW(cw)
+    })
+    ro.observe(el)
+    setW(el.getBoundingClientRect().width)
+    return () => ro.disconnect()
+  }, [ref])
+  return w
+}
+
 export function CardFrame({ tool }: { tool: NonNullable<UIMessage['tool']> }): React.JSX.Element {
   const { path, title } = parseSummary(tool.summary)
   const [result, setResult] = useState<CardLoadResult | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [frameH, setFrameH] = useState(DEFAULT_IFRAME_H)
-  const [isFs, setIsFs] = useState(false)
-  const wrapRef = useRef<HTMLDivElement>(null)
+  const [contentH, setContentH] = useState(DEFAULT_CARD_H) // reported inner height (design px)
+  const [fsOpen, setFsOpen] = useState(false)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const fsRef = useRef<HTMLDivElement>(null)
   const blobRef = useRef<string | null>(null)
+
+  const cardW = useElementWidth(cardRef)
+  const fsW = useElementWidth(fsRef)
+  const [fsH, setFsH] = useState(0)
+  useLayoutEffect(() => {
+    const el = fsRef.current
+    if (!el || !fsOpen) return
+    const ro = new ResizeObserver((entries) => setFsH(entries[0]?.contentRect.height ?? 0))
+    ro.observe(el)
+    setFsH(el.getBoundingClientRect().height)
+    return () => ro.disconnect()
+  }, [fsOpen])
+
+  // Esc closes the overlay (the card is never trapped)
+  useEffect(() => {
+    if (!fsOpen) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setFsOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [fsOpen])
 
   // pull the file whenever the path changes (or a remount after reload)
   useEffect(() => {
@@ -62,6 +111,7 @@ export function CardFrame({ tool }: { tool: NonNullable<UIMessage['tool']> }): R
     let alive = true
     setResult(null)
     setError(null)
+    setContentH(DEFAULT_CARD_H)
     window.cronus.cards
       .load(path)
       .then((r) => alive && setResult(r))
@@ -80,26 +130,26 @@ export function CardFrame({ tool }: { tool: NonNullable<UIMessage['tool']> }): R
     const onMsg = (e: MessageEvent): void => {
       const d = e.data as { __cronusCard?: number; h?: number } | null
       if (d && d.__cronusCard && typeof d.h === 'number') {
-        setFrameH(Math.min(Math.max(d.h, 80), MAX_IFRAME_H))
+        setContentH(Math.min(Math.max(d.h, 200), 4000))
       }
     }
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
   }, [])
 
-  // fullscreen tracking (the wrapper goes fullscreen; iframe fills it)
-  useEffect(() => {
-    const onFs = (): void => setIsFs(document.fullscreenElement === wrapRef.current)
-    document.addEventListener('fullscreenchange', onFs)
-    return () => document.removeEventListener('fullscreenchange', onFs)
-  }, [])
-
-  const goFullscreen = (): void => {
-    if (document.fullscreenElement === wrapRef.current) void document.exitFullscreen()
-    else void wrapRef.current?.requestFullscreen().catch(() => {})
+  /** the scale geometry for html: render at DESIGN_W, shrink to fit `availW`,
+   *  display height follows the reported content height at that scale */
+  const htmlGeometry = (availW: number, availH: number | null): { scale: number; innerH: number; displayH: number } => {
+    const w = availW > 0 ? availW : DESIGN_W
+    const scale = w / DESIGN_W
+    const contentDisplayH = contentH * scale
+    const maxH = availH ?? MAX_CARD_H
+    const displayH = Math.min(Math.max(contentDisplayH, 200), maxH)
+    const innerH = displayH / scale
+    return { scale, innerH, displayH }
   }
 
-  const header = (
+  const header = (onFsToggle: () => void): React.JSX.Element => (
     <div className="flex items-center gap-2 border-b border-white/5 px-3 py-1.5">
       <span className="font-mono text-xs" style={{ color: 'var(--accent-bright)' }}>
         {KIND_ICON[result?.kind ?? 'file'] ?? '⎘'}
@@ -108,11 +158,11 @@ export function CardFrame({ tool }: { tool: NonNullable<UIMessage['tool']> }): R
         {title ?? result?.title ?? path}
       </span>
       <button
-        onClick={goFullscreen}
-        title={isFs ? 'Exit fullscreen' : 'Fullscreen'}
-        className="rounded px-1.5 py-0.5 font-mono text-[11px] text-dim transition-colors hover:bg-white/5 hover:text-body"
+        onClick={onFsToggle}
+        title={fsOpen ? 'Exit fullscreen (Esc)' : 'Fullscreen'}
+        className="rounded px-1.5 py-0.5 font-mono text-[12px] text-dim transition-colors hover:bg-white/5 hover:text-body"
       >
-        {isFs ? '⤡' : '⛶'}
+        {fsOpen ? '⤡' : '⛶'}
       </button>
     </div>
   )
@@ -120,8 +170,8 @@ export function CardFrame({ tool }: { tool: NonNullable<UIMessage['tool']> }): R
   // loading / failure states — never fail quiet
   if (error) {
     return (
-      <div ref={wrapRef} className="rounded-lg border border-white/5 bg-black/25">
-        {header}
+      <div className="rounded-lg border border-white/5 bg-black/25">
+        {header(() => {})}
         <p className="px-3 py-2 font-mono text-[11px]" style={{ color: 'var(--danger)' }}>
           {error}
         </p>
@@ -131,54 +181,72 @@ export function CardFrame({ tool }: { tool: NonNullable<UIMessage['tool']> }): R
   }
   if (!result) {
     return (
-      <div ref={wrapRef} className="rounded-lg border border-white/5 bg-black/25 px-3 py-2">
+      <div className="rounded-lg border border-white/5 bg-black/25 px-3 py-2">
         <p className="font-mono text-[11px] text-dim">loading card…</p>
       </div>
     )
   }
 
-  const body = (() => {
+  const body = (fullscreen: boolean): React.JSX.Element => {
     switch (result.kind) {
-      case 'html':
-        return (
-          <iframe
-            title={title ?? result.title}
-            srcDoc={withResizeReporter(result.text ?? '')}
-            sandbox="allow-scripts allow-popups allow-forms"
-            // NEVER allow-same-origin: the frame gets a null origin and cannot
-            // touch the app. Click gives it focus — chat never steals keys.
-            className="block w-full border-0 bg-white"
-            style={{ height: isFs ? '100%' : frameH }}
-            onMouseDown={() => {
-              /* let the iframe take focus natively — nothing to stop */
-            }}
-          />
+      case 'html': {
+        const g = htmlGeometry(
+          fullscreen ? fsW : cardW,
+          fullscreen ? (fsH > 0 ? fsH - 34 : null) : null
         )
+        return (
+          <div
+            className="relative overflow-hidden bg-white"
+            style={{ height: fullscreen ? '100%' : g.displayH }}
+          >
+            <iframe
+              title={title ?? result.title}
+              srcDoc={withResizeReporter(result.text ?? '')}
+              sandbox="allow-scripts allow-popups allow-forms"
+              // NEVER allow-same-origin: the frame gets a null origin and cannot
+              // touch the app. Click gives it focus — chat never steals keys.
+              className="absolute left-0 top-0 border-0 bg-white"
+              style={{
+                width: DESIGN_W,
+                height: fullscreen ? g.innerH : g.innerH,
+                transform: `scale(${g.scale})`,
+                transformOrigin: '0 0'
+              }}
+            />
+          </div>
+        )
+      }
       case 'image':
         return (
           <img
             src={result.dataUrl}
             alt={title ?? result.title}
-            className="mx-auto block max-h-[70vh] max-w-full object-contain"
+            className={
+              fullscreen
+                ? 'mx-auto block h-full max-w-full object-contain'
+                : 'mx-auto block max-h-[70vh] max-w-full object-contain'
+            }
           />
         )
       case 'audio':
-        return (
-          <audio controls src={result.dataUrl} className="block w-full px-3 py-2">
-            <track kind="captions" />
-          </audio>
-        )
+        return <audio controls src={result.dataUrl} className="block w-full px-3 py-2"><track kind="captions" /></audio>
       case 'pdf':
-        return <PdfEmbed dataUrl={result.dataUrl} blobRef={blobRef} fullscreen={isFs} />
+        return <PdfEmbed dataUrl={result.dataUrl} blobRef={blobRef} fullscreen={fullscreen} />
       case 'markdown':
         return (
-          <div className="max-h-[70vh] overflow-y-auto px-3 py-2 text-[13px] leading-relaxed text-body">
+          <div
+            className={
+              fullscreen
+                ? 'h-full overflow-y-auto px-4 py-3 text-[14px] leading-relaxed text-body'
+                : 'max-h-[70vh] overflow-y-auto px-3 py-2 text-[13px] leading-relaxed text-body'
+            }
+          >
             <Markdown>{result.text ?? ''}</Markdown>
           </div>
         )
       case 'sheet':
         return result.text !== undefined ? (
-          <pre className="max-h-[70vh] overflow-auto px-3 py-2 font-mono text-[11px] text-body">
+          <pre className={fullscreen ? 'h-full overflow-auto px-4 py-3 font-mono text-[12px] text-body' : 'max-h-[70vh] overflow-auto px-3 py-2 font-mono text-[11px] text-body'}>
             {result.text}
           </pre>
         ) : (
@@ -187,19 +255,23 @@ export function CardFrame({ tool }: { tool: NonNullable<UIMessage['tool']> }): R
       default:
         return <p className="px-3 py-2 font-mono text-[11px] text-dim">{result.note ?? path}</p>
     }
-  })()
+  }
 
   return (
-    <div
-      ref={wrapRef}
-      className={
-        'rounded-lg border border-white/5 bg-black/25 ' +
-        (isFs ? 'flex h-full w-full flex-col rounded-none' : 'my-1 overflow-hidden')
-      }
-    >
-      {header}
-      <div className={isFs ? 'min-h-0 flex-1 overflow-hidden' : ''}>{body}</div>
-    </div>
+    <>
+      <div ref={cardRef} className="my-1 overflow-hidden rounded-lg border border-white/5 bg-black/25">
+        {header(() => setFsOpen(true))}
+        {body(false)}
+      </div>
+      {fsOpen && (
+        <div className="fixed inset-0 z-[120] flex flex-col bg-black">
+          <div ref={fsRef} className="flex min-h-0 flex-1 flex-col">
+            {header(() => setFsOpen(false))}
+            <div className="min-h-0 flex-1">{body(true)}</div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
