@@ -1,0 +1,177 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { dataHome, cronusRoot } from '../dataPaths'
+
+/** one row shape from the ledger — loose on purpose, the DB is the truth */
+type Row = Record<string, unknown>
+
+interface SqliteDatabase {
+  exec(sql: string): void
+  prepare(sql: string): {
+    get(...params: unknown[]): Row | undefined
+    all(...params: unknown[]): Row[]
+    run(...params: unknown[]): { lastInsertRowid: number | bigint; changes: number }
+  }
+  close(): void
+}
+
+/**
+ * EUNOMIA (CRN-18): the house of record, in-process. Cronus writes her own
+ * build record — receipts land in the SAME session they happen (the
+ * Ticket-Sync Law, extended from board to database). Shares
+ * databases\eunomia.db with the standalone MCP server via WAL; the SQL here
+ * mirrors tools\eunomia-mcp\server.mjs verb for verb (few verbs, many
+ * skills — digest + receipt are the whole in-process surface).
+ */
+export class EunomiaService {
+  private db: SqliteDatabase | null = null
+
+  async init(): Promise<void> {
+    try {
+      const sqlite = (await import('node:sqlite')) as unknown as {
+        DatabaseSync: new (path: string) => SqliteDatabase
+      }
+      const db = new sqlite.DatabaseSync(join(dataHome(), 'eunomia.db'))
+      // single-source schema — dev runs from the project root so the .sql
+      // is on disk; a packaged install would bundle it (not this mode).
+      try {
+        db.exec(
+          readFileSync(join(cronusRoot(), 'src', 'main', 'services', 'eunomia', 'schema.sql'), 'utf8')
+        )
+      } catch {
+        /* schema already applied — tables persist across boots */
+      }
+      this.db = db
+      console.log('[eunomia] node:sqlite active, house of record open')
+    } catch (err) {
+      console.warn('[eunomia] unavailable, build record dormant:', err)
+    }
+  }
+
+  private q(sql: string, ...params: unknown[]): Row[] {
+    if (!this.db) return []
+    return this.db.prepare(sql).all(...params)
+  }
+
+  private findProject(prefix: string): Row | undefined {
+    return this.q('SELECT * FROM projects WHERE prefix = ?', prefix.toUpperCase())[0]
+  }
+
+  /** full project state in one call — rows only, zero doc reads */
+  digest(project?: string): Row[] {
+    const projects: Row[] = project
+      ? [this.findProject(project)].filter((p): p is Row => Boolean(p))
+      : this.q('SELECT * FROM projects ORDER BY prefix')
+    return projects.map((p) => ({
+      project: { prefix: p.prefix, name: p.name, folder: `eunomia\\${p.folder}`, status: p.status },
+      docs: 'six-doc scaffold + ticket docs live in the project folder above',
+      tickets: this.q(
+        'SELECT number, title, status, priority, doc_path FROM tickets WHERE project_id = ? ORDER BY number',
+        p.id
+      ),
+      openSubtasks: this.q(
+        `SELECT COUNT(*) AS n FROM subtasks s JOIN tickets t ON s.ticket_id = t.id
+         WHERE t.project_id = ? AND s.completed = 0`,
+        p.id
+      )[0].n,
+      receiptCount: this.q('SELECT COUNT(*) AS n FROM receipts WHERE project_id = ?', p.id)[0].n,
+      lastReceipts: this.q(
+        'SELECT kind, summary, created_at FROM receipts WHERE project_id = ? ORDER BY id DESC LIMIT 5',
+        p.id
+      )
+    }))
+  }
+
+  /** ONE concise-sentence receipt. Never throws — the record must not kill
+   *  the turn it records, but a failure is always LOGGED (silent loss is the
+   *  only sin here). */
+  receipt(opts: {
+    project: string
+    ticketNumber?: number
+    kind?: string
+    summary: string
+    docPath?: string
+  }): { ok: boolean; id?: number; error?: string } {
+    try {
+      if (!this.db) return { ok: false, error: 'eunomia unavailable' }
+      const project = this.findProject(opts.project)
+      if (!project) return { ok: false, error: `no project ${opts.project.toUpperCase()}` }
+      let ticketId: number | null = null
+      if (opts.ticketNumber !== undefined) {
+        const t = this.q(
+          'SELECT id FROM tickets WHERE project_id = ? AND number = ?',
+          project.id,
+          opts.ticketNumber
+        )[0]
+        if (!t) return { ok: false, error: `no ticket #${opts.ticketNumber} in ${project.prefix}` }
+        ticketId = Number(t.id)
+      }
+      const info = this.db
+        .prepare(
+          'INSERT INTO receipts (project_id, ticket_id, kind, summary, doc_path, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        )
+        .run(project.id, ticketId, opts.kind ?? 'event', opts.summary.trim(), opts.docPath ?? '', new Date().toISOString())
+      return { ok: true, id: Number(info.lastInsertRowid) }
+    } catch (err) {
+      console.error('[eunomia] receipt write failed:', err)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /** Ticket-Sync on the record side (CRN-18 M2.2): status moves on work
+   *  start, subtasks tick with the verified step. Exact-title subtask match
+   *  only — an ambiguous match is an error, never a guess. */
+  ticketWrite(opts: {
+    project: string
+    ticketNumber: number
+    status?: string
+    subtaskTitle?: string
+    subtaskCompleted?: boolean
+  }): { ok: boolean; error?: string } {
+    try {
+      if (!this.db) return { ok: false, error: 'eunomia unavailable' }
+      const project = this.findProject(opts.project)
+      if (!project) return { ok: false, error: `no project ${opts.project.toUpperCase()}` }
+      const ticket = this.q(
+        'SELECT id FROM tickets WHERE project_id = ? AND number = ?',
+        project.id,
+        opts.ticketNumber
+      )[0]
+      if (!ticket) return { ok: false, error: `no ticket #${opts.ticketNumber} in ${project.prefix}` }
+      const ticketId = Number(ticket.id)
+      const now = new Date().toISOString()
+      if (opts.status) {
+        if (!['todo', 'in_progress', 'done'].includes(opts.status)) {
+          return { ok: false, error: `bad status ${opts.status} — todo | in_progress | done` }
+        }
+        this.db
+          .prepare('UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?')
+          .run(opts.status, now, ticketId)
+      }
+      if (opts.subtaskTitle) {
+        const matches = this.q(
+          'SELECT id FROM subtasks WHERE ticket_id = ? AND title = ?',
+          ticketId,
+          opts.subtaskTitle
+        )
+        if (matches.length === 0) return { ok: false, error: `no subtask titled "${opts.subtaskTitle}" on #${opts.ticketNumber}` }
+        if (matches.length > 1) return { ok: false, error: `"${opts.subtaskTitle}" matches ${matches.length} subtasks — ambiguous, refusing to guess` }
+        this.db
+          .prepare('UPDATE subtasks SET completed = ?, updated_at = ? WHERE id = ?')
+          .run(opts.subtaskCompleted ? 1 : 0, now, Number(matches[0].id))
+      }
+      if (!opts.status && !opts.subtaskTitle) {
+        return { ok: false, error: 'nothing to write — pass status and/or subtask fields' }
+      }
+      return { ok: true }
+    } catch (err) {
+      console.error('[eunomia] ticket write failed:', err)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  close(): void {
+    this.db?.close()
+    this.db = null
+  }
+}

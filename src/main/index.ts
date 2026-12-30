@@ -26,6 +26,7 @@ import { TtsService } from './services/voice/TtsService'
 import { ToolRegistry } from './services/tools/ToolRegistry'
 import { MemoryService } from './services/MemoryService'
 import { UsageLedgerService } from './services/UsageLedgerService'
+import { EunomiaService } from './services/eunomia/EunomiaService'
 import { CardService } from './services/CardService'
 import { registerCardScheme, handleCardScheme } from './cardScheme'
 import { SchedulerService } from './services/SchedulerService'
@@ -140,6 +141,9 @@ const workspace = new WorkspaceService(settings)
 const preview = new PreviewServer(workspace)
 const git = new GitService(settings, workspace)
 const cleaner = new CleanerService()
+// CRN-18 M2: Eunomia — the house of record, in-process. Shares
+// databases\eunomia.db with the MCP server via WAL.
+const eunomia = new EunomiaService()
 const cards = new CardService() // CRN-9 M1: show_card file delivery
 const skills = new SkillsService(settings) // SKILLS settings page twin of skillsIndex()
 // CRN-8: seed the app-data skills home once (%APPDATA%\CRONUS\SKILLS) —
@@ -161,7 +165,8 @@ const tools = new ToolRegistry({
   git,
   secrets,
   cleaner,
-  scheduler
+  scheduler,
+  eunomia
 })
 // USAGE-CARD (Alan 2026-12-30): monthly token ledger — every finished turn
 // rides AIService.finish(), which appends here. Card reads it back over IPC.
@@ -522,6 +527,7 @@ if (!gotLock) {
     })
     void stats.start(() => mainWindow)
     void memory.init()
+    void eunomia.init()
     // bring the portal up if settings say it's on (idempotent; no-op when off)
     portal.sync()
     void secrets.init()

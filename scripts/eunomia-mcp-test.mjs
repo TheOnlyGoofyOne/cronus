@@ -60,5 +60,36 @@ console.log('digest(TEST) receiptCount:', JSON.parse(d2.result.content[0].text)[
 const bad = await rpc('tools/call', { name: 'eunomia_receipt', arguments: { project: 'NOPE', summary: 'x' } })
 console.log('bad project:', bad.result.content[0].text)
 
+// ── M2.2 ticket-write verification: seed a real TEST ticket event ──
+const { DatabaseSync } = await import('node:sqlite')
+const { join: pj } = await import('node:path')
+const seed = new DatabaseSync(pj(root, 'databases', 'eunomia.db'))
+const testProj = seed.prepare("SELECT id FROM projects WHERE prefix = 'TEST'").get()
+const now = new Date().toISOString()
+seed.prepare(
+  'INSERT INTO tickets (id, project_id, number, title, status, priority, position, description, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)'
+).run('seed-1', testProj.id, 900, 'M2.2 verification ticket', 'todo', 'high', 0, 'seeded for the ticket-write test', now, now)
+seed.prepare('INSERT INTO subtasks (id, ticket_id, title, completed, position, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+  .run('seed-s1', 'seed-1', 'step one', 0, 0, now, now)
+seed.prepare('INSERT INTO subtasks (id, ticket_id, title, completed, position, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+  .run('seed-s2', 'seed-1', 'step one', 0, 1, now, now) // deliberate duplicate for the ambiguity guard
+seed.close()
+
+const t1 = await rpc('tools/call', { name: 'eunomia_ticket', arguments: { project: 'TEST', ticket_number: 900, status: 'in_progress' } })
+console.log('status move:', t1.result.content[0].text)
+
+const t2 = await rpc('tools/call', { name: 'eunomia_ticket', arguments: { project: 'TEST', ticket_number: 900, subtask_title: 'step one', subtask_completed: true } })
+console.log('ambiguity guard:', t2.result.content[0].text)
+
+const t3 = await rpc('tools/call', { name: 'eunomia_bulk', arguments: { table: 'tickets', project: 'TEST' } })
+console.log('readback:', t3.result.content[0].text)
+
+// cleanup the seed so the TEST project stays clean for later batteries
+const clean = new DatabaseSync(pj(root, 'databases', 'eunomia.db'))
+clean.prepare('DELETE FROM subtasks WHERE ticket_id = ?').run('seed-1')
+clean.prepare('DELETE FROM tickets WHERE id = ?').run('seed-1')
+clean.close()
+console.log('seed cleaned')
+
 server.kill()
 process.exit(0)

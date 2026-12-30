@@ -121,6 +121,33 @@ function receipt(args) {
   return `Receipt #${info.lastInsertRowid} recorded for ${project.prefix}${ticketId ? ` ticket #${args.ticket_number}` : ''}: ${args.summary.trim()}`
 }
 
+function ticketWrite(args) {
+  const project = findProject(args.project)
+  if (!project) return `No project with prefix ${args.project}.`
+  const ticket = db
+    .prepare('SELECT id FROM tickets WHERE project_id = ? AND number = ?')
+    .get(project.id, args.ticket_number)
+  if (!ticket) return `No ticket #${args.ticket_number} in project ${project.prefix}.`
+  const now = new Date().toISOString()
+  if (args.status) {
+    if (!['todo', 'in_progress', 'done'].includes(args.status)) {
+      return `Bad status "${args.status}" — use todo, in_progress, or done.`
+    }
+    db.prepare('UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?').run(args.status, now, ticket.id)
+  }
+  if (args.subtask_title) {
+    const matches = db
+      .prepare('SELECT id FROM subtasks WHERE ticket_id = ? AND title = ?')
+      .all(ticket.id, args.subtask_title)
+    if (matches.length === 0) return `No subtask titled "${args.subtask_title}" on #${args.ticket_number}.`
+    if (matches.length > 1) return `"${args.subtask_title}" matches ${matches.length} subtasks — ambiguous, refusing to guess.`
+    db.prepare('UPDATE subtasks SET completed = ?, updated_at = ? WHERE id = ?')
+      .run(args.subtask_completed === false ? 0 : 1, now, matches[0].id)
+  }
+  if (!args.status && !args.subtask_title) return 'Nothing to write — pass status and/or subtask fields.'
+  return `Ticket #${args.ticket_number} updated.`
+}
+
 // ── tool surface ────────────────────────────────────────────────────────
 
 const TOOLS = [
@@ -153,6 +180,22 @@ const TOOLS = [
     }
   },
   {
+    name: 'eunomia_ticket',
+    description:
+      'Ticket-Sync on the record side: move a ticket status (todo | in_progress | done) when work starts, and tick a subtask (exact title match) when its step is verified. Never batch ticks at close.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        ticket_number: { type: 'number' },
+        status: { type: 'string', enum: ['todo', 'in_progress', 'done'] },
+        subtask_title: { type: 'string', description: 'Exact subtask title to tick' },
+        subtask_completed: { type: 'boolean', description: 'false = untick (default true)' }
+      },
+      required: ['project', 'ticket_number']
+    }
+  },
+  {
     name: 'eunomia_receipt',
     description:
       'Write ONE concise-sentence receipt into the record — the same session it happened. kind: event | battery | commit | decision | bug. Ticket number optional.',
@@ -175,6 +218,7 @@ function handleToolCall(name, args) {
     if (name === 'eunomia_digest') return digest(args ?? {})
     if (name === 'eunomia_bulk') return bulk(args ?? {})
     if (name === 'eunomia_receipt') return receipt(args ?? {})
+    if (name === 'eunomia_ticket') return ticketWrite(args ?? {})
     return `Unknown tool ${name}`
   } catch (err) {
     return `Eunomia error: ${err instanceof Error ? err.message : String(err)}`

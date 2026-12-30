@@ -14,6 +14,8 @@ import { secretsTools } from './secretsTools'
 import { cleanerTools } from './cleanerTools'
 import { scheduleTools } from './scheduleTools'
 import { delegationTools } from './delegationTools'
+import { eunomiaTools } from './eunomiaTools'
+import type { EunomiaService } from '../eunomia/EunomiaService'
 import type { SystemStatsService } from '../SystemStatsService'
 import type { CommandService } from '../CommandService'
 import type { MemoryService } from '../MemoryService'
@@ -44,6 +46,8 @@ export interface RegistryDeps {
   secrets: SecretsService
   cleaner: CleanerService
   scheduler: SchedulerService
+  /** CRN-18 M2: the house of record — digest + receipt verbs */
+  eunomia: EunomiaService
 }
 
 /** runtime context a tool may need (delegate spawns sub-agents with it).
@@ -102,7 +106,8 @@ export class ToolRegistry {
       ...secretsTools(deps.secrets),
       ...cleanerTools(deps.cleaner),
       ...scheduleTools(deps.scheduler),
-      ...delegationTools()
+      ...delegationTools(),
+      ...eunomiaTools(deps.eunomia)
     ]) {
       this.specs.set(spec.def.name, spec)
     }
