@@ -56,13 +56,19 @@ for (const prefix of PREFIXES) {
     }
   }
 
-  // replace-in-transaction: idempotent by construction
+  // replace-in-transaction: idempotent by construction. FK enforcement is
+  // per-connection and ON by default in node:sqlite — the replace deletes
+  // tickets that live receipts point at, so this connection drops the FK
+  // for the duration (the app's own connection keeps it ON, untouched).
+  dst.exec('PRAGMA foreign_keys = OFF')
   dst.exec('BEGIN')
   try {
+    // RESYNC-SAFE: ticket and project ids are PRESERVED from Taskboard, so a
+    // rerun re-inserts the same ids and receipts stay attached — we never
+    // delete receipts here (an in-session receipt must survive a resync).
     const existing = dst.prepare('SELECT id FROM projects WHERE prefix = ?').get(prefix)
     if (existing) {
       dst.prepare('DELETE FROM subtasks WHERE ticket_id IN (SELECT id FROM tickets WHERE project_id = ?)').run(existing.id)
-      dst.prepare('DELETE FROM receipts WHERE project_id = ?').run(existing.id)
       dst.prepare('DELETE FROM tickets WHERE project_id = ?').run(existing.id)
       dst.prepare('DELETE FROM projects WHERE id = ?').run(existing.id)
     }
@@ -86,8 +92,10 @@ for (const prefix of PREFIXES) {
     dst.exec('COMMIT')
   } catch (err) {
     dst.exec('ROLLBACK')
+    dst.exec('PRAGMA foreign_keys = ON')
     throw err
   }
+  dst.exec('PRAGMA foreign_keys = ON')
 
   // verification: counts + per-status agreement against the source
   const dstTickets = dst.prepare('SELECT status, COUNT(*) AS n FROM tickets WHERE project_id = ? GROUP BY status').all(sp.id)
