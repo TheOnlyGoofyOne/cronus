@@ -221,16 +221,19 @@ export function browserTools(browser: BrowserService): ToolSpec[] {
       def: {
         name: 'browser_goto',
         description:
-          'Open a URL in CRONUS\'s built-in browser — in YOUR OWN dedicated agent tab (marked with a dot); the user\'s tabs are never touched, and the panel does NOT pop open on their screen (they open it themselves if they want to watch). USE SPARINGLY — two cases only: (1) the user asks you to OPEN / VISIT / GO TO a page, (2) the job is interactive (clicking, typing, logging in, forms) or web_fetch cannot get the content. If the user just wants data FROM a site ("check these stats from xyz.com"), use web_fetch on that URL instead — reading data is NOT browsing.',
+          'Open a URL in CRONUS\'s built-in browser — in YOUR OWN dedicated agent tab (marked with a dot); the user\'s tabs are never touched, and the panel does NOT pop open on their screen (they open it themselves if they want to watch). USE SPARINGLY — two cases only: (1) the user asks you to OPEN / VISIT / GO TO a page, (2) the job is interactive (clicking, typing, logging in, forms) or web_fetch cannot get the content. If the user just wants data FROM a site ("check these stats from xyz.com"), use web_fetch on that URL instead — reading data is NOT browsing. Set openPanel:true when the user asked you to open the page FOR THEM to look at ("open it", "show me the page") — their panel pops up focused on your tab so they can watch. Leave it false for background reading or interactive work.',
         inputSchema: {
           type: 'object',
-          properties: { url: { type: 'string' } },
+          properties: {
+            url: { type: 'string' },
+            openPanel: { type: 'boolean', description: 'true = user wants to watch the page — pop their panel focused on this tab' }
+          },
           required: ['url']
         },
         sensitive: false
       },
       summary: (a) => String(a.url ?? ''),
-      run: (a) => browser.goto(String(a.url))
+      run: (a) => browser.goto(String(a.url), a.openPanel === true)
     },
     {
       def: {

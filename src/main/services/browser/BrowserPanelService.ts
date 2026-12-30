@@ -229,12 +229,14 @@ export class BrowserPanelService {
    * so he can watch her tab work (transparency), but his focused tab keeps
    * its page; one click away whenever he wants it back.
    */
-  ensurePageContents(): WebContents {
+  ensurePageContents(showPanel = false): WebContents {
     const mine = this.tabs.find((t) => t.owner === 'agent')
     if (mine) {
       this.activeId = mine.id
       this.attachActive()
       this.pushNavState()
+      // explicit "open it for me to see" — pop the panel onto her tab
+      if (showPanel) this.requestPanelVisible()
       return mine.view.webContents
     }
     // SILENT (Alan 2026-12-30: "blueprinting shouldn't bring up a chrome
@@ -244,6 +246,8 @@ export class BrowserPanelService {
     const id = this.newTab(undefined, false, true, 'agent')
     const tab = this.tabs.find((t) => t.id === id)
     if (!tab) throw new Error('browser engine is disabled (browser.enabled is off)')
+    // explicit "open it for me to see" — pop the panel with her tab focused
+    if (showPanel) this.requestPanelVisible()
     return tab.view.webContents
   }
 

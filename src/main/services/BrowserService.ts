@@ -26,10 +26,10 @@ export class BrowserService {
 
   constructor(private panel: BrowserPanelService) {}
 
-  /** the shared page webContents (panel opens for Alan automatically) */
-  private page(): WebContents {
+  /** the shared page webContents (silent by default — agent browsing does not pop the panel) */
+  private page(showPanel = false): WebContents {
     this.touch()
-    return this.panel.ensurePageContents()
+    return this.panel.ensurePageContents(showPanel)
   }
 
   // ── media playback (detached internal-engine view, audio only) ─────
@@ -60,9 +60,9 @@ export class BrowserService {
 
   // ── page tools ─────────────────────────────────────────────────────
 
-  async goto(url: string): Promise<string> {
+  async goto(url: string, showPanel = false): Promise<string> {
     if (!/^https?:\/\//.test(url)) throw new Error('Only http(s) URLs are allowed')
-    const wc = this.page()
+    const wc = this.page(showPanel)
     await wc.loadURL(url).catch((err: unknown) => {
       console.warn('[browser] goto failed:', err)
     })
