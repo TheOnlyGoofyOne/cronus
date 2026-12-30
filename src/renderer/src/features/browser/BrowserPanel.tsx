@@ -3,15 +3,17 @@ import { useUIStore } from '@/core/stores/useUIStore'
 import type { BrowserNavState } from '@shared/ipc'
 
 /**
- * CRN-12 M1 — the embedded browser panel: Alan's window into the real
- * Chromium engine (a WebContentsView in the shell's contentView). The panel
- * chrome (address bar + nav buttons) is React; the page itself is native and
- * tracks the viewport div's rect via IPC bounds pushes.
+ * CRN-12 — the embedded browser panel: Alan's window into the real Chromium
+ * engine (WebContentsViews in the shell's contentView). The chrome (tab strip
+ * + address bar + nav buttons) is React; the page itself is native and tracks
+ * the viewport div's rect via IPC bounds pushes.
  *
- * Layout ruling (Alan, 2026-12-30): CENTERED overlay — 60% of the screen
- * width, 80% of its height — not a docked rail. Toggled by the globe icon in
- * the top bar (between Dashboard and Calendar). Closing detaches the view
- * WITHOUT destroying it — reopening keeps the page.
+ * Layout ruling (Alan, 2026-12-30): CENTERED overlay — 60% width × 80%
+ * height — AND draggable (grab the chrome bar; double-click re-centers).
+ * Styling ruling (same day): the signature Cronus surface — `glass brackets`,
+ * same coloring as the HUD cards, no white anywhere.
+ * Tab strip (M4, pulled forward by Alan): every tab is an independent engine
+ * view; the active tab is what the agent tools drive too.
  */
 export function BrowserPanel(): React.JSX.Element {
   const browserOpen = useUIStore((s) => s.browserOpen && s.mode === 'full')
@@ -21,6 +23,11 @@ export function BrowserPanel(): React.JSX.Element {
   /** true while the user is typing — nav pushes must NOT clobber the input */
   const editingRef = useRef(false)
   const viewportRef = useRef<HTMLDivElement>(null)
+
+  // ── drag (Alan: "movable/draggable") ──
+  const [offset, setOffset] = useState({ x: 0, y: 0 })
+  const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
+  const sendRef = useRef<() => void>(() => {})
 
   // navigation state pushes from main keep the chrome in sync
   useEffect(
@@ -32,7 +39,7 @@ export function BrowserPanel(): React.JSX.Element {
     []
   )
 
-  // the native view tracks this div's rect; hidden → detach (page survives)
+  // the native view tracks this div's rect; hidden → detach (pages survive)
   useEffect(() => {
     const send = (): void => {
       const el = viewportRef.current
@@ -48,6 +55,7 @@ export function BrowserPanel(): React.JSX.Element {
         height: r.height
       })
     }
+    sendRef.current = send
     if (browserOpen) void window.cronus.browserPanel.open()
     // let the layout settle before measuring the fresh rect
     const raf = requestAnimationFrame(send)
@@ -60,6 +68,30 @@ export function BrowserPanel(): React.JSX.Element {
       window.removeEventListener('resize', send)
     }
   }, [browserOpen])
+
+  // drag: pointer down on the chrome (not on a button/input) moves the panel;
+  // the rect push rides a rAF so the native view follows 1:1 with the cursor
+  const dragRaf = useRef(0)
+  const onDragStart = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const t = e.target as HTMLElement
+    if (t.closest('button, input')) return
+    dragRef.current = { sx: e.clientX, sy: e.clientY, ox: offset.x, oy: offset.y }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const onDragMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const d = dragRef.current
+    if (!d) return
+    const nx = d.ox + (e.clientX - d.sx)
+    const ny = d.oy + (e.clientY - d.sy)
+    setOffset({ x: nx, y: ny })
+    cancelAnimationFrame(dragRaf.current)
+    dragRaf.current = requestAnimationFrame(() => sendRef.current())
+  }
+  const onDragEnd = (): void => {
+    if (!dragRef.current) return
+    dragRef.current = null
+    sendRef.current()
+  }
 
   const go = (): void => {
     const t = address.trim()
@@ -78,13 +110,71 @@ export function BrowserPanel(): React.JSX.Element {
       }`}
     >
       <div
-        className={`flex h-[80vh] w-[60vw] flex-col overflow-hidden rounded-xl border border-white/10 bg-black/85 shadow-2xl backdrop-blur-md transition-transform duration-200 ${
+        className={`glass brackets flex h-[80vh] w-[60vw] flex-col overflow-hidden transition-transform duration-150 ${
           browserOpen ? 'pointer-events-auto' : ''
         }`}
-        style={{ transform: browserOpen ? 'scale(1)' : 'scale(0.96)' }}
+        style={{
+          transform: `translate(${offset.x}px, ${offset.y}px) scale(${browserOpen ? 1 : 0.96})`
+        }}
       >
-        {/* the chrome — address bar + navigation */}
-        <div className="flex items-center gap-1 border-b border-white/10 bg-black/40 px-2 py-1.5">
+        {/* ── the tab strip (M4) — drag handle lives on this whole row ── */}
+        <div
+          className="flex cursor-grab items-center gap-1 border-b border-white/10 bg-black/30 px-2 pt-1.5 active:cursor-grabbing"
+          onPointerDown={onDragStart}
+          onPointerMove={onDragMove}
+          onPointerUp={onDragEnd}
+          onDoubleClick={() => {
+            setOffset({ x: 0, y: 0 })
+            requestAnimationFrame(() => sendRef.current())
+          }}
+          title="Drag to move — double-click to re-center"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+            {(nav?.tabs ?? []).map((t) => (
+              <div
+                key={t.id}
+                onClick={() => window.cronus.browserPanel.selectTab(t.id)}
+                title={t.url}
+                className={`group flex min-w-0 max-w-[170px] cursor-pointer items-center gap-1 rounded-t-md border-b-2 px-2 py-1 transition-colors ${
+                  t.id === nav?.activeTabId
+                    ? 'border-[var(--accent)] bg-white/5 text-body'
+                    : 'border-transparent text-dim hover:bg-white/5 hover:text-body'
+                }`}
+              >
+                <span className="truncate font-ui text-[11px]">{t.title}</span>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    window.cronus.browserPanel.closeTab(t.id)
+                  }}
+                  title="Close tab"
+                  className="shrink-0 rounded px-0.5 text-[11px] leading-none text-dim opacity-0 transition-opacity hover:text-body group-hover:opacity-100"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+          <button
+            onClick={() => void window.cronus.browserPanel.newTab()}
+            title="New tab"
+            className={navBtn}
+          >
+            <span>+</span>
+          </button>
+        </div>
+
+        {/* ── the chrome — address bar + navigation ── */}
+        <div
+          className="flex cursor-grab items-center gap-1 border-b border-white/10 bg-black/20 px-2 py-1.5 active:cursor-grabbing"
+          onPointerDown={onDragStart}
+          onPointerMove={onDragMove}
+          onPointerUp={onDragEnd}
+          onDoubleClick={() => {
+            setOffset({ x: 0, y: 0 })
+            requestAnimationFrame(() => sendRef.current())
+          }}
+        >
           <button
             onClick={() => window.cronus.browserPanel.back()}
             disabled={!nav?.canGoBack}
@@ -128,11 +218,11 @@ export function BrowserPanel(): React.JSX.Element {
               }
             }}
             placeholder="Search or enter address"
-            className="min-w-0 flex-1 rounded-md border border-white/5 bg-black/40 px-2 py-1 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent-dim)] focus:outline-none"
+            className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/40 px-2 py-1 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent-dim)] focus:outline-none"
           />
         </div>
-        {/* the native view paints exactly here — nothing else in this div */}
-        <div ref={viewportRef} className="min-h-0 flex-1 bg-white/95" />
+        {/* the native view paints exactly here — dark, never white */}
+        <div ref={viewportRef} className="min-h-0 flex-1 bg-[#0b1020]" />
       </div>
     </div>
   )

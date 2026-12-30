@@ -1,19 +1,26 @@
 import { WebContentsView, session, shell, type BrowserWindow, type WebContents } from 'electron'
-import { IPC, type BrowserNavState, type BrowserPanelBounds } from '@shared/ipc'
+import {
+  IPC,
+  type BrowserNavState,
+  type BrowserPanelBounds,
+  type BrowserTabInfo
+} from '@shared/ipc'
 import type { SettingsService } from '../SettingsService'
 
 /**
- * CRN-12 M1 — the embedded browser engine: ONE WebContentsView living in the
+ * CRN-12 — the embedded browser engine: TABS of WebContentsViews living in the
  * shell's contentView, driven by Alan's panel (bounds pushed from the
- * renderer) and later by the agent's browser_* hands.
+ * renderer), the agent's browser_* tools (same active tab — he watches), and
+ * a detached audio-only media view.
  *
- * Design law (from the approved blueprint):
+ * Design law (from the approved blueprint + Alan's rulings):
  *  - Real Chromium, embedded — NOT <webview>, NOT Playwright, NOT headless.
- *  - Dedicated persistent partition: browsing cookies/cache/logins are fully
- *    isolated from app data (and survive restarts — M3 history depends on it).
- *  - No fingerprint spoofing, no CAPTCHA solving, ever (M2 gates handle walls).
- *  - Kill switch: `browser.enabled` off → the view NEVER instantiates and the
- *    panel UI hides. That single flag is the rollback plan.
+ *  - Dedicated persistent partition: browsing cookies/cache/logins fully
+ *    isolated from app data (and they survive restarts).
+ *  - No fingerprint spoofing, no CAPTCHA solving, ever.
+ *  - Kill switch: `browser.enabled` off → views NEVER instantiate, panel hides.
+ *  - Tab bar is M4 (Alan: "I do not see tabs" — pulled forward 2026-12-30);
+ *    every tool + the panel operate on the ACTIVE tab.
  */
 
 /** browsing lives here — cookies, cache, logins, all isolated from app data */
@@ -21,8 +28,7 @@ export const BROWSER_PARTITION = 'persist:cronus-browser'
 
 /**
  * Address-bar input → URL. http(s) passes through; a dot-no-space string is a
- * domain (assume https); anything else becomes a Google search. Never fails
- * quiet: bad input still navigates somewhere the user meant.
+ * domain (assume https); anything else becomes a Google search.
  */
 export function normalizeUrl(input: string): string | null {
   const t = input.trim()
@@ -32,8 +38,15 @@ export function normalizeUrl(input: string): string | null {
   return `https://www.google.com/search?q=${encodeURIComponent(t)}`
 }
 
+interface Tab {
+  id: number
+  view: WebContentsView
+}
+
 export class BrowserPanelService {
-  private view: WebContentsView | null = null
+  private tabs: Tab[] = []
+  private activeId = -1
+  private seq = 0
   /** detached audio-only view for media playback (never painted) */
   private mediaView: WebContentsView | null = null
 
@@ -48,69 +61,135 @@ export class BrowserPanelService {
   }
 
   get isOpen(): boolean {
-    return this.view !== null
+    return this.tabs.length > 0
   }
 
-  /** instantiate + attach the view; `url` optional (panel keeps its page otherwise) */
+  /** panel-open entry point (renderer): first open lands a tab; later opens keep pages */
   open(url?: string): void {
+    if (!this.tabs.length) this.newTab(url, true)
+  }
+
+  /** tool/app entry point: close every tab */
+  close(): void {
+    this.closeAll()
+  }
+
+  listTabs(): BrowserTabInfo[] {
+    return this.tabs.map((t) => {
+      const wc = t.view.webContents
+      return {
+        id: t.id,
+        title: wc.getTitle() || 'New tab',
+        url: wc.getURL(),
+        // active flag is derived in pushNavState; keep true here for simplicity
+        active: t.id === this.activeId
+      }
+    })
+  }
+
+  /** create a tab and make it active. `land` loads the default page (panel UX);
+   *  bare tabs (agent goto) skip the landing so nothing double-loads. */
+  newTab(url?: string, land = true): number {
     if (!this.enabled) {
-      console.warn('[browser-panel] open ignored — browser.enabled is off')
-      return
+      console.warn('[browser-panel] newTab ignored — browser.enabled is off')
+      return -1
     }
-    if (this.view) {
-      // already attached — just navigate if a new URL was asked for
-      if (url) this.navigate(url)
-      return
+    const id = ++this.seq
+    const view = this.createView(id)
+    this.tabs.push({ id, view })
+    this.activeId = id
+    this.attachActive()
+    if (land) {
+      void view.webContents.loadURL(
+        url ? (normalizeUrl(url) ?? 'https://www.google.com') : 'https://www.google.com'
+      )
     }
-    this.view = this.createView({ wireNav: true })
-    const win = this.getWindow()
-    if (win && !win.isDestroyed()) win.contentView.addChildView(this.view)
-    // the address-bar default landing page; an agent-driven open() supplies its own
-    void this.view.webContents.loadURL(
-      url ? (normalizeUrl(url) ?? 'https://www.google.com') : 'https://www.google.com'
-    )
-    console.log('[browser-panel] engine attached')
+    this.requestPanelVisible()
+    this.pushNavState()
+    console.log(`[browser-panel] tab ${id} opened`)
+    return id
+  }
+
+  selectTab(id: number): void {
+    const tab = this.tabs.find((t) => t.id === id)
+    if (!tab) return
+    this.activeId = id
+    this.attachActive()
+    this.pushNavState()
+  }
+
+  closeTab(id: number): void {
+    const idx = this.tabs.findIndex((t) => t.id === id)
+    if (idx < 0) return
+    const [tab] = this.tabs.splice(idx, 1)
+    try {
+      const win = this.getWindow()
+      if (win && !win.isDestroyed()) win.contentView.removeChildView(tab.view)
+    } catch {
+      /* already detached */
+    }
+    tab.view.webContents.close()
+    if (this.activeId === id) {
+      // nearest survivor becomes active; last tab closed → engine idles empty
+      const next = this.tabs[Math.min(idx, this.tabs.length - 1)]
+      this.activeId = next ? next.id : -1
+      if (next) this.attachActive()
+    }
+    this.pushNavState()
+    console.log(`[browser-panel] tab ${id} closed`)
+  }
+
+  /** close every tab (tool browser_close / app quit) */
+  closeAll(): void {
+    for (const t of [...this.tabs]) this.closeTab(t.id)
+    this.tabs = []
+    this.activeId = -1
+  }
+
+  /** the active tab's webContents, or null when no tab exists */
+  activeContents(): WebContents | null {
+    const tab = this.tabs.find((t) => t.id === this.activeId)
+    return tab ? tab.view.webContents : null
   }
 
   /**
-   * The PAGE webContents for the agent's browser_* tools and the media layer —
-   * created on demand WITHOUT a landing page (the caller navigates), and the
-   * panel is pushed visible so Alan watches the work (transparency by design).
+   * The PAGE webContents for the agent's browser_* tools — a bare tab is
+   * created when none exists (the caller navigates), and the panel is pushed
+   * visible so Alan watches the work (transparency by design).
    */
   ensurePageContents(): WebContents {
-    if (!this.view) {
-      this.view = this.createView({ wireNav: true })
-      // no loadURL — the agent's goto() navigates immediately
+    const active = this.activeContents()
+    if (active) {
+      this.requestPanelVisible()
+      return active
     }
-    this.requestPanelVisible()
-    return this.view.webContents
+    const id = this.newTab(undefined, false)
+    const tab = this.tabs.find((t) => t.id === id)
+    if (!tab) throw new Error('browser engine is disabled (browser.enabled is off)')
+    return tab.view.webContents
   }
 
   /**
    * A SEPARATE detached webContents dedicated to media playback — never
    * attached to any view, so it paints nothing; audio keeps playing
-   * (backgroundThrottling off). This is what replaced the old Playwright
-   * "media tab": the internal engine is now the ONLY browser.
+   * (backgroundThrottling off). Replaced the old Playwright "media tab".
    */
   ensureMediaContents(): WebContents {
     if (!this.mediaView) {
-      this.mediaView = this.createView({ backgroundThrottling: false })
+      this.mediaView = this.createView(-1, { backgroundThrottling: false })
     }
     return this.mediaView.webContents
   }
 
-  /** does the detached media view exist yet? */
   hasMediaContents(): boolean {
     return this.mediaView !== null
   }
 
-  /** the detached media webContents (assumes ensureMediaContents ran) */
   mediaContents(): WebContents {
     if (!this.mediaView) throw new Error('No media view')
     return this.mediaView.webContents
   }
 
-  /** stop playback and destroy the detached media view */
   stopMedia(): void {
     if (this.mediaView) {
       this.mediaView.webContents.close()
@@ -124,11 +203,26 @@ export class BrowserPanelService {
     if (win && !win.isDestroyed()) win.webContents.send(IPC.BROWSER_PANEL_SHOW)
   }
 
-  /** shared view construction: dedicated partition, sandboxed, optional nav-state wiring */
-  private createView(opts?: {
-    backgroundThrottling?: boolean
-    wireNav?: boolean
-  }): WebContentsView {
+  /** attach only the ACTIVE view; detach (but keep alive) everything else */
+  private attachActive(): void {
+    const win = this.getWindow()
+    if (!win || win.isDestroyed()) return
+    const active = this.tabs.find((t) => t.id === this.activeId)
+    for (const t of this.tabs) {
+      const attached = win.contentView.children.includes(t.view)
+      if (t === active) {
+        if (!attached) win.contentView.addChildView(t.view)
+      } else if (attached) {
+        win.contentView.removeChildView(t.view)
+      }
+    }
+  }
+
+  /** shared view construction: dedicated partition, sandboxed, nav-state wired */
+  private createView(
+    tabId: number,
+    opts?: { backgroundThrottling?: boolean; wireNav?: boolean }
+  ): WebContentsView {
     // media permissions on the browsing partition mirror the default session
     const ses = session.fromPartition(BROWSER_PARTITION)
     ses.setPermissionRequestHandler((_wc, permission, callback) => {
@@ -147,14 +241,13 @@ export class BrowserPanelService {
     // matches the app shell so the view never flashes white between loads
     view.setBackgroundColor('#00000000')
 
-    // target=_blank and window.open ride the kill switch too — they leave the
-    // shell for the real OS browser (in-panel tabs are M4)
+    // target=_blank and window.open leave the shell for the real OS browser
     view.webContents.setWindowOpenHandler(({ url: openUrl }) => {
       void shell.openExternal(openUrl)
       return { action: 'deny' }
     })
 
-    if (opts?.wireNav) {
+    if (opts?.wireNav !== false && tabId >= 0) {
       // every navigation event pushes fresh chrome state to the renderer
       const wc = view.webContents
       const push = (): void => this.pushNavState()
@@ -173,40 +266,25 @@ export class BrowserPanelService {
     return view
   }
 
-  /** detach + destroy the view; the partition keeps every cookie and login */
-  close(): void {
-    const win = this.getWindow()
-    if (this.view && win && !win.isDestroyed()) {
-      try {
-        win.contentView.removeChildView(this.view)
-      } catch {
-        /* already gone */
-      }
-      this.view.webContents.close()
-    }
-    this.view = null
-    console.log('[browser-panel] engine detached')
-  }
-
   /**
-   * Track the panel rect. `null` detaches the view (panel hidden) WITHOUT
-   * destroying it — the page keeps rendering off-screen and state survives
-   * an open/close/open cycle inside one session.
+   * Track the panel rect. Applied to the ACTIVE view only. `null` detaches
+   * (panel hidden) WITHOUT destroying — pages survive an open/close cycle.
    */
   setBounds(rect: BrowserPanelBounds | null): void {
-    if (!this.view) return
     const win = this.getWindow()
     if (!win || win.isDestroyed()) return
+    const active = this.tabs.find((t) => t.id === this.activeId)
+    if (!active) return
     if (!rect || rect.width <= 0 || rect.height <= 0) {
-      if (win.contentView.children.includes(this.view)) {
-        win.contentView.removeChildView(this.view)
+      if (win.contentView.children.includes(active.view)) {
+        win.contentView.removeChildView(active.view)
       }
       return
     }
-    if (!win.contentView.children.includes(this.view)) {
-      win.contentView.addChildView(this.view)
+    if (!win.contentView.children.includes(active.view)) {
+      win.contentView.addChildView(active.view)
     }
-    this.view.setBounds({
+    active.view.setBounds({
       x: Math.round(rect.x),
       y: Math.round(rect.y),
       width: Math.round(rect.width),
@@ -215,51 +293,50 @@ export class BrowserPanelService {
   }
 
   navigate(url: string): void {
-    if (!this.view) {
-      this.open(url)
-      return
+    const active = this.activeContents()
+    if (!active) {
+      const id = this.newTab(url)
+      const tab = this.tabs.find((t) => t.id === id)
+      return void tab?.view.webContents // navigation already queued by newTab
     }
     const target = normalizeUrl(url)
-    if (target) void this.view.webContents.loadURL(target)
+    if (target) void active.loadURL(target)
   }
 
   back(): void {
-    if (this.view?.webContents.navigationHistory.canGoBack()) {
-      this.view.webContents.navigationHistory.goBack()
-    }
+    const wc = this.activeContents()
+    if (wc?.navigationHistory.canGoBack()) wc.navigationHistory.goBack()
   }
 
   forward(): void {
-    if (this.view?.webContents.navigationHistory.canGoForward()) {
-      this.view.webContents.navigationHistory.goForward()
-    }
+    const wc = this.activeContents()
+    if (wc?.navigationHistory.canGoForward()) wc.navigationHistory.goForward()
   }
 
   reload(): void {
-    this.view?.webContents.reload()
+    this.activeContents()?.reload()
   }
 
   private pushNavState(): void {
-    if (!this.view) return
     const win = this.getWindow()
     if (!win || win.isDestroyed()) return
-    const wc = this.view.webContents
+    const wc = this.activeContents()
+    if (!wc) return
     const state: BrowserNavState = {
       url: wc.getURL(),
       title: wc.getTitle(),
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
-      loading: wc.isLoading()
+      loading: wc.isLoading(),
+      tabs: this.listTabs(),
+      activeTabId: this.activeId
     }
     win.webContents.send(IPC.BROWSER_NAV_STATE, state)
   }
 
-  /** app quit: destroy the views (partition data stays on disk for next run) */
+  /** app quit: destroy every view (partition data stays on disk) */
   dispose(): void {
-    this.close()
-    if (this.mediaView) {
-      this.mediaView.webContents.close()
-      this.mediaView = null
-    }
+    this.closeAll()
+    this.stopMedia()
   }
 }

@@ -169,8 +169,20 @@ export const IPC = {
   /** main → renderer push: navigation state for the address bar + buttons */
   BROWSER_NAV_STATE: 'browser:nav-state',
   /** main → renderer push: the agent is browsing — show Alan's panel so he WATCHES */
-  BROWSER_PANEL_SHOW: 'browser:panel-show'
+  BROWSER_PANEL_SHOW: 'browser:panel-show',
+  /** tab bar (M4): new / close / select — every view is an independent engine tab */
+  BROWSER_TAB_NEW: 'browser:tab-new',
+  BROWSER_TAB_CLOSE: 'browser:tab-close',
+  BROWSER_TAB_SELECT: 'browser:tab-select'
 } as const
+
+/** CRN-12 M4: one row in the panel's tab strip */
+export interface BrowserTabInfo {
+  id: number
+  title: string
+  url: string
+  active: boolean
+}
 
 /** CRN-12: pushed every navigation event so the panel chrome stays in sync */
 export interface BrowserNavState {
@@ -179,6 +191,9 @@ export interface BrowserNavState {
   canGoBack: boolean
   canGoForward: boolean
   loading: boolean
+  /** the open tabs (M4 tab strip) + which one is focused */
+  tabs: BrowserTabInfo[]
+  activeTabId: number
 }
 
 /** CRN-12: panel rect in window DIPs, relative to the window content area */

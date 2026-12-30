@@ -91,6 +91,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.on(IPC.BROWSER_PANEL_BACK, () => services.browserPanel.back())
   ipcMain.on(IPC.BROWSER_PANEL_FORWARD, () => services.browserPanel.forward())
   ipcMain.on(IPC.BROWSER_PANEL_RELOAD, () => services.browserPanel.reload())
+  // M4 tab bar
+  ipcMain.handle(IPC.BROWSER_TAB_NEW, (_e, url?: string) => services.browserPanel.newTab(url, true))
+  ipcMain.on(IPC.BROWSER_TAB_CLOSE, (_e, id: number) => services.browserPanel.closeTab(id))
+  ipcMain.on(IPC.BROWSER_TAB_SELECT, (_e, id: number) => services.browserPanel.selectTab(id))
 
   ipcMain.handle(IPC.USAGE_MONTHS, () => services.usageLedger.months())
 

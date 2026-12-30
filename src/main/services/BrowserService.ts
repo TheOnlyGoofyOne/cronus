@@ -212,30 +212,28 @@ export class BrowserService {
     return `Saved page screenshot: ${file}`
   }
 
-  // ── session shape (single page until M4 tabs) ──────────────────────
+  // ── tabs (M4: real tab bar on the engine) ─────────────────────
 
-  /** List the open pages — one shared engine page until tabs land (M4). */
+  /** List the open tabs in the panel. */
   async listTabs(): Promise<string> {
     if (!this.panel.isOpen) return 'The CRONUS browser is not open.'
-    const wc = this.page()
-    return `1. ${wc.getTitle() || '(untitled)'} — ${wc.getURL()}\n(tabs arrive with the M4 tab bar — this is the single shared engine page)`
+    return this.panel
+      .listTabs()
+      .map((t, i) => `${i + 1}. ${t.title}${t.active ? ' (focused)' : ''} — ${t.url}`)
+      .join('\n')
   }
 
+  /** Close tab(s) matching a query (title or URL substring, e.g. "youtube"). */
   async closeTab(query: string): Promise<string> {
     const q = query.trim().toLowerCase()
     if (!q) throw new Error('Say which tab to close (e.g. "youtube").')
     if (!this.panel.isOpen) throw new Error('The CRONUS browser is not open.')
-    const wc = this.page()
-    const hit =
-      wc.getURL().toLowerCase().includes(q) || (wc.getTitle() || '').toLowerCase().includes(q)
-    if (!hit) return `No open tab matched "${query}".`
-    this.closePage()
-    return 'Closed the page. (Tab-by-tab closing arrives with the M4 tab bar.)'
-  }
-
-  /** Close the shared engine page (keeps the panel chrome, blanks the page). */
-  private closePage(): void {
-    this.panel.close()
+    const hits = this.panel
+      .listTabs()
+      .filter((t) => t.url.toLowerCase().includes(q) || t.title.toLowerCase().includes(q))
+    if (hits.length === 0) return `No open tab matched "${query}".`
+    for (const t of hits) this.panel.closeTab(t.id)
+    return `Closed ${hits.length} tab${hits.length > 1 ? 's' : ''}: ${hits.map((t) => t.title).join(', ')}`
   }
 
   async stopMedia(): Promise<void> {
@@ -245,7 +243,7 @@ export class BrowserService {
   async close(): Promise<void> {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
-    this.closePage()
+    this.panel.close()
     this.panel.stopMedia()
   }
 

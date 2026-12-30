@@ -128,7 +128,11 @@ export const cronusApi = {
     onNavState: (cb: (state: BrowserNavState) => void): Unsubscribe =>
       subscribe(IPC.BROWSER_NAV_STATE, cb),
     /** the agent opened the view — show the panel so Alan can watch her browse */
-    onShow: (cb: () => void): Unsubscribe => subscribe(IPC.BROWSER_PANEL_SHOW, cb)
+    onShow: (cb: () => void): Unsubscribe => subscribe(IPC.BROWSER_PANEL_SHOW, cb),
+    /** M4 tab bar */
+    newTab: (url?: string): Promise<number> => ipcRenderer.invoke(IPC.BROWSER_TAB_NEW, url),
+    closeTab: (id: number): void => ipcRenderer.send(IPC.BROWSER_TAB_CLOSE, id),
+    selectTab: (id: number): void => ipcRenderer.send(IPC.BROWSER_TAB_SELECT, id)
   },
   sessions: {
     list: (): Promise<ConversationMeta[]> => ipcRenderer.invoke(IPC.SESSIONS_LIST),
