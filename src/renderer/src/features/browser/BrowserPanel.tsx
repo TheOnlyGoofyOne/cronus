@@ -17,6 +17,7 @@ import type { BrowserNavState } from '@shared/ipc'
  */
 export function BrowserPanel(): React.JSX.Element {
   const browserOpen = useUIStore((s) => s.browserOpen && s.mode === 'full')
+  const toggleBrowser = useUIStore((s) => s.toggleBrowser)
 
   const [nav, setNav] = useState<BrowserNavState | null>(null)
   const [address, setAddress] = useState('')
@@ -209,6 +210,15 @@ export function BrowserPanel(): React.JSX.Element {
             +
           </button>
           <div className="flex-1" />
+          {/* close — TOP RIGHT of the panel window, one level above the address
+              bar (Alan's ruling: "up one level" from the chrome row) */}
+          <button
+            onClick={() => toggleBrowser(false)}
+            title="Close the browser panel"
+            className={navBtn}
+          >
+            <span>✕</span>
+          </button>
         </div>
 
         {/* ── the chrome — address bar + navigation ── */}
