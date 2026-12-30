@@ -2982,9 +2982,9 @@ export function SettingsPanel(): React.JSX.Element {
             exit={{ scale: 0.98, opacity: 0 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="flex h-[78vh] max-h-[85vh] w-[860px] flex-col"
+            className="flex h-[94vh] w-[860px] flex-col"
           >
-            <Glass brackets className="flex min-h-0 flex-col overflow-hidden">
+            <Glass brackets className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <div className="flex items-center justify-between border-b border-white/5 px-6 py-4">
                 <div>
                   <h2 className="font-display text-sm font-bold uppercase tracking-[0.3em] text-body">
