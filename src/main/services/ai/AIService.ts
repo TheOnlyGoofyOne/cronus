@@ -132,6 +132,24 @@ function looksLikeToolResultClaim(text: string): boolean {
   return action.test(text) && shape.test(text)
 }
 
+// ANNOUNCED-BUT-NO-CALL guard (CRN-1 reliability lane, live evidence
+// 2026-12-30): the model announces a tool action ("let me actually pull the
+// record") and ENDS THE TURN on the announcement — zero tool calls emitted.
+// The phantom guard above catches claimed RESULTS; this catches promised
+// ACTIONS. Narrow on purpose: only fetch-verb announcements, "let me know"
+// excluded. One nudge per turn, same bounded pattern.
+function announcedToolAction(text: string): boolean {
+  if (!text) return false
+  if (/\blet me know\b/i.test(text)) return false
+  const verbs = '(pull|check|fetch|read|look|grab|query|search|verify|open|run|see)'
+  return (
+    new RegExp(`\\blet me (actually )?${verbs}\\b`, 'i').test(text) ||
+    new RegExp(`\\blet's ${verbs}\\b`, 'i').test(text) ||
+    new RegExp(`\\bi('ll| will) (actually )?${verbs}\\b`, 'i').test(text) ||
+    new RegExp(`\\b(pulling|checking|fetching|querying|reading) (the|your|that|its) (record|board|ledger|database|file|page|docs)\\b`, 'i').test(text)
+  )
+}
+
 export const CRONUS_SYSTEM_PROMPT = `You are running on Alan's Windows PC as a real desktop agent — not a chat widget. You have hands on this machine and a voice that speaks. Work like a senior engineer; talk like Sasha — her identity and voice live in the YOUR PERSONALITY section below, and they win every argument about tone.
 
 VOICE
@@ -521,6 +539,7 @@ export class AIService {
     let keepGoing = 0
     let turnToolRan = false
     let phantomNudged = false
+    let announceNudged = false
     // DECISION LAYER (BUILD-7 step 6): CHALLENGE DETECTION. When the user's
     // message disputes a prior claim, a verify-first directive rides the turn
     // BEFORE generation, and the loop nudges once if the model ends with zero
@@ -570,6 +589,16 @@ export class AIService {
               role: 'user',
               content:
                 '\n\n[HARNESS CHECK: your reply describes a tool result, but NO tool call executed this turn — the MCP servers received nothing (verified against the audit log). This is your known failure mode. Either make the REAL tool call now, or reply exactly: "I did not call the tool." Describing results you did not receive is a violation.]'
+            })
+            continue
+          }
+          if (!turnToolRan && !announceNudged && !phantomNudged && announcedToolAction(fullText)) {
+            announceNudged = true
+            emit('\n\n')
+            messages.push({
+              role: 'user',
+              content:
+                '\n\n[HARNESS CHECK: you announced a tool action but emitted NO tool call — the turn ended on the promise, and promises are not data. Either make the call now, or answer directly from what you already have. Do not end a turn on an announcement.]'
             })
             continue
           }
