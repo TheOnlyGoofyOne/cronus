@@ -51,7 +51,14 @@ function digest(args) {
       )
       .get(p.id).n
     out.push({
-      project: { prefix: p.prefix, name: p.name, folder: `eunomia\\${p.folder}`, status: p.status },
+      project: {
+        prefix: p.prefix,
+        name: p.name,
+        // migrated projects keep their EXISTING doc home (absolute path);
+        // born projects live under eunomia\
+        folder: /^[A-Za-z]:[\\/]/.test(String(p.folder)) ? String(p.folder) : `eunomia\\${p.folder}`,
+        status: p.status
+      },
       docs: 'six-doc scaffold + ticket docs live in the project folder above',
       tickets,
       openSubtasks,

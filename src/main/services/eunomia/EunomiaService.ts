@@ -63,7 +63,14 @@ export class EunomiaService {
       ? [this.findProject(project)].filter((p): p is Row => Boolean(p))
       : this.q('SELECT * FROM projects ORDER BY prefix')
     return projects.map((p) => ({
-      project: { prefix: p.prefix, name: p.name, folder: `eunomia\\${p.folder}`, status: p.status },
+      project: {
+        prefix: p.prefix,
+        name: p.name,
+        // migrated projects keep their EXISTING doc home (absolute path);
+        // born projects live under eunomia\
+        folder: /^[A-Za-z]:[\\/]/.test(String(p.folder)) ? String(p.folder) : `eunomia\\${p.folder}`,
+        status: p.status
+      },
       docs: 'six-doc scaffold + ticket docs live in the project folder above',
       tickets: this.q(
         'SELECT number, title, status, priority, doc_path FROM tickets WHERE project_id = ? ORDER BY number',
