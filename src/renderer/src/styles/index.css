@@ -89,6 +89,16 @@ body {
   -webkit-backdrop-filter: none;
 }
 
+/* Strip variant — header/brain-row/composer bars inside the fully-clear
+   expanded chat get their own floor, SAME recipe as the HUD cards (72%
+   bg-elevated + 24px blur) minus border/radius/shadow since they span the
+   panel width. (Alan 2026-12-30.) */
+.glass-strip {
+  background: color-mix(in srgb, var(--bg-elevated) 72%, transparent);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+}
+
 .glass-hover {
   transition:
     border-color 0.25s ease,

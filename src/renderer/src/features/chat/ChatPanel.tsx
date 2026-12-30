@@ -332,8 +332,14 @@ export function ChatPanel(): React.JSX.Element {
           </div>
         )}
         {/* sessions bar — Alan 2026-12-30: no library toggle here (the
-            library opens/closes from its own edge arrow); expand icon stays */}
-        <div className="relative flex items-center gap-2 border-b border-white/5 px-4 py-2">
+            library opens/closes from its own edge arrow); expand icon stays.
+            Expanded mode: glass-strip floor (same recipe as the HUD cards) so
+            the title bar doesn't float bare over the orb. */}
+        <div
+          className={`relative flex items-center gap-2 border-b border-white/5 px-4 py-2 ${
+            expanded ? 'glass-strip' : ''
+          }`}
+        >
           <button
             onClick={() => setExpanded((v) => !v)}
             title={expanded ? 'Shrink chat (Esc)' : 'Expand chat — center stage'}
@@ -359,7 +365,11 @@ export function ChatPanel(): React.JSX.Element {
         </div>
 
         {/* brain switcher (MODEL-1e) — ONE chip replaces the four provider tabs */}
-        <div className="flex items-center border-b border-white/5 px-4 py-2">
+        <div
+          className={`flex items-center border-b border-white/5 px-4 py-2 ${
+            expanded ? 'glass-strip' : ''
+          }`}
+        >
           <BrainSwitcher />
         </div>
 
@@ -541,8 +551,8 @@ export function ChatPanel(): React.JSX.Element {
           />
         ) : null}
 
-        {/* composer */}
-        <div className="border-t border-white/5 p-3">
+        {/* composer — expanded mode gets the glass-strip floor too (Alan) */}
+        <div className={`border-t border-white/5 p-3 ${expanded ? 'glass-strip' : ''}`}>
           {/* mode selector: Chat / Agent (2026-12-29: Research/Ultra removed) */}
           <div className="mb-2 flex items-center gap-1">
             {ASSISTANT_MODES.map((m) => (
