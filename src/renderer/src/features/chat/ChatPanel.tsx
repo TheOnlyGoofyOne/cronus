@@ -309,7 +309,7 @@ export function ChatPanel(): React.JSX.Element {
           expanded
             ? // more transparency than the standard 72% glass (Alan 2026-12-30)
               // + the signature corner-bracket frame like every other panel
-              'pointer-events-auto relative flex h-full w-[min(1080px,92vw)] flex-col overflow-hidden brackets !bg-[color-mix(in_srgb,var(--bg-elevated)_45%,transparent)]'
+              'pointer-events-auto relative flex h-full w-[min(1080px,92vw)] flex-col overflow-hidden brackets !bg-[color-mix(in_srgb,var(--bg-elevated)_22%,transparent)]'
             : 'relative flex h-full flex-col overflow-hidden brackets'
         }
         onDragOver={(e) => {
