@@ -1,4 +1,6 @@
-import { WebContentsView, session, shell, type BrowserWindow, type WebContents } from 'electron'
+import { WebContentsView, session, shell, app, type BrowserWindow, type WebContents } from 'electron'
+import { readFileSync, writeFileSync } from 'fs'
+import { join } from 'path'
 import {
   IPC,
   type BrowserNavState,
@@ -88,8 +90,9 @@ export class BrowserPanelService {
   }
 
   /** create a tab and make it active. `land` loads the default page (panel UX);
-   *  bare tabs (agent goto) skip the landing so nothing double-loads. */
-  newTab(url?: string, land = true): number {
+   *  bare tabs (agent goto) skip the landing so nothing double-loads.
+   *  `silent` skips the panel pop (boot-time tab restore must NOT grab the screen). */
+  newTab(url?: string, land = true, silent = false): number {
     if (!this.enabled) {
       console.warn('[browser-panel] newTab ignored — browser.enabled is off')
       return -1
@@ -104,8 +107,9 @@ export class BrowserPanelService {
         url ? (normalizeUrl(url) ?? 'https://www.google.com') : 'https://www.google.com'
       )
     }
-    this.requestPanelVisible()
+    if (!silent) this.requestPanelVisible()
     this.pushNavState()
+    this.persistTabs()
     console.log(`[browser-panel] tab ${id} opened`)
     return id
   }
@@ -129,6 +133,7 @@ export class BrowserPanelService {
       /* already detached */
     }
     tab.view.webContents.close()
+    this.persistTabs()
     if (this.activeId === id) {
       // nearest survivor becomes active; last tab closed → engine idles empty
       const next = this.tabs[Math.min(idx, this.tabs.length - 1)]
@@ -228,6 +233,8 @@ export class BrowserPanelService {
     ses.setPermissionRequestHandler((_wc, permission, callback) => {
       callback(permission === 'media')
     })
+    // (light color scheme is pinned app-wide via nativeTheme.themeSource in
+    // index.ts — pages render like Chrome, not like the dark OS theme)
 
     const view = new WebContentsView({
       webPreferences: {
@@ -238,8 +245,8 @@ export class BrowserPanelService {
         backgroundThrottling: opts?.backgroundThrottling ?? true
       }
     })
-    // matches the app shell so the view never flashes white between loads
-    view.setBackgroundColor('#00000000')
+    // white like a browser during loads — the page itself is light too now
+    view.setBackgroundColor('#ffffffff')
 
     // target=_blank and window.open leave the shell for the real OS browser
     view.webContents.setWindowOpenHandler(({ url: openUrl }) => {
@@ -251,7 +258,10 @@ export class BrowserPanelService {
       // every navigation event pushes fresh chrome state to the renderer
       const wc = view.webContents
       const push = (): void => this.pushNavState()
-      wc.on('did-navigate', push)
+      wc.on('did-navigate', () => {
+        push()
+        this.persistTabs() // remember where every tab lives (survives restart)
+      })
       wc.on('did-navigate-in-page', push)
       wc.on('page-title-updated', push)
       wc.on('did-start-loading', push)
@@ -334,8 +344,49 @@ export class BrowserPanelService {
     win.webContents.send(IPC.BROWSER_NAV_STATE, state)
   }
 
-  /** app quit: destroy every view (partition data stays on disk) */
+  // ── tab persistence (Alan: "pages were not saved" across restart) ──
+
+  private get tabsFile(): string {
+    return join(app.getPath('userData'), 'cronus-browser-tabs.json')
+  }
+
+  private suppressPersist = false
+
+  private persistTabs(): void {
+    if (this.suppressPersist) return
+    try {
+      const urls = this.tabs
+        .map((t) => t.view.webContents.getURL())
+        .filter((u) => u && u !== 'about:blank')
+      writeFileSync(this.tabsFile, JSON.stringify(urls), 'utf-8')
+    } catch (err) {
+      console.warn('[browser-panel] tab persistence failed:', err)
+    }
+  }
+
+  /** boot-time restore: recreate the last tab set WITHOUT popping the panel */
+  restoreTabs(): void {
+    if (!this.enabled) return
+    let urls: string[] = []
+    try {
+      urls = JSON.parse(readFileSync(this.tabsFile, 'utf-8')) as string[]
+    } catch {
+      return // no saved tabs — first run, nothing to do
+    }
+    if (!Array.isArray(urls) || urls.length === 0) return
+    for (const u of urls) {
+      const id = this.newTab(undefined, false, true)
+      const tab = this.tabs.find((t) => t.id === id)
+      if (tab && u) void tab.view.webContents.loadURL(u)
+    }
+    this.pushNavState()
+    console.log(`[browser-panel] restored ${urls.length} tab(s) from last session`)
+  }
+
+  /** app quit: destroy every view (partition data + the tab list stay on disk) */
   dispose(): void {
+    // closing tabs on the way out must NOT rewrite the saved list to empty
+    this.suppressPersist = true
     this.closeAll()
     this.stopMedia()
   }

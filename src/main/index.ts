@@ -4,6 +4,7 @@ import {
   globalShortcut,
   Menu,
   nativeImage,
+  nativeTheme,
   screen,
   session,
   shell,
@@ -53,6 +54,12 @@ registerCardScheme()
 // (the detached media view) needs autoplay-with-sound like the old Playwright
 // launch args gave it.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+
+// CRN-12: web pages render like Chrome (light), not like the dark OS theme —
+// Chromium's prefers-color-scheme follows nativeTheme, and Alan's pages were
+// coming up black. The Cronus UI is custom-styled dark CSS and never reads
+// this query, so pinning light only affects browsed pages (and native menus).
+nativeTheme.themeSource = 'light'
 
 // Pin a stable identity BEFORE any service reads app.getPath('userData').
 // This guarantees `npm run dev` and the installed .exe share one profile
@@ -461,6 +468,9 @@ if (!gotLock) {
 
     createWindow()
     createTray()
+    // CRN-12: bring back the tabs from the last session (silent — the panel
+    // stays closed until Alan clicks the globe; his pages are already there)
+    browserPanel.restoreTabs()
     registerIpc(() => mainWindow, {
       ai,
       settings,
