@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useUIStore } from '@/core/stores/useUIStore'
 import type { BrowserNavState } from '@shared/ipc'
-import { LIBRARY_W, LIBRARY_W_EXPANDED } from '../chat/SessionLibrary'
-
-/** CRN-12 M1 — panel width; ChatPanel shifts by exactly this when it is open */
-export const BROWSER_W = 460
 
 /**
  * CRN-12 M1 — the embedded browser panel: Alan's window into the real
@@ -12,14 +8,13 @@ export const BROWSER_W = 460
  * chrome (address bar + nav buttons) is React; the page itself is native and
  * tracks the viewport div's rect via IPC bounds pushes.
  *
- * Docking rule (mirrors the session library): docks right, ABOVE the library
- * rail when both are open; opening it shifts the chat over to make space.
- * Closing detaches the view WITHOUT destroying it — reopening keeps the page.
+ * Layout ruling (Alan, 2026-12-30): CENTERED overlay — 60% of the screen
+ * width, 80% of its height — not a docked rail. Toggled by the globe icon in
+ * the top bar (between Dashboard and Calendar). Closing detaches the view
+ * WITHOUT destroying it — reopening keeps the page.
  */
 export function BrowserPanel(): React.JSX.Element {
   const browserOpen = useUIStore((s) => s.browserOpen && s.mode === 'full')
-  const libraryOpen = useUIStore((s) => s.libraryOpen && s.mode === 'full')
-  const chatExpanded = useUIStore((s) => s.chatExpanded)
 
   const [nav, setNav] = useState<BrowserNavState | null>(null)
   const [address, setAddress] = useState('')
@@ -64,7 +59,7 @@ export function BrowserPanel(): React.JSX.Element {
       ro.disconnect()
       window.removeEventListener('resize', send)
     }
-  }, [browserOpen, libraryOpen, chatExpanded])
+  }, [browserOpen])
 
   const go = (): void => {
     const t = address.trim()
@@ -78,64 +73,67 @@ export function BrowserPanel(): React.JSX.Element {
 
   return (
     <div
-      className={`absolute bottom-0 right-0 top-11 z-20 flex flex-col border-l border-white/5 bg-black/25 backdrop-blur-md transition-all duration-300 ${
-        browserOpen ? '' : 'pointer-events-none translate-x-full opacity-0'
+      className={`pointer-events-none absolute inset-0 z-40 flex items-center justify-center transition-opacity duration-200 ${
+        browserOpen ? '' : 'opacity-0'
       }`}
-      style={{
-        width: BROWSER_W,
-        right: libraryOpen ? (chatExpanded ? LIBRARY_W_EXPANDED : LIBRARY_W) : 0
-      }}
     >
-      {/* the chrome — address bar + navigation */}
-      <div className="flex items-center gap-1 border-b border-white/5 px-2 py-1.5">
-        <button
-          onClick={() => window.cronus.browserPanel.back()}
-          disabled={!nav?.canGoBack}
-          title="Back"
-          className={navBtn}
-        >
-          <span>‹</span>
-        </button>
-        <button
-          onClick={() => window.cronus.browserPanel.forward()}
-          disabled={!nav?.canGoForward}
-          title="Forward"
-          className={navBtn}
-        >
-          <span>›</span>
-        </button>
-        <button
-          onClick={() => window.cronus.browserPanel.reload()}
-          title="Reload"
-          className={navBtn}
-        >
-          <span>{nav?.loading ? '×' : '⟳'}</span>
-        </button>
-        <input
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-          onFocus={(e) => {
-            editingRef.current = true
-            e.target.select()
-          }}
-          onBlur={() => {
-            editingRef.current = false
-            if (nav) setAddress(nav.url)
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') go()
-            if (e.key === 'Escape') {
+      <div
+        className={`flex h-[80vh] w-[60vw] flex-col overflow-hidden rounded-xl border border-white/10 bg-black/85 shadow-2xl backdrop-blur-md transition-transform duration-200 ${
+          browserOpen ? 'pointer-events-auto' : ''
+        }`}
+        style={{ transform: browserOpen ? 'scale(1)' : 'scale(0.96)' }}
+      >
+        {/* the chrome — address bar + navigation */}
+        <div className="flex items-center gap-1 border-b border-white/10 bg-black/40 px-2 py-1.5">
+          <button
+            onClick={() => window.cronus.browserPanel.back()}
+            disabled={!nav?.canGoBack}
+            title="Back"
+            className={navBtn}
+          >
+            <span>‹</span>
+          </button>
+          <button
+            onClick={() => window.cronus.browserPanel.forward()}
+            disabled={!nav?.canGoForward}
+            title="Forward"
+            className={navBtn}
+          >
+            <span>›</span>
+          </button>
+          <button
+            onClick={() => window.cronus.browserPanel.reload()}
+            title="Reload"
+            className={navBtn}
+          >
+            <span>{nav?.loading ? '×' : '⟳'}</span>
+          </button>
+          <input
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            onFocus={(e) => {
+              editingRef.current = true
+              e.target.select()
+            }}
+            onBlur={() => {
               editingRef.current = false
               if (nav) setAddress(nav.url)
-              ;(e.target as HTMLInputElement).blur()
-            }
-          }}
-          placeholder="Search or enter address"
-          className="min-w-0 flex-1 rounded-md border border-white/5 bg-black/40 px-2 py-1 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent-dim)] focus:outline-none"
-        />
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') go()
+              if (e.key === 'Escape') {
+                editingRef.current = false
+                if (nav) setAddress(nav.url)
+                ;(e.target as HTMLInputElement).blur()
+              }
+            }}
+            placeholder="Search or enter address"
+            className="min-w-0 flex-1 rounded-md border border-white/5 bg-black/40 px-2 py-1 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent-dim)] focus:outline-none"
+          />
+        </div>
+        {/* the native view paints exactly here — nothing else in this div */}
+        <div ref={viewportRef} className="min-h-0 flex-1 bg-white/95" />
       </div>
-      {/* the native view paints exactly here — nothing else in this div */}
-      <div ref={viewportRef} className="min-h-0 flex-1" />
     </div>
   )
 }

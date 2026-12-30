@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { useAssistantStore } from '@/core/stores/useAssistantStore'
 import { useUIStore } from '@/core/stores/useUIStore'
+import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import { useNotificationStore } from '@/core/stores/useNotificationStore'
 import { StatusDot } from '@/shared/ui/StatusDot'
 
@@ -18,6 +19,11 @@ export function StatusBar(): React.JSX.Element {
   const setPanel = useUIStore((s) => s.setPanel)
   const setMode = useUIStore((s) => s.setMode)
   const toggleCompact = useUIStore((s) => s.toggleCompact)
+  // CRN-12: the browser globe (top bar, between Dashboard and Calendar)
+  const browserOpen = useUIStore((s) => s.browserOpen && s.mode === 'full')
+  const toggleBrowser = useUIStore((s) => s.toggleBrowser)
+  // kill switch: browser.enabled off hides the globe entirely
+  const browserEnabled = useSettingsStore((s) => s.settings.browser.enabled)
   const unread = useNotificationStore((s) => s.items.filter((i) => !i.read).length)
   const toggleCenter = useNotificationStore((s) => s.toggleCenter)
 
@@ -72,6 +78,22 @@ export function StatusBar(): React.JSX.Element {
         >
           ▦
         </button>
+        {/* CRN-12: the browser — globe between Dashboard and Calendar (Alan's ruling) */}
+        {browserEnabled && (
+        <button
+          onClick={() => toggleBrowser()}
+          className={`rounded-md px-2.5 py-1 transition-colors hover:bg-white/5 ${
+            browserOpen ? 'text-body' : 'text-dim'
+          }`}
+          title="Browser — embedded web panel"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+            <circle cx="12" cy="12" r="9" />
+            <ellipse cx="12" cy="12" rx="4" ry="9" />
+            <path d="M3.5 9h17M3.5 15h17" />
+          </svg>
+        </button>
+        )}
         <button
           onClick={() => setPanel('schedules')}
           className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"

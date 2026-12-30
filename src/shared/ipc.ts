@@ -167,7 +167,9 @@ export const IPC = {
   BROWSER_PANEL_FORWARD: 'browser:panel-forward',
   BROWSER_PANEL_RELOAD: 'browser:panel-reload',
   /** main → renderer push: navigation state for the address bar + buttons */
-  BROWSER_NAV_STATE: 'browser:nav-state'
+  BROWSER_NAV_STATE: 'browser:nav-state',
+  /** main → renderer push: the agent is browsing — show Alan's panel so he WATCHES */
+  BROWSER_PANEL_SHOW: 'browser:panel-show'
 } as const
 
 /** CRN-12: pushed every navigation event so the panel chrome stays in sync */

@@ -49,6 +49,11 @@ import { BrowserPanelService } from './services/browser/BrowserPanelService'
 // CRN-9 M1.1: the cardfile:// scheme must be declared BEFORE app ready
 registerCardScheme()
 
+// CRN-12 M2: the internal engine is the only browser now — media playback
+// (the detached media view) needs autoplay-with-sound like the old Playwright
+// launch args gave it.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+
 // Pin a stable identity BEFORE any service reads app.getPath('userData').
 // This guarantees `npm run dev` and the installed .exe share one profile
 // (%APPDATA%\CRONUS) — so safeStorage-encrypted API keys, memory and
@@ -102,10 +107,12 @@ const embeddings = new EmbeddingService(settings)
 const memory = new MemoryService(embeddings)
 const secrets = new SecretsService() // encrypted API-key / password vault
 const scheduler = new SchedulerService() // timers + daily jobs (SQLite + 30s heartbeat)
-const browser = new BrowserService()
 // CRN-12 M1: the embedded browser panel — WebContentsView engine behind the
 // globe button. Feature-flagged: settings.browser.enabled is the kill switch.
 const browserPanel = new BrowserPanelService(() => mainWindow, settings)
+// CRN-12 M2 (Alan's ruling): the agent's browser API is rewritten ONTO the
+// internal engine — Playwright-over-installed-Chrome is gone. One browser.
+const browser = new BrowserService(browserPanel)
 const media = new MediaService(browser, settings)
 const workspace = new WorkspaceService(settings)
 const preview = new PreviewServer(workspace)

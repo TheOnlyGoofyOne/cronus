@@ -126,7 +126,9 @@ export const cronusApi = {
     forward: (): void => ipcRenderer.send(IPC.BROWSER_PANEL_FORWARD),
     reload: (): void => ipcRenderer.send(IPC.BROWSER_PANEL_RELOAD),
     onNavState: (cb: (state: BrowserNavState) => void): Unsubscribe =>
-      subscribe(IPC.BROWSER_NAV_STATE, cb)
+      subscribe(IPC.BROWSER_NAV_STATE, cb),
+    /** the agent opened the view — show the panel so Alan can watch her browse */
+    onShow: (cb: () => void): Unsubscribe => subscribe(IPC.BROWSER_PANEL_SHOW, cb)
   },
   sessions: {
     list: (): Promise<ConversationMeta[]> => ipcRenderer.invoke(IPC.SESSIONS_LIST),

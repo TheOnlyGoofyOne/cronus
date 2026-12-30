@@ -60,6 +60,8 @@ export const useUIStore = create<UIState>((set, get) => ({
     initialized = true
     // main can change the mode too (tray, shortcuts) — mirror it
     window.cronus.app.onModeChanged((mode) => set({ mode }))
+    // CRN-12: the agent opened the embedded browser — show Alan's panel
+    window.cronus.browserPanel.onShow(() => set({ browserOpen: true }))
     // Chromium will not throttle us (backgroundThrottling is off, so voice
     // survives the tray), so main tells us when nobody can see the window and
     // the animation loops should stand down.

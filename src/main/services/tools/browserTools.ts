@@ -12,6 +12,8 @@ import {
 const FETCH_LIMIT = 12_000
 /** below this, assume a JS-rendered page and re-read via the browser */
 const THIN_PAGE_CHARS = 400
+// NOTE: every browser_* tool rides the INTERNAL engine (BrowserPanelService) —
+// Alan's ruling 2026-12-30: one browser, the one he can watch.
 
 export function browserTools(browser: BrowserService): ToolSpec[] {
   return [
@@ -218,7 +220,8 @@ export function browserTools(browser: BrowserService): ToolSpec[] {
     {
       def: {
         name: 'browser_goto',
-        description: 'Open a URL in the headless browser session.',
+        description:
+          'Open a URL in CRONUS\'s built-in browser — the panel opens on the user\'s screen so they can watch you browse.',
         inputSchema: {
           type: 'object',
           properties: { url: { type: 'string' } },
@@ -295,7 +298,8 @@ export function browserTools(browser: BrowserService): ToolSpec[] {
     {
       def: {
         name: 'browser_tabs',
-        description: 'List the open tabs in the CRONUS browser (title + URL).',
+        description:
+          'List the open pages in the CRONUS browser (title + URL). One shared engine page until the tab bar lands.',
         inputSchema: { type: 'object', properties: {} },
         sensitive: false
       },

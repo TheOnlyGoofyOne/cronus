@@ -1,4 +1,4 @@
-import { WebContentsView, session, shell, type BrowserWindow } from 'electron'
+import { WebContentsView, session, shell, type BrowserWindow, type WebContents } from 'electron'
 import { IPC, type BrowserNavState, type BrowserPanelBounds } from '@shared/ipc'
 import type { SettingsService } from '../SettingsService'
 
@@ -34,6 +34,8 @@ export function normalizeUrl(input: string): string | null {
 
 export class BrowserPanelService {
   private view: WebContentsView | null = null
+  /** detached audio-only view for media playback (never painted) */
+  private mediaView: WebContentsView | null = null
 
   constructor(
     private getWindow: () => BrowserWindow | null,
@@ -60,53 +62,115 @@ export class BrowserPanelService {
       if (url) this.navigate(url)
       return
     }
+    this.view = this.createView({ wireNav: true })
     const win = this.getWindow()
-    if (!win || win.isDestroyed()) {
-      console.error('[browser-panel] cannot open — no window')
-      return
-    }
+    if (win && !win.isDestroyed()) win.contentView.addChildView(this.view)
+    // the address-bar default landing page; an agent-driven open() supplies its own
+    void this.view.webContents.loadURL(
+      url ? (normalizeUrl(url) ?? 'https://www.google.com') : 'https://www.google.com'
+    )
+    console.log('[browser-panel] engine attached')
+  }
 
+  /**
+   * The PAGE webContents for the agent's browser_* tools and the media layer —
+   * created on demand WITHOUT a landing page (the caller navigates), and the
+   * panel is pushed visible so Alan watches the work (transparency by design).
+   */
+  ensurePageContents(): WebContents {
+    if (!this.view) {
+      this.view = this.createView({ wireNav: true })
+      // no loadURL — the agent's goto() navigates immediately
+    }
+    this.requestPanelVisible()
+    return this.view.webContents
+  }
+
+  /**
+   * A SEPARATE detached webContents dedicated to media playback — never
+   * attached to any view, so it paints nothing; audio keeps playing
+   * (backgroundThrottling off). This is what replaced the old Playwright
+   * "media tab": the internal engine is now the ONLY browser.
+   */
+  ensureMediaContents(): WebContents {
+    if (!this.mediaView) {
+      this.mediaView = this.createView({ backgroundThrottling: false })
+    }
+    return this.mediaView.webContents
+  }
+
+  /** does the detached media view exist yet? */
+  hasMediaContents(): boolean {
+    return this.mediaView !== null
+  }
+
+  /** the detached media webContents (assumes ensureMediaContents ran) */
+  mediaContents(): WebContents {
+    if (!this.mediaView) throw new Error('No media view')
+    return this.mediaView.webContents
+  }
+
+  /** stop playback and destroy the detached media view */
+  stopMedia(): void {
+    if (this.mediaView) {
+      this.mediaView.webContents.close()
+      this.mediaView = null
+    }
+  }
+
+  /** tell the renderer to show the panel (agent-browsing transparency) */
+  requestPanelVisible(): void {
+    const win = this.getWindow()
+    if (win && !win.isDestroyed()) win.webContents.send(IPC.BROWSER_PANEL_SHOW)
+  }
+
+  /** shared view construction: dedicated partition, sandboxed, optional nav-state wiring */
+  private createView(opts?: {
+    backgroundThrottling?: boolean
+    wireNav?: boolean
+  }): WebContentsView {
     // media permissions on the browsing partition mirror the default session
     const ses = session.fromPartition(BROWSER_PARTITION)
     ses.setPermissionRequestHandler((_wc, permission, callback) => {
       callback(permission === 'media')
     })
 
-    this.view = new WebContentsView({
+    const view = new WebContentsView({
       webPreferences: {
         partition: BROWSER_PARTITION,
         contextIsolation: true,
         nodeIntegration: false,
-        sandbox: true
+        sandbox: true,
+        backgroundThrottling: opts?.backgroundThrottling ?? true
       }
     })
     // matches the app shell so the view never flashes white between loads
-    this.view.setBackgroundColor('#00000000')
+    view.setBackgroundColor('#00000000')
 
     // target=_blank and window.open ride the kill switch too — they leave the
     // shell for the real OS browser (in-panel tabs are M4)
-    this.view.webContents.setWindowOpenHandler(({ url: openUrl }) => {
+    view.webContents.setWindowOpenHandler(({ url: openUrl }) => {
       void shell.openExternal(openUrl)
       return { action: 'deny' }
     })
 
-    // every navigation event pushes fresh chrome state to the renderer
-    const wc = this.view.webContents
-    const push = (): void => this.pushNavState()
-    wc.on('did-navigate', push)
-    wc.on('did-navigate-in-page', push)
-    wc.on('page-title-updated', push)
-    wc.on('did-start-loading', push)
-    wc.on('did-stop-loading', push)
-    wc.on('did-fail-load', (_e, code, desc, validatedURL) => {
-      // never fail quiet: -3 (ERR_ABORTED) is a normal cancelled navigation
-      if (code !== -3) console.error(`[browser-panel] load failed: ${code} ${desc} (${validatedURL})`)
-      push()
-    })
-
-    win.contentView.addChildView(this.view)
-    wc.loadURL(url ? (normalizeUrl(url) ?? 'https://www.google.com') : 'https://www.google.com')
-    console.log('[browser-panel] engine attached')
+    if (opts?.wireNav) {
+      // every navigation event pushes fresh chrome state to the renderer
+      const wc = view.webContents
+      const push = (): void => this.pushNavState()
+      wc.on('did-navigate', push)
+      wc.on('did-navigate-in-page', push)
+      wc.on('page-title-updated', push)
+      wc.on('did-start-loading', push)
+      wc.on('did-stop-loading', push)
+      wc.on('did-fail-load', (_e, code, desc, validatedURL) => {
+        // never fail quiet: -3 (ERR_ABORTED) is a normal cancelled navigation
+        if (code !== -3)
+          console.error(`[browser-panel] load failed: ${code} ${desc} (${validatedURL})`)
+        push()
+      })
+    }
+    return view
   }
 
   /** detach + destroy the view; the partition keeps every cookie and login */
@@ -190,8 +254,12 @@ export class BrowserPanelService {
     win.webContents.send(IPC.BROWSER_NAV_STATE, state)
   }
 
-  /** app quit: destroy the view (partition data stays on disk for next run) */
+  /** app quit: destroy the views (partition data stays on disk for next run) */
   dispose(): void {
     this.close()
+    if (this.mediaView) {
+      this.mediaView.webContents.close()
+      this.mediaView = null
+    }
   }
 }
