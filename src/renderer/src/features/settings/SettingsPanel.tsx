@@ -2991,9 +2991,10 @@ export function SettingsPanel(): React.JSX.Element {
                     System Prompt
                   </h2>
                   <p className="mt-1 font-ui text-[11px] text-dim">
-                    The full prompt she thinks from — harness rules + her persona. Save applies on
-                    her next turn; name, clock, language, mode and skills still ride on top. An
-                    override replaces the Personality presets until you Restore default.
+                    Her one prompt — the entire text she thinks from, harness rules and persona
+                    together. Save applies on her next turn; name, clock, language, mode and skills
+                    still ride on top. Restore default regenerates it from the shipped base + your
+                    personality settings.
                   </p>
                 </div>
                 <button
@@ -3014,11 +3015,20 @@ export function SettingsPanel(): React.JSX.Element {
               <div className="flex items-center justify-end gap-2 border-t border-white/5 px-6 py-3">
                 <button
                   onClick={() => {
-                    void update({ systemPromptOverride: '' })
-                    setPromptEditorOpen(false)
+                    void (async () => {
+                      try {
+                        // regenerate the assembled default (shipped base + persona)
+                        // into the override — one prompt, never empty (Alan 2026-12-30)
+                        const def = await window.cronus.prompt.getDefault()
+                        await update({ systemPromptOverride: def })
+                      } catch {
+                        await update({ systemPromptOverride: '' })
+                      }
+                      setPromptEditorOpen(false)
+                    })()
                   }}
                   className="rounded-lg border border-white/10 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--danger)] hover:text-red-300"
-                  title="Wipe the override — the shipped default prompt is back in force"
+                  title="Regenerate from the shipped base + your personality settings"
                 >
                   Restore default
                 </button>

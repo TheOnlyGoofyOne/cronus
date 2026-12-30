@@ -19,7 +19,8 @@ import { SettingsService } from './services/SettingsService'
 import { SystemStatsService } from './services/SystemStatsService'
 import { WeatherService } from './services/WeatherService'
 import { CommandService } from './services/CommandService'
-import { AIService } from './services/ai/AIService'
+import { AIService, CRONUS_SYSTEM_PROMPT } from './services/ai/AIService'
+import { buildPersonaPrompt } from '@shared/personality'
 import { SttService } from './services/voice/SttService'
 import { TtsService } from './services/voice/TtsService'
 import { ToolRegistry } from './services/tools/ToolRegistry'
@@ -107,6 +108,20 @@ const MODE_SIZES = {
 } as const
 
 const settings = new SettingsService()
+
+// ONE PROMPT (Alan 2026-12-30): the editable system prompt in Settings is the
+// single source of truth — no more invisible two-part assembly. First boot
+// after this build: seed the override with the full assembled default (harness
+// base + her compiled persona) so what Settings shows and edits is exactly
+// what she thinks from. Key-ABSENT check only — a deliberately cleared
+// prompt is never stomped on later boots.
+if (settings.get().systemPromptOverride === undefined) {
+  settings.set({
+    systemPromptOverride:
+      CRONUS_SYSTEM_PROMPT + buildPersonaPrompt(settings.get().personality, 'en')
+  })
+}
+
 const stats = new SystemStatsService()
 const weather = new WeatherService(settings)
 const commands = new CommandService()

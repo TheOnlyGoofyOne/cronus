@@ -420,8 +420,8 @@ const COMPILER_COPY = {
     hi: 'आप एक मददगार, आत्मीय AI सहायक हैं, गर्मजोश और स्वाभाविक आवाज़ के साथ।'
   },
   goesBy: (name: string): LocalizedText => ({
-    en: `In conversation you go by the name "${name}" when it feels natural (your underlying system identity is still COSMOS).`,
-    hi: `बातचीत में जब स्वाभाविक लगे तब आप "${name}" नाम से जाने जाते हैं (आपकी मूल सिस्टम पहचान अब भी COSMOS है)।`
+    en: `In conversation you go by the name "${name}" when it feels natural.`,
+    hi: `बातचीत में जब स्वाभाविक लगे तब आप "${name}" नाम से जाने जाते हैं।`
   }),
   calls: (nick: string): LocalizedText => ({
     en: `Address the user as "${nick}" — naturally and sparingly, the way a real person drops a name in, not in every single sentence.`,
