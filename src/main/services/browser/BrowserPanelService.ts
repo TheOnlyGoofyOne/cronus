@@ -336,21 +336,27 @@ export class BrowserPanelService {
     this.activeContents()?.reload()
   }
 
-  private pushNavState(): void {
-    const win = this.getWindow()
-    if (!win || win.isDestroyed()) return
+  /** renderer pulls this at mount — the boot restore pushed state BEFORE
+   *  the renderer existed, so its first push is lost (Alan: "tabs show up
+   *  only when I hit the plus"). Pull fixes the race for good. */
+  getNavState(): BrowserNavState {
     const wc = this.activeContents()
-    if (!wc) return
-    const state: BrowserNavState = {
-      url: wc.getURL(),
-      title: wc.getTitle(),
-      canGoBack: wc.navigationHistory.canGoBack(),
-      canGoForward: wc.navigationHistory.canGoForward(),
-      loading: wc.isLoading(),
+    return {
+      url: wc?.getURL() ?? '',
+      title: wc?.getTitle() ?? '',
+      canGoBack: wc ? wc.navigationHistory.canGoBack() : false,
+      canGoForward: wc ? wc.navigationHistory.canGoForward() : false,
+      loading: wc?.isLoading() ?? false,
       tabs: this.listTabs(),
       activeTabId: this.activeId
     }
-    win.webContents.send(IPC.BROWSER_NAV_STATE, state)
+  }
+
+  private pushNavState(): void {
+    const win = this.getWindow()
+    if (!win || win.isDestroyed()) return
+    if (!this.tabs.length) return
+    win.webContents.send(IPC.BROWSER_NAV_STATE, this.getNavState())
   }
 
   // ── tab persistence (Alan: "pages were not saved" across restart) ──

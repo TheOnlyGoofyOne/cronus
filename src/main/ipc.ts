@@ -95,6 +95,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.BROWSER_TAB_NEW, (_e, url?: string) => services.browserPanel.newTab(url, true))
   ipcMain.on(IPC.BROWSER_TAB_CLOSE, (_e, id: number) => services.browserPanel.closeTab(id))
   ipcMain.on(IPC.BROWSER_TAB_SELECT, (_e, id: number) => services.browserPanel.selectTab(id))
+  // renderer pull at mount — recovers state the boot-time push lost
+  ipcMain.handle(IPC.BROWSER_PANEL_STATE, () => services.browserPanel.getNavState())
 
   ipcMain.handle(IPC.USAGE_MONTHS, () => services.usageLedger.months())
 

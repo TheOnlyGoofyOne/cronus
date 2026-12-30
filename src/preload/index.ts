@@ -132,7 +132,9 @@ export const cronusApi = {
     /** M4 tab bar */
     newTab: (url?: string): Promise<number> => ipcRenderer.invoke(IPC.BROWSER_TAB_NEW, url),
     closeTab: (id: number): void => ipcRenderer.send(IPC.BROWSER_TAB_CLOSE, id),
-    selectTab: (id: number): void => ipcRenderer.send(IPC.BROWSER_TAB_SELECT, id)
+    selectTab: (id: number): void => ipcRenderer.send(IPC.BROWSER_TAB_SELECT, id),
+    /** pull current nav state at mount — boot-time pushes are lost pre-subscribe */
+    state: (): Promise<BrowserNavState> => ipcRenderer.invoke(IPC.BROWSER_PANEL_STATE)
   },
   sessions: {
     list: (): Promise<ConversationMeta[]> => ipcRenderer.invoke(IPC.SESSIONS_LIST),

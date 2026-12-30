@@ -50,6 +50,17 @@ export function BrowserPanel(): React.JSX.Element {
     []
   )
 
+  // pull the CURRENT state once at mount — boot-time tab restore pushed its
+  // state before this renderer existed, so the strip rendered empty until
+  // the first event (Alan: "my tabs from before show up, but only when I
+  // hit the plus sign")
+  useEffect(() => {
+    void window.cronus.browserPanel.state().then((state) => {
+      setNav(state)
+      if (!editingRef.current) setAddress(state.url)
+    })
+  }, [])
+
   // a tab switch changes WHICH native view is attached — re-push its rect
   // immediately or the new tab paints nothing (Alan: black second tab)
   useEffect(() => {

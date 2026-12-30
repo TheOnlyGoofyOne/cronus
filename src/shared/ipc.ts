@@ -173,7 +173,9 @@ export const IPC = {
   /** tab bar (M4): new / close / select — every view is an independent engine tab */
   BROWSER_TAB_NEW: 'browser:tab-new',
   BROWSER_TAB_CLOSE: 'browser:tab-close',
-  BROWSER_TAB_SELECT: 'browser:tab-select'
+  BROWSER_TAB_SELECT: 'browser:tab-select',
+  /** renderer pull: current nav state — boot-time pushes are lost before the renderer subscribes */
+  BROWSER_PANEL_STATE: 'browser:panel-state'
 } as const
 
 /** CRN-12 M4: one row in the panel's tab strip */
