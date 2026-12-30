@@ -234,11 +234,14 @@ export class BrowserPanelService {
     if (mine) {
       this.activeId = mine.id
       this.attachActive()
-      this.requestPanelVisible()
       this.pushNavState()
       return mine.view.webContents
     }
-    const id = this.newTab(undefined, false, false, 'agent')
+    // SILENT (Alan 2026-12-30: "blueprinting shouldn't bring up a chrome
+    // window") — agent browsing never pops the panel on Alan's screen; her
+    // tab exists with the accent dot, and HE opens the globe if he wants to
+    // watch her work.
+    const id = this.newTab(undefined, false, true, 'agent')
     const tab = this.tabs.find((t) => t.id === id)
     if (!tab) throw new Error('browser engine is disabled (browser.enabled is off)')
     return tab.view.webContents
