@@ -52,7 +52,7 @@ export const TOOL_GROUP_MEMBERS: Record<string, ToolGroupId> = {
   // ── web & vision ──
   web_search: 'web', web_fetch: 'web', news_search: 'web', research: 'web',
   browser_goto: 'web', browser_read: 'web', browser_inputs: 'web',
-  browser_type: 'web', browser_click: 'web', browser_close_tab: 'web',
+  browser_type: 'web', browser_click: 'web', browser_close_tab: 'web', browser_scroll: 'web',
   browser_tabs: 'web',
   vision_screen: 'web', vision_image: 'web', ocr_screen: 'web', ocr_image: 'web',
   // ── power & maintenance ──

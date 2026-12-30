@@ -237,6 +237,24 @@ export function browserTools(browser: BrowserService): ToolSpec[] {
     },
     {
       def: {
+        name: 'browser_scroll',
+        description:
+          'Scroll the page in your agent tab — down/up a screenful, or jump to top/bottom. Use it to reach content before clicking or reading it ("scroll to the bottom, then..." = browser_scroll bottom).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            direction: { type: 'string', enum: ['down', 'up', 'top', 'bottom'] },
+            amount: { type: 'number', description: 'pixels for down/up (default 900)' }
+          },
+          required: ['direction']
+        },
+        sensitive: false
+      },
+      summary: (a) => `scroll ${String(a.direction ?? '')}`,
+      run: (a) => browser.scrollPage(String(a.direction ?? 'down'), typeof a.amount === 'number' ? a.amount : undefined)
+    },
+    {
+      def: {
         name: 'browser_read',
         description: 'Read the visible text of the current browser page.',
         inputSchema: { type: 'object', properties: {} },

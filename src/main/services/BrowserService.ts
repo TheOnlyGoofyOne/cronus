@@ -70,6 +70,21 @@ export class BrowserService {
     return `Loaded "${wc.getTitle() || '(untitled)'}" — ${wc.getURL()}`
   }
 
+  /** Scroll the agent page. direction: down|up|top|bottom; amount: pixels (default ~900 ≈ a screenful). */
+  async scrollPage(direction: string, amount?: number): Promise<string> {
+    const wc = this.page()
+    const px = Math.max(100, Math.min(20000, Math.round(amount ?? 900)))
+    const js =
+      direction === 'top'
+        ? 'window.scrollTo(0, 0)'
+        : direction === 'bottom'
+          ? 'window.scrollTo(0, document.body.scrollHeight)'
+          : `window.scrollBy(0, ${direction === 'up' ? -px : px})`
+    const y = await wc.executeJavaScript(`${js}; [Math.round(window.scrollY), Math.round(window.innerHeight), Math.round(document.body.scrollHeight)]`)
+    const [sy, vh, sh] = Array.isArray(y) ? y : [0, 0, 0]
+    return `Scrolled ${direction} — now at ${sy}px of ${sh}px (viewport ${vh}px)${sh - sy - vh < 60 ? ' — BOTTOM reached' : ''}`
+  }
+
   async readText(): Promise<string> {
     const wc = this.page()
     const text = await wc.executeJavaScript(
