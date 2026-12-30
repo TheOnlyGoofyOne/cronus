@@ -149,7 +149,7 @@ export function SessionLibrary(): React.JSX.Element {
           every other Cronus panel (Alan 2026-12-30); full height, level with
           the chat dock (top-11 → bottom-0) */}
       <Glass
-        className={`absolute bottom-0 right-0 top-11 z-10 flex flex-col transition-all duration-300 ${
+        className={`absolute bottom-[15px] right-0 top-11 z-10 flex flex-col transition-all duration-300 ${
           libraryOpen ? '' : 'pointer-events-none translate-x-full opacity-0'
         }`}
         style={{ width }}

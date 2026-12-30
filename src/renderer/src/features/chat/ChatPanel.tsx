@@ -285,7 +285,7 @@ export function ChatPanel(): React.JSX.Element {
           ? // pointer-events-none: the empty space around the panel lets clicks
             // fall through to the top bar / HUD underneath (they stay visible)
             'pointer-events-none absolute inset-0 z-30 flex items-center justify-center px-10 py-12 transition-[padding] duration-300'
-          : 'absolute bottom-0 right-0 top-11 z-20 flex w-[380px] flex-col pr-6 transition-[right] duration-300'
+          : 'absolute bottom-[15px] right-0 top-11 z-20 flex w-[380px] flex-col pr-6 transition-[right] duration-300'
       }
       style={
         expanded
