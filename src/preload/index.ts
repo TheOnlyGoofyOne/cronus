@@ -137,7 +137,9 @@ export const cronusApi = {
     closeTab: (id: number): void => ipcRenderer.send(IPC.BROWSER_TAB_CLOSE, id),
     selectTab: (id: number): void => ipcRenderer.send(IPC.BROWSER_TAB_SELECT, id),
     /** pull current nav state at mount — boot-time pushes are lost pre-subscribe */
-    state: (): Promise<BrowserNavState> => ipcRenderer.invoke(IPC.BROWSER_PANEL_STATE)
+    state: (): Promise<BrowserNavState> => ipcRenderer.invoke(IPC.BROWSER_PANEL_STATE),
+    /** split view: assign (id) or clear (null) the right-pane tab */
+    setSplit: (id: number | null): void => ipcRenderer.send(IPC.BROWSER_PANEL_SPLIT, id)
   },
   sessions: {
     list: (): Promise<ConversationMeta[]> => ipcRenderer.invoke(IPC.SESSIONS_LIST),

@@ -26,6 +26,15 @@ export function BrowserPanel(): React.JSX.Element {
   const [address, setAddress] = useState('')
   /** domain-gate refusal banner — a blocked navigation says WHY, right here */
   const [blockedMsg, setBlockedMsg] = useState<string | null>(null)
+  /** split view (M4/Q): picking = split on but no right tab yet; the engine
+   *  owns the truth (nav.splitSecondaryId) so tool-driven changes sync too */
+  const [splitPicking, setSplitPicking] = useState(false)
+  const splitSecondary = nav?.splitSecondaryId ?? null
+  const splitActive = splitPicking || splitSecondary != null
+  /** resizable panel (Alan: "can I resize the window please") — null = 60vw×80vh */
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const viewportWrapRef = useRef<HTMLDivElement>(null)
   /** true while the user is typing — nav pushes must NOT clobber the input */
   const editingRef = useRef(false)
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -76,18 +85,21 @@ export function BrowserPanel(): React.JSX.Element {
     []
   )
 
-  // a tab switch changes WHICH native view is attached — re-push its rect
-  // immediately or the new tab paints nothing (Alan: black second tab)
+  // a tab switch (or a split assignment) changes WHICH native view is
+  // attached — re-push its rect immediately or the new tab paints nothing
+  // (Alan: black second tab)
   useEffect(() => {
     if (!browserOpen) return
     const raf = requestAnimationFrame(() => requestAnimationFrame(() => sendRef.current()))
     return () => cancelAnimationFrame(raf)
-  }, [browserOpen, nav?.activeTabId])
+  }, [browserOpen, nav?.activeTabId, nav?.splitSecondaryId])
 
   // the native view tracks this div's rect; hidden → detach (pages survive)
   useEffect(() => {
+    // NOTE: we measure the WRAP, not the pane — in split mode the engine
+    // receives the whole viewport rect and cuts it into the two panes
     const send = (): void => {
-      const el = viewportRef.current
+      const el = viewportWrapRef.current
       if (!browserOpen || !el) {
         window.cronus.browserPanel.setBounds(null)
         return
@@ -105,7 +117,7 @@ export function BrowserPanel(): React.JSX.Element {
     // let the layout settle before measuring the fresh rect
     const raf = requestAnimationFrame(send)
     const ro = new ResizeObserver(send)
-    if (viewportRef.current) ro.observe(viewportRef.current)
+    if (viewportWrapRef.current) ro.observe(viewportWrapRef.current)
     window.addEventListener('resize', send)
     return () => {
       cancelAnimationFrame(raf)
@@ -163,6 +175,30 @@ export function BrowserPanel(): React.JSX.Element {
     void window.cronus.browserPanel.navigate(t)
   }
 
+  // resize (Alan: "can I resize the window please") — bottom-right corner;
+  // the native views re-bounds every frame through sendRef so they track 1:1
+  const resizeRaf = useRef(0)
+  const resizeRef = useRef<{ sx: number; sy: number; ow: number; oh: number } | null>(null)
+  const onResizeStart = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const r = panelRef.current?.getBoundingClientRect()
+    if (!r) return
+    resizeRef.current = { sx: e.clientX, sy: e.clientY, ow: r.width, oh: r.height }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const onResizeMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const d = resizeRef.current
+    if (!d) return
+    const w = Math.max(420, Math.min(d.ow + (e.clientX - d.sx), window.innerWidth - 24))
+    const h = Math.max(260, Math.min(d.oh + (e.clientY - d.sy), window.innerHeight - 24))
+    setSize({ w, h })
+    cancelAnimationFrame(resizeRaf.current)
+    resizeRaf.current = requestAnimationFrame(() => sendRef.current())
+  }
+  const onResizeEnd = (): void => {
+    resizeRef.current = null
+    sendRef.current()
+  }
+
   const navBtn =
     'stage-press flex shrink-0 items-center rounded-md px-2 py-1 font-ui text-sm leading-none text-dim transition-colors hover:bg-white/5 hover:text-body disabled:pointer-events-none disabled:opacity-30'
 
@@ -173,11 +209,13 @@ export function BrowserPanel(): React.JSX.Element {
       }`}
     >
       <div
-        className={`glass brackets flex h-[80vh] w-[60vw] flex-col overflow-hidden transition-transform duration-150 ${
-          browserOpen ? 'pointer-events-auto' : ''
-        }`}
+        ref={panelRef}
+        className={`glass brackets relative flex flex-col overflow-hidden transition-transform duration-150 ${
+          size ? '' : 'h-[80vh] w-[60vw]'
+        } ${browserOpen ? 'pointer-events-auto' : ''}`}
         style={{
-          transform: `translate(${offset.x}px, ${offset.y}px) scale(${browserOpen ? 1 : 0.96})`
+          transform: `translate(${offset.x}px, ${offset.y}px) scale(${browserOpen ? 1 : 0.96})`,
+          ...(size ? { width: size.w, height: size.h } : {})
         }}
       >
         {/* ── the tab strip (M4) — drag handle lives on this whole row ── */}
@@ -196,7 +234,14 @@ export function BrowserPanel(): React.JSX.Element {
             {(nav?.tabs ?? []).map((t) => (
               <div
                 key={t.id}
-                onClick={() => window.cronus.browserPanel.selectTab(t.id)}
+                onClick={(e) => {
+                  if (e.altKey && splitActive) {
+                    // Alt+click = send this tab to the right split pane
+                    window.cronus.browserPanel.setSplit(t.id)
+                  } else {
+                    window.cronus.browserPanel.selectTab(t.id)
+                  }
+                }}
                 title={t.url}
                 className={`group flex min-w-0 max-w-[170px] cursor-pointer items-center gap-1 rounded-t-md border-b-2 px-2 py-1 transition-colors ${
                   t.id === nav?.activeTabId
@@ -234,6 +279,30 @@ export function BrowserPanel(): React.JSX.Element {
             className="shrink-0 rounded-t-md border-b-2 border-transparent px-2 py-1 font-ui text-[13px] leading-none text-dim transition-colors hover:bg-white/5 hover:text-body"
           >
             +
+          </button>
+          {/* split view toggle (M4/Q) — two panes with the hairline between */}
+          <button
+            onClick={() => {
+              if (splitActive) {
+                setSplitPicking(false)
+                window.cronus.browserPanel.setSplit(null)
+              } else {
+                setSplitPicking(true)
+              }
+            }}
+            title={
+              splitActive
+                ? 'Exit split view'
+                : 'Split view — then Alt+click a tab to put it in the right pane'
+            }
+            className={`shrink-0 rounded-md px-1.5 py-1 transition-colors hover:bg-white/5 ${
+              splitActive ? 'text-[var(--accent-bright)]' : 'text-dim'
+            }`}
+          >
+            <svg width="14" height="12" viewBox="0 0 14 12" fill="none" stroke="currentColor" strokeWidth="1.4">
+              <rect x="0.7" y="0.7" width="5.6" height="10.6" rx="1" />
+              <rect x="7.7" y="0.7" width="5.6" height="10.6" rx="1" />
+            </svg>
           </button>
           <div className="flex-1" />
           {/* escape hatch (Alan: "open current tab in Chrome Desktop") — the
@@ -340,8 +409,37 @@ export function BrowserPanel(): React.JSX.Element {
             </span>
           )}
         </div>
-        {/* the native view paints exactly here — dark, never white */}
-        <div ref={viewportRef} className="min-h-0 flex-1 bg-[#0b1020]" />
+        {/* split view (M4/Q): panes are flex halves with the SAME 2px hairline
+            the engine uses for its bounds math; the native views paint over
+            both. The right pane shows a picking hint until a tab lands there. */}
+        <div ref={viewportWrapRef} className="flex min-h-0 flex-1 gap-[2px]">
+          <div ref={viewportRef} className="min-h-0 flex-1 bg-[#0b1020]" />
+          {splitActive && (
+            <div className="flex min-h-0 flex-1 items-center justify-center border-l border-white/10 bg-[#0b1020]">
+              {splitSecondary == null && (
+                <span className="px-4 text-center font-ui text-xs text-dim">
+                  Alt+click a tab above to put it here — both panes stay live
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        {/* resize handle (Alan: "can I resize the window please") */}
+        <div
+          onPointerDown={onResizeStart}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeEnd}
+          onDoubleClick={() => {
+            setSize(null)
+            requestAnimationFrame(() => sendRef.current())
+          }}
+          title="Drag to resize — double-click to reset"
+          className="absolute bottom-0 right-0 z-10 flex h-4 w-4 cursor-nwse-resize items-end justify-end"
+        >
+          <svg width="8" height="8" viewBox="0 0 8 8" className="mb-0.5 mr-0.5 text-dim">
+            <path d="M7 1 L1 7 M7 4.5 L4.5 7" stroke="currentColor" strokeWidth="1" fill="none" />
+          </svg>
+        </div>
       </div>
     </div>
   )

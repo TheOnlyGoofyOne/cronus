@@ -177,7 +177,9 @@ export const IPC = {
   /** renderer pull: current nav state — boot-time pushes are lost before the renderer subscribes */
   BROWSER_PANEL_STATE: 'browser:panel-state',
   /** main → renderer push: a navigation was refused by the domain gate — never fail quiet */
-  BROWSER_PANEL_BLOCKED: 'browser:panel-blocked'
+  BROWSER_PANEL_BLOCKED: 'browser:panel-blocked',
+  /** renderer → main: assign (number) or clear (null) the split right-pane tab */
+  BROWSER_PANEL_SPLIT: 'browser:panel-split'
 } as const
 
 /** CRN-12 M4: one row in the panel's tab strip */
@@ -200,6 +202,8 @@ export interface BrowserNavState {
   /** the open tabs (M4 tab strip) + which one is focused */
   tabs: BrowserTabInfo[]
   activeTabId: number
+  /** split view (M4/Q): the right-pane tab id, null = single pane */
+  splitSecondaryId: number | null
 }
 
 /** CRN-12: panel rect in window DIPs, relative to the window content area */

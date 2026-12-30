@@ -28,6 +28,9 @@ import type { SettingsService } from '../SettingsService'
 /** browsing lives here — cookies, cache, logins, all isolated from app data */
 export const BROWSER_PARTITION = 'persist:cronus-browser'
 
+/** the hairline between the two split panes (renderer mirrors this gap) */
+export const SPLIT_GAP = 2
+
 /**
  * Address-bar input → URL. http(s) passes through; a dot-no-space string is a
  * domain (assume https); anything else becomes a Google search.
@@ -53,6 +56,9 @@ export class BrowserPanelService {
   private tabs: Tab[] = []
   private activeId = -1
   private seq = 0
+  /** split view (M4/Q): the RIGHT-pane tab. Left pane is always the active
+   *  tab; null = single-pane mode. */
+  private splitSecondaryId: number | null = null
   /** detached audio-only view for media playback (never painted) */
   private mediaView: WebContentsView | null = null
 
@@ -133,6 +139,8 @@ export class BrowserPanelService {
     const view = this.createView(id)
     this.tabs.push({ id, view, owner })
     this.activeId = id
+    // a split pane that lost its right tab back to single mode
+    if (this.splitSecondaryId === id) this.splitSecondaryId = null
     this.attachActive()
     if (land) {
       const target = url ? (normalizeUrl(url) ?? this.homeUrl()) : this.homeUrl()
@@ -149,7 +157,25 @@ export class BrowserPanelService {
   selectTab(id: number): void {
     const tab = this.tabs.find((t) => t.id === id)
     if (!tab) return
+    if (this.splitSecondaryId === id) {
+      // clicked the right pane's own tab — swap the two panes (Chrome habit)
+      this.splitSecondaryId = this.activeId
+    }
     this.activeId = id
+    this.attachActive()
+    this.pushNavState()
+  }
+
+  /** split view: assign (or clear) the right-pane tab. Alt+click in the strip. */
+  setSplitSecondary(id: number | null): void {
+    if (id === null) {
+      this.splitSecondaryId = null
+      console.log('[browser-panel] split: exited — single pane')
+    } else {
+      if (!this.tabs.some((t) => t.id === id) || id === this.activeId) return
+      this.splitSecondaryId = id
+      console.log(`[browser-panel] split: right pane = tab ${id}, left = tab ${this.activeId}`)
+    }
     this.attachActive()
     this.pushNavState()
   }
@@ -166,11 +192,14 @@ export class BrowserPanelService {
     }
     tab.view.webContents.close()
     this.persistTabs()
+    if (this.splitSecondaryId === id) this.splitSecondaryId = null
     if (this.activeId === id) {
       // nearest survivor becomes active; last tab closed → engine idles empty
       const next = this.tabs[Math.min(idx, this.tabs.length - 1)]
       this.activeId = next ? next.id : -1
       if (next) this.attachActive()
+    } else if (this.splitSecondaryId === null) {
+      this.attachActive() // re-sync attachments after the split pane went away
     }
     this.pushNavState()
     console.log(`[browser-panel] tab ${id} closed`)
@@ -245,16 +274,22 @@ export class BrowserPanelService {
     if (win && !win.isDestroyed()) win.webContents.send(IPC.BROWSER_PANEL_SHOW)
   }
 
-  /** attach only the ACTIVE view; detach (but keep alive) everything else */
+  /** attach the ACTIVE view — plus the split right pane when one is set —
+   *  and detach (but keep alive) everything else */
   private attachActive(): void {
     const win = this.getWindow()
     if (!win || win.isDestroyed()) return
     const active = this.tabs.find((t) => t.id === this.activeId)
+    const secondary =
+      this.splitSecondaryId != null
+        ? this.tabs.find((t) => t.id === this.splitSecondaryId)
+        : null
     for (const t of this.tabs) {
       const attached = win.contentView.children.includes(t.view)
-      if (t === active) {
-        if (!attached) win.contentView.addChildView(t.view)
-      } else if (attached) {
+      const shouldAttach = t === active || t === secondary
+      if (shouldAttach && !attached) {
+        win.contentView.addChildView(t.view)
+      } else if (!shouldAttach && attached) {
         win.contentView.removeChildView(t.view)
       }
     }
@@ -329,21 +364,44 @@ export class BrowserPanelService {
     if (!win || win.isDestroyed()) return
     const active = this.tabs.find((t) => t.id === this.activeId)
     if (!active) return
+    const secondary =
+      this.splitSecondaryId != null
+        ? this.tabs.find((t) => t.id === this.splitSecondaryId)
+        : null
     if (!rect || rect.width <= 0 || rect.height <= 0) {
-      if (win.contentView.children.includes(active.view)) {
-        win.contentView.removeChildView(active.view)
+      for (const t of [active, secondary]) {
+        if (t && win.contentView.children.includes(t.view)) {
+          win.contentView.removeChildView(t.view)
+        }
       }
       return
     }
-    if (!win.contentView.children.includes(active.view)) {
-      win.contentView.addChildView(active.view)
+    for (const t of [active, secondary]) {
+      if (t && !win.contentView.children.includes(t.view)) {
+        win.contentView.addChildView(t.view)
+      }
     }
-    active.view.setBounds({
-      x: Math.round(rect.x),
-      y: Math.round(rect.y),
-      width: Math.round(rect.width),
-      height: Math.round(rect.height)
-    })
+    if (secondary) {
+      // split view: the renderer sends the WHOLE viewport rect; each pane
+      // gets half minus the 2px hairline (renderer mirrors the same math)
+      const x = Math.round(rect.x)
+      const y = Math.round(rect.y)
+      const half = Math.floor((Math.round(rect.width) - SPLIT_GAP) / 2)
+      active.view.setBounds({ x, y, width: half, height: Math.round(rect.height) })
+      secondary.view.setBounds({
+        x: x + half + SPLIT_GAP,
+        y,
+        width: half,
+        height: Math.round(rect.height)
+      })
+    } else {
+      active.view.setBounds({
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height)
+      })
+    }
   }
 
   navigate(url: string): void {
@@ -385,7 +443,8 @@ export class BrowserPanelService {
       canGoForward: wc ? wc.navigationHistory.canGoForward() : false,
       loading: wc?.isLoading() ?? false,
       tabs: this.listTabs(),
-      activeTabId: this.activeId
+      activeTabId: this.activeId,
+      splitSecondaryId: this.splitSecondaryId
     }
   }
 

@@ -97,6 +97,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.on(IPC.BROWSER_TAB_SELECT, (_e, id: number) => services.browserPanel.selectTab(id))
   // renderer pull at mount — recovers state the boot-time push lost
   ipcMain.handle(IPC.BROWSER_PANEL_STATE, () => services.browserPanel.getNavState())
+  // split view: assign/clear the right-pane tab (Alt+click in the strip)
+  ipcMain.on(IPC.BROWSER_PANEL_SPLIT, (_e, id: number | null) =>
+    services.browserPanel.setSplitSecondary(id)
+  )
 
   ipcMain.handle(IPC.USAGE_MONTHS, () => services.usageLedger.months())
 
