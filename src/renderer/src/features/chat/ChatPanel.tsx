@@ -140,7 +140,6 @@ export function ChatPanel(): React.JSX.Element {
   // rail is open, and the rail widens when the chat is expanded.
   // the rail only exists in the full desktop view — compact/orb never shift
   const libraryOpen = useUIStore((s) => s.libraryOpen && s.mode === 'full')
-  const toggleLibrary = useUIStore((s) => s.toggleLibrary)
   const [expanded, setExpanded] = useState(false)
   // the library reads this to widen in lockstep with the chat
   useEffect(() => {
@@ -286,7 +285,7 @@ export function ChatPanel(): React.JSX.Element {
           ? // pointer-events-none: the empty space around the panel lets clicks
             // fall through to the top bar / HUD underneath (they stay visible)
             'pointer-events-none absolute inset-0 z-30 flex items-center justify-center px-10 py-12 transition-[padding] duration-300'
-          : 'absolute inset-y-0 z-20 flex w-[380px] flex-col justify-center py-8 pr-6 transition-[right] duration-300'
+          : 'absolute bottom-0 right-0 top-11 z-20 flex w-[380px] flex-col pr-6 transition-[right] duration-300'
       }
       style={
         expanded
@@ -305,7 +304,7 @@ export function ChatPanel(): React.JSX.Element {
         className={
           expanded
             ? 'pointer-events-auto relative flex h-full w-[min(1080px,92vw)] flex-col overflow-hidden !bg-black/30'
-            : 'relative flex max-h-full min-h-[70%] flex-col overflow-hidden'
+            : 'relative flex h-full flex-col overflow-hidden'
         }
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes('Files')) {
@@ -325,29 +324,14 @@ export function ChatPanel(): React.JSX.Element {
             </p>
           </div>
         )}
-        {/* sessions bar */}
+        {/* sessions bar — Alan 2026-12-30: no expand button, no library
+            toggle here; the library opens/closes from its own edge arrow */}
         <div className="relative flex items-center gap-2 border-b border-white/5 px-4 py-2">
-          <button
-            onClick={() => setExpanded((v) => !v)}
-            title={expanded ? 'Shrink chat (Esc)' : 'Expand chat — center stage'}
-            className="stage-press flex shrink-0 items-center rounded-md px-2 py-1 font-ui text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
-          >
-            <span className="text-sm leading-none">{expanded ? '⤡' : '⤢'}</span>
-          </button>
           {/* CRN-4 SPINE 4 (ruling 10): the ☰ session list is gone — the
               right-rail library is the browser; this is a plain title now */}
           <span className="min-w-0 flex-1 truncate px-2 py-1 font-ui text-xs font-semibold text-body">
             {sessions.find((s) => s.id === currentSessionId)?.title ?? 'New chat'}
           </span>
-          <button
-            onClick={() => toggleLibrary()}
-            title={libraryOpen ? 'Hide the session library' : 'Show the session library'}
-            className={`stage-press flex shrink-0 items-center rounded-md px-2 py-1 font-ui text-xs transition-colors hover:bg-white/5 hover:text-body ${
-              libraryOpen ? 'text-body' : 'text-dim'
-            }`}
-          >
-            <span className="text-sm leading-none">{libraryOpen ? '▐◂' : '▌▐'}</span>
-          </button>
           <button
             ref={newRef}
             onClick={clear}
