@@ -66,6 +66,34 @@ export class BrowserPanelService {
     return this.settings.get().browser.enabled
   }
 
+  /** home button + new-tab landing (Alan: configurable in Settings → Workspace) */
+  private homeUrl(): string {
+    return this.settings.get().browser.home || 'https://www.google.com'
+  }
+
+  /** domain gate — Settings → Workspace block list; subdomains count as blocked */
+  private isBlocked(url: string): boolean {
+    const list = this.settings.get().browser.blockList ?? []
+    if (!list.length) return false
+    let host = ''
+    try {
+      host = new URL(url).hostname.toLowerCase()
+    } catch {
+      return false
+    }
+    return list.some((entry) => {
+      const dom = entry.trim().toLowerCase()
+      return dom !== '' && (host === dom || host.endsWith(`.${dom}`))
+    })
+  }
+
+  /** never fail quiet: a refused navigation says WHY, in the panel itself */
+  private notifyBlocked(url: string): void {
+    console.warn(`[browser-panel] blocked by domain gate: ${url}`)
+    const win = this.getWindow()
+    if (win && !win.isDestroyed()) win.webContents.send(IPC.BROWSER_PANEL_BLOCKED, url)
+  }
+
   get isOpen(): boolean {
     return this.tabs.length > 0
   }
@@ -107,9 +135,9 @@ export class BrowserPanelService {
     this.activeId = id
     this.attachActive()
     if (land) {
-      void view.webContents.loadURL(
-        url ? (normalizeUrl(url) ?? 'https://www.google.com') : 'https://www.google.com'
-      )
+      const target = url ? (normalizeUrl(url) ?? this.homeUrl()) : this.homeUrl()
+      if (this.isBlocked(target)) this.notifyBlocked(target)
+      else void view.webContents.loadURL(target)
     }
     if (!silent) this.requestPanelVisible()
     this.pushNavState()
@@ -267,6 +295,13 @@ export class BrowserPanelService {
       // every navigation event pushes fresh chrome state to the renderer
       const wc = view.webContents
       const push = (): void => this.pushNavState()
+      // the gate holds for in-page links and redirects too, not just the address bar
+      wc.on('will-navigate', (e, navUrl) => {
+        if (this.isBlocked(navUrl)) {
+          e.preventDefault()
+          this.notifyBlocked(navUrl)
+        }
+      })
       wc.on('did-navigate', () => {
         push()
         this.persistTabs() // remember where every tab lives (survives restart)
@@ -319,7 +354,9 @@ export class BrowserPanelService {
       return void tab?.view.webContents // navigation already queued by newTab
     }
     const target = normalizeUrl(url)
-    if (target) void active.loadURL(target)
+    if (!target) return
+    if (this.isBlocked(target)) return this.notifyBlocked(target)
+    void active.loadURL(target)
   }
 
   back(): void {

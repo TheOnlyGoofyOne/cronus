@@ -1569,6 +1569,53 @@ export function SettingsPanel(): React.JSX.Element {
           )
         }
       },
+      // ── CRN-12: the embedded browser (Alan: "a chrome setting here in the
+      // workspace area. Sets home and gates?") — kill switch, home URL, domain gates
+      {
+        id: 'browser-enabled',
+        label: 'Embedded Browser',
+        group: 'workspace',
+        hint: 'The panel behind the globe — engine, tabs & agent browsing. Off hides everything.',
+        keywords: 'browser chrome web panel globe enabled kill switch crn-12 internet',
+        render: () =>
+          toggle(settings.browser.enabled, (v) =>
+            void update({ browser: { ...settings.browser, enabled: v } })
+          )
+      },
+      {
+        id: 'browser-home',
+        label: 'Browser Home',
+        group: 'workspace',
+        hint: 'Where the home button (⌂) and new tabs land — your search engine of choice',
+        keywords: 'browser home page url start searxng brave duckduckgo mojeek search engine default',
+        render: () =>
+          textInput(settings.browser.home, (v) => {
+            const url = v.trim()
+            void update({ browser: { ...settings.browser, home: url || 'https://www.google.com' } })
+          }, 'https://...')
+      },
+      {
+        id: 'browser-gates',
+        label: 'Blocked Sites',
+        group: 'workspace',
+        hint: 'Comma-separated domains — subdomains blocked too. The agent hits the same wall.',
+        keywords: 'browser gate block domain deny sites filter security walls parental',
+        render: () =>
+          textInput(
+            (settings.browser.blockList ?? []).join(', '),
+            (v) =>
+              void update({
+                browser: {
+                  ...settings.browser,
+                  blockList: v
+                    .split(',')
+                    .map((s) => s.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''))
+                    .filter(Boolean)
+                }
+              }),
+            'bank.com, example.org'
+          )
+      },
       // CRN-4 SPINE 2 (rulings 5, 6, 9): the Agent Workspace, Notes Folder and
       // Autonomous Builder rows are dead — project folders carry the reach,
       // scoped approval rides the approval card, notes are project-based.

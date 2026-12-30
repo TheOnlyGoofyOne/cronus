@@ -779,9 +779,15 @@ export interface McpPeerInfo {
   toolCount?: number
 }
 
-/** CRN-12 kill switch. Missing keys merge to this default. */
+/** CRN-12 kill switch + home + domain gates (Alan, 2026-12-30: "chrome
+ *  setting here in the workspace area. Sets home and gates?"). Missing keys
+ *  merge to this default. */
 export interface BrowserSettings {
   enabled: boolean
+  /** home button + new-tab landing page — configurable, no code changes */
+  home: string
+  /** domain gates: comma-list in settings; entries block the domain AND subdomains */
+  blockList: string[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -799,7 +805,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voice: DEFAULT_VOICE_SETTINGS,
   mediaPlayer: 'dedicated',
   assistantMode: 'chat',
-  browser: { enabled: true },
+  browser: { enabled: true, home: 'https://www.google.com', blockList: [] },
   github: DEFAULT_GITHUB_SETTINGS,
   toolGroups: {},
   hudCards: {},

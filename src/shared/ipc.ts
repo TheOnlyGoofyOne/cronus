@@ -175,7 +175,9 @@ export const IPC = {
   BROWSER_TAB_CLOSE: 'browser:tab-close',
   BROWSER_TAB_SELECT: 'browser:tab-select',
   /** renderer pull: current nav state — boot-time pushes are lost before the renderer subscribes */
-  BROWSER_PANEL_STATE: 'browser:panel-state'
+  BROWSER_PANEL_STATE: 'browser:panel-state',
+  /** main → renderer push: a navigation was refused by the domain gate — never fail quiet */
+  BROWSER_PANEL_BLOCKED: 'browser:panel-blocked'
 } as const
 
 /** CRN-12 M4: one row in the panel's tab strip */

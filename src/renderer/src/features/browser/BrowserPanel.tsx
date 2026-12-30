@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useUIStore } from '@/core/stores/useUIStore'
+import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import type { BrowserNavState } from '@shared/ipc'
 
 /**
@@ -18,9 +19,13 @@ import type { BrowserNavState } from '@shared/ipc'
 export function BrowserPanel(): React.JSX.Element {
   const browserOpen = useUIStore((s) => s.browserOpen && s.mode === 'full')
   const toggleBrowser = useUIStore((s) => s.toggleBrowser)
+  // home is a SETTING now (Settings → Workspace), not hardcoded google (Alan)
+  const homeUrl = useSettingsStore((s) => s.settings.browser.home)
 
   const [nav, setNav] = useState<BrowserNavState | null>(null)
   const [address, setAddress] = useState('')
+  /** domain-gate refusal banner — a blocked navigation says WHY, right here */
+  const [blockedMsg, setBlockedMsg] = useState<string | null>(null)
   /** true while the user is typing — nav pushes must NOT clobber the input */
   const editingRef = useRef(false)
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -60,6 +65,16 @@ export function BrowserPanel(): React.JSX.Element {
       if (!editingRef.current) setAddress(state.url)
     })
   }, [])
+
+  // domain-gate refusals surface in the chrome row — never fail quiet
+  useEffect(
+    () =>
+      window.cronus.browserPanel.onBlocked((url) => {
+        setBlockedMsg(url)
+        window.setTimeout(() => setBlockedMsg((m) => (m === url ? null : m)), 8000)
+      }),
+    []
+  )
 
   // a tab switch changes WHICH native view is attached — re-push its rect
   // immediately or the new tab paints nothing (Alan: black second tab)
@@ -259,9 +274,9 @@ export function BrowserPanel(): React.JSX.Element {
           >
             <span>›</span>
           </button>
-          {/* home — left of reload (Alan's ruling) */}
+          {/* home — left of reload (Alan's ruling); target is the browser.home setting */}
           <button
-            onClick={() => void window.cronus.browserPanel.navigate('https://www.google.com')}
+            onClick={() => void window.cronus.browserPanel.navigate(homeUrl)}
             title="Home"
             className={navBtn}
           >
@@ -297,8 +312,16 @@ export function BrowserPanel(): React.JSX.Element {
             placeholder="Search or enter address"
             className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/40 px-2 py-1 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent-dim)] focus:outline-none"
           />
-          {/* the panel close lives on the main window's top bar now (Alan:
-              "one level higher") — nothing sits at the far right of this row */}
+          {/* domain-gate refusal — rides the address bar until it fades (Alan:
+              never fail quiet) */}
+          {blockedMsg && (
+            <span
+              className="shrink-0 max-w-[280px] truncate rounded-md border border-red-400/30 bg-red-500/10 px-2 py-1 font-ui text-[10px] text-red-300"
+              title={blockedMsg}
+            >
+              blocked by your gate — {blockedMsg}
+            </span>
+          )}
         </div>
         {/* the native view paints exactly here — dark, never white */}
         <div ref={viewportRef} className="min-h-0 flex-1 bg-[#0b1020]" />
