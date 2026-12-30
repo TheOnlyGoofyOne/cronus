@@ -43,6 +43,10 @@ export function normalizeUrl(input: string): string | null {
 interface Tab {
   id: number
   view: WebContentsView
+  /** who owns the tab: Alan browses his own, the agent gets hers — her tools
+   *  NEVER navigate a tab Alan opened (Alan: "how do we ensure it's working
+   *  on its own page, and not one we were on doing research?") */
+  owner: 'alan' | 'agent'
 }
 
 export class BrowserPanelService {
@@ -83,8 +87,8 @@ export class BrowserPanelService {
         id: t.id,
         title: wc.getTitle() || 'New tab',
         url: wc.getURL(),
-        // active flag is derived in pushNavState; keep true here for simplicity
-        active: t.id === this.activeId
+        active: t.id === this.activeId,
+        owner: t.owner
       }
     })
   }
@@ -92,14 +96,14 @@ export class BrowserPanelService {
   /** create a tab and make it active. `land` loads the default page (panel UX);
    *  bare tabs (agent goto) skip the landing so nothing double-loads.
    *  `silent` skips the panel pop (boot-time tab restore must NOT grab the screen). */
-  newTab(url?: string, land = true, silent = false): number {
+  newTab(url?: string, land = true, silent = false, owner: 'alan' | 'agent' = 'alan'): number {
     if (!this.enabled) {
       console.warn('[browser-panel] newTab ignored — browser.enabled is off')
       return -1
     }
     const id = ++this.seq
     const view = this.createView(id)
-    this.tabs.push({ id, view })
+    this.tabs.push({ id, view, owner })
     this.activeId = id
     this.attachActive()
     if (land) {
@@ -158,17 +162,22 @@ export class BrowserPanelService {
   }
 
   /**
-   * The PAGE webContents for the agent's browser_* tools — a bare tab is
-   * created when none exists (the caller navigates), and the panel is pushed
-   * visible so Alan watches the work (transparency by design).
+   * The agent's OWN webContents for browser_* tools. She gets a dedicated
+   * agent-owned tab — reused once it exists — and NEVER navigates a tab Alan
+   * opened, even while he is mid-research on it. The panel is pushed visible
+   * so he can watch her tab work (transparency), but his focused tab keeps
+   * its page; one click away whenever he wants it back.
    */
   ensurePageContents(): WebContents {
-    const active = this.activeContents()
-    if (active) {
+    const mine = this.tabs.find((t) => t.owner === 'agent')
+    if (mine) {
+      this.activeId = mine.id
+      this.attachActive()
       this.requestPanelVisible()
-      return active
+      this.pushNavState()
+      return mine.view.webContents
     }
-    const id = this.newTab(undefined, false)
+    const id = this.newTab(undefined, false, false, 'agent')
     const tab = this.tabs.find((t) => t.id === id)
     if (!tab) throw new Error('browser engine is disabled (browser.enabled is off)')
     return tab.view.webContents
@@ -355,10 +364,11 @@ export class BrowserPanelService {
   private persistTabs(): void {
     if (this.suppressPersist) return
     try {
-      const urls = this.tabs
-        .map((t) => t.view.webContents.getURL())
-        .filter((u) => u && u !== 'about:blank')
-      writeFileSync(this.tabsFile, JSON.stringify(urls), 'utf-8')
+      // owner rides along so her research tab is still HERS after a restart
+      const saved = this.tabs
+        .map((t) => ({ url: t.view.webContents.getURL(), owner: t.owner }))
+        .filter((t) => t.url && t.url !== 'about:blank')
+      writeFileSync(this.tabsFile, JSON.stringify(saved), 'utf-8')
     } catch (err) {
       console.warn('[browser-panel] tab persistence failed:', err)
     }
@@ -367,20 +377,24 @@ export class BrowserPanelService {
   /** boot-time restore: recreate the last tab set WITHOUT popping the panel */
   restoreTabs(): void {
     if (!this.enabled) return
-    let urls: string[] = []
+    let saved: { url: string; owner?: 'alan' | 'agent' }[] = []
     try {
-      urls = JSON.parse(readFileSync(this.tabsFile, 'utf-8')) as string[]
+      const raw = JSON.parse(readFileSync(this.tabsFile, 'utf-8')) as unknown
+      // tolerate the old url-only format
+      saved = Array.isArray(raw)
+        ? raw.map((r) => (typeof r === 'string' ? { url: r } : (r as { url: string })))
+        : []
     } catch {
       return // no saved tabs — first run, nothing to do
     }
-    if (!Array.isArray(urls) || urls.length === 0) return
-    for (const u of urls) {
-      const id = this.newTab(undefined, false, true)
-      const tab = this.tabs.find((t) => t.id === id)
-      if (tab && u) void tab.view.webContents.loadURL(u)
+    if (saved.length === 0) return
+    for (const t of saved) {
+      const id = this.newTab(undefined, false, true, t.owner === 'agent' ? 'agent' : 'alan')
+      const tab = this.tabs.find((x) => x.id === id)
+      if (tab && t.url) void tab.view.webContents.loadURL(t.url)
     }
     this.pushNavState()
-    console.log(`[browser-panel] restored ${urls.length} tab(s) from last session`)
+    console.log(`[browser-panel] restored ${saved.length} tab(s) from last session`)
   }
 
   /** app quit: destroy every view (partition data + the tab list stay on disk) */

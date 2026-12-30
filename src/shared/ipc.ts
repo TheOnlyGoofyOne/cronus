@@ -182,6 +182,8 @@ export interface BrowserTabInfo {
   title: string
   url: string
   active: boolean
+  /** whose tab it is — agent tabs get a marker dot in the strip */
+  owner: 'alan' | 'agent'
 }
 
 /** CRN-12: pushed every navigation event so the panel chrome stays in sync */

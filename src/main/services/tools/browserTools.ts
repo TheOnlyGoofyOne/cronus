@@ -221,7 +221,7 @@ export function browserTools(browser: BrowserService): ToolSpec[] {
       def: {
         name: 'browser_goto',
         description:
-          'Open a URL in CRONUS\'s built-in browser — the panel opens on the user\'s screen so they can watch you browse.',
+          'Open a URL in CRONUS\'s built-in browser — in YOUR OWN dedicated agent tab (marked with a dot); the user\'s tabs are never touched. The panel may open on their screen so they can watch you browse.',
         inputSchema: {
           type: 'object',
           properties: { url: { type: 'string' } },

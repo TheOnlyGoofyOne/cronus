@@ -178,6 +178,14 @@ export function BrowserPanel(): React.JSX.Element {
                     : 'border-transparent text-dim hover:bg-white/5 hover:text-body'
                 }`}
               >
+                {t.owner === 'agent' && (
+                  /* her tab, marked — Alan always knows which one Cronus lives in */
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ background: 'var(--accent)' }}
+                    title="Cronus's tab"
+                  />
+                )}
                 <span className="truncate font-ui text-[11px]">{t.title}</span>
                 <button
                   onClick={(e) => {
