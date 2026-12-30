@@ -13,6 +13,7 @@
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
+import { randomUUID } from 'node:crypto'
 
 const root = join(dirname(dirname(dirname(fileURLToPath(import.meta.url))))) // repo root (tools/eunomia-mcp/ is two deep)
 const dbPath = join(root, 'databases', 'eunomia.db')
@@ -128,6 +129,29 @@ function receipt(args) {
   return `Receipt #${info.lastInsertRowid} recorded for ${project.prefix}${ticketId ? ` ticket #${args.ticket_number}` : ''}: ${args.summary.trim()}`
 }
 
+function ticketCreate(args) {
+  const project = findProject(args.project)
+  if (!project) return `No project with prefix ${args.project}.`
+  const title = String(args.title ?? '').trim()
+  if (!title) return 'Empty title — a ticket without a name is a rumour.'
+  const priority = args.priority ?? 'medium'
+  if (!['low', 'medium', 'high'].includes(priority)) return `Bad priority "${priority}" — use low, medium, or high.`
+  const max = db.prepare('SELECT COALESCE(MAX(number), 0) AS n FROM tickets WHERE project_id = ?').get(project.id).n
+  const ticketId = randomUUID()
+  const now = new Date().toISOString()
+  const number = Number(max) + 1
+  db.prepare(
+    'INSERT INTO tickets (id, project_id, number, title, status, priority, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(ticketId, project.id, number, title, 'todo', priority, String(args.description ?? '').trim(), now, now)
+  for (const st of Array.isArray(args.subtasks) ? args.subtasks : []) {
+    const t = String(st).trim()
+    if (!t) continue
+    db.prepare('INSERT INTO subtasks (id, ticket_id, title, completed, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)')
+      .run(randomUUID(), ticketId, t, now, now)
+  }
+  return `Ticket ${project.prefix}-${number} created in the record.`
+}
+
 function ticketWrite(args) {
   const project = findProject(args.project)
   if (!project) return `No project with prefix ${args.project}.`
@@ -189,17 +213,21 @@ const TOOLS = [
   {
     name: 'eunomia_ticket',
     description:
-      'Ticket-Sync on the record side: move a ticket status (todo | in_progress | done) when work starts, and tick a subtask (exact title match) when its step is verified. Never batch ticks at close.',
+      'The ONLY door to ticket writes on the record — never touch the database with raw SQL. CREATE: pass title (plus optional priority, description, subtasks array) with NO ticket_number — the number is assigned (max+1). UPDATE (Ticket-Sync): pass ticket_number to move status (todo | in_progress | done) when work starts, or tick a subtask (exact title match) when its step is verified. Never batch ticks at close.',
     inputSchema: {
       type: 'object',
       properties: {
         project: { type: 'string' },
-        ticket_number: { type: 'number' },
+        ticket_number: { type: 'number', description: 'Omit when creating' },
+        title: { type: 'string', description: 'Create mode: the new ticket title' },
+        priority: { type: 'string', enum: ['low', 'medium', 'high'], description: 'Create mode: default medium' },
+        description: { type: 'string', description: 'Create mode: concise pointer text' },
+        subtasks: { type: 'array', items: { type: 'string' }, description: 'Create mode: subtask titles, born unticked' },
         status: { type: 'string', enum: ['todo', 'in_progress', 'done'] },
         subtask_title: { type: 'string', description: 'Exact subtask title to tick' },
         subtask_completed: { type: 'boolean', description: 'false = untick (default true)' }
       },
-      required: ['project', 'ticket_number']
+      required: ['project']
     }
   },
   {
@@ -225,7 +253,10 @@ function handleToolCall(name, args) {
     if (name === 'eunomia_digest') return digest(args ?? {})
     if (name === 'eunomia_bulk') return bulk(args ?? {})
     if (name === 'eunomia_receipt') return receipt(args ?? {})
-    if (name === 'eunomia_ticket') return ticketWrite(args ?? {})
+    if (name === 'eunomia_ticket') {
+      const a = args ?? {}
+      return typeof a.title === 'string' && a.ticket_number === undefined ? ticketCreate(a) : ticketWrite(a)
+    }
     return `Unknown tool ${name}`
   } catch (err) {
     return `Eunomia error: ${err instanceof Error ? err.message : String(err)}`

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { dataHome, cronusRoot } from '../dataPaths'
 
 /** one row shape from the ledger — loose on purpose, the DB is the truth */
@@ -176,6 +177,49 @@ export class EunomiaService {
       return { ok: true }
     } catch (err) {
       console.error('[eunomia] ticket write failed:', err)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /** Ticket BIRTH (CRN-18 follow-up): the record had no create path, so a
+   *  test-session agent improvised raw SQL — the verbs must be the ONLY
+   *  door. Number is max+1 within the project; subtasks born unticked. */
+  ticketCreate(opts: {
+    project: string
+    title: string
+    priority?: string
+    description?: string
+    subtasks?: string[]
+  }): { ok: boolean; number?: number; error?: string } {
+    try {
+      if (!this.db) return { ok: false, error: 'eunomia unavailable' }
+      const project = this.findProject(opts.project)
+      if (!project) return { ok: false, error: `no project ${opts.project.toUpperCase()}` }
+      const title = opts.title.trim()
+      if (!title) return { ok: false, error: 'empty title — a ticket without a name is a rumour' }
+      const priority = opts.priority ?? 'medium'
+      if (!['low', 'medium', 'high'].includes(priority)) {
+        return { ok: false, error: `bad priority ${priority} — low | medium | high` }
+      }
+      const max = this.q('SELECT COALESCE(MAX(number), 0) AS n FROM tickets WHERE project_id = ?', project.id)[0].n
+      const ticketId = randomUUID()
+      const now = new Date().toISOString()
+      const number = Number(max) + 1
+      this.db
+        .prepare(
+          'INSERT INTO tickets (id, project_id, number, title, status, priority, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )
+        .run(ticketId, project.id, number, title, 'todo', priority, opts.description?.trim() ?? '', now, now)
+      for (const st of opts.subtasks ?? []) {
+        const t = st.trim()
+        if (!t) continue
+        this.db
+          .prepare('INSERT INTO subtasks (id, ticket_id, title, completed, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)')
+          .run(randomUUID(), ticketId, t, now, now)
+      }
+      return { ok: true, number }
+    } catch (err) {
+      console.error('[eunomia] ticket create failed:', err)
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   }

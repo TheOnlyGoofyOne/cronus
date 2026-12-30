@@ -76,26 +76,51 @@ export function eunomiaTools(eunomia: EunomiaService): ToolSpec[] {
       def: {
         name: 'eunomia_ticket',
         description:
-          'Ticket-Sync on the record side: move a ticket status (todo | in_progress | done) when work starts, and tick a subtask (exact title match) when its step is verified. Never batch ticks at close.',
+          'The ONLY door to ticket writes on the record — never touch the database with raw SQL. CREATE: pass title (plus optional priority, description, subtasks array) with NO ticket_number — the number is assigned (max+1). UPDATE (Ticket-Sync): pass ticket_number to move status (todo | in_progress | done) when work starts, or tick a subtask (exact title match) when its step is verified. Never batch ticks at close.',
         inputSchema: {
           type: 'object',
           properties: {
             project: { type: 'string', description: 'Project prefix (e.g. CRN)' },
-            ticket_number: { type: 'number', description: 'Ticket number within the project' },
+            ticket_number: { type: 'number', description: 'Ticket number within the project (omit when creating)' },
+            title: { type: 'string', description: 'Create mode: the new ticket title' },
+            priority: { type: 'string', enum: ['low', 'medium', 'high'], description: 'Create mode: default medium' },
+            description: { type: 'string', description: 'Create mode: concise pointer text, never the wiki' },
+            subtasks: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Create mode: subtask titles, born unticked'
+            },
             status: { type: 'string', enum: ['todo', 'in_progress', 'done'] },
             subtask_title: { type: 'string', description: 'Exact subtask title to tick' },
             subtask_completed: { type: 'boolean', description: 'true = tick, false = untick (default true)' }
           },
-          required: ['project', 'ticket_number']
+          required: ['project']
         },
         sensitive: false
       },
       summary: (a) =>
-        `eunomia ticket #${a.ticket_number}${a.status ? ` -> ${a.status}` : ''}${a.subtask_title ? ` tick "${String(a.subtask_title).slice(0, 40)}"` : ''}`,
+        a.title && a.ticket_number === undefined
+          ? `eunomia create ticket "${String(a.title).slice(0, 50)}"`
+          : `eunomia ticket #${a.ticket_number}${a.status ? ` -> ${a.status}` : ''}${a.subtask_title ? ` tick "${String(a.subtask_title).slice(0, 40)}"` : ''}`,
       run: async (args) => {
+        const project = String(args.project ?? '')
+        if (typeof args.title === 'string' && args.ticket_number === undefined) {
+          const res = eunomia.ticketCreate({
+            project,
+            title: args.title,
+            priority: typeof args.priority === 'string' ? args.priority : undefined,
+            description: typeof args.description === 'string' ? args.description : undefined,
+            subtasks: Array.isArray(args.subtasks) ? args.subtasks.map(String) : undefined
+          })
+          if (!res.ok) return `Ticket create failed: ${res.error}`
+          return `Ticket ${project}-${res.number} created in the record.`
+        }
+        if (typeof args.ticket_number !== 'number') {
+          return 'Nothing to do — pass title (create) or ticket_number (update).'
+        }
         const res = eunomia.ticketWrite({
-          project: String(args.project ?? ''),
-          ticketNumber: Number(args.ticket_number ?? 0),
+          project,
+          ticketNumber: Number(args.ticket_number),
           status: typeof args.status === 'string' ? args.status : undefined,
           subtaskTitle: typeof args.subtask_title === 'string' ? args.subtask_title : undefined,
           subtaskCompleted: args.subtask_completed === undefined ? true : Boolean(args.subtask_completed)
