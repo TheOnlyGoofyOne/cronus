@@ -190,6 +190,10 @@ export interface BrowserTabInfo {
   active: boolean
   /** whose tab it is — agent tabs get a marker dot in the strip */
   owner: 'alan' | 'agent'
+  /** per-tab nav state — split view draws its own address bar per pane */
+  canGoBack: boolean
+  canGoForward: boolean
+  loading: boolean
 }
 
 /** CRN-12: pushed every navigation event so the panel chrome stays in sync */

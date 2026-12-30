@@ -87,10 +87,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
     IPC.BROWSER_PANEL_BOUNDS,
     (_e, rect: import('@shared/ipc').BrowserPanelBounds | null) => services.browserPanel.setBounds(rect)
   )
-  ipcMain.handle(IPC.BROWSER_PANEL_NAVIGATE, (_e, url: string) => services.browserPanel.navigate(url))
-  ipcMain.on(IPC.BROWSER_PANEL_BACK, () => services.browserPanel.back())
-  ipcMain.on(IPC.BROWSER_PANEL_FORWARD, () => services.browserPanel.forward())
-  ipcMain.on(IPC.BROWSER_PANEL_RELOAD, () => services.browserPanel.reload())
+  // tabId rides along for split view — each pane's bar drives its own tab
+  ipcMain.handle(IPC.BROWSER_PANEL_NAVIGATE, (_e, url: string, tabId?: number) =>
+    services.browserPanel.navigate(url, tabId)
+  )
+  ipcMain.on(IPC.BROWSER_PANEL_BACK, (_e, tabId?: number) => services.browserPanel.back(tabId))
+  ipcMain.on(IPC.BROWSER_PANEL_FORWARD, (_e, tabId?: number) => services.browserPanel.forward(tabId))
+  ipcMain.on(IPC.BROWSER_PANEL_RELOAD, (_e, tabId?: number) => services.browserPanel.reload(tabId))
   // M4 tab bar
   ipcMain.handle(IPC.BROWSER_TAB_NEW, (_e, url?: string) => services.browserPanel.newTab(url, true))
   ipcMain.on(IPC.BROWSER_TAB_CLOSE, (_e, id: number) => services.browserPanel.closeTab(id))

@@ -24,6 +24,11 @@ export function BrowserPanel(): React.JSX.Element {
 
   const [nav, setNav] = useState<BrowserNavState | null>(null)
   const [address, setAddress] = useState('')
+  /** the RIGHT pane's address bar (split view: one bar per pane — Alan) */
+  const [address2, setAddress2] = useState('')
+  /** right-click context menu on a tab (Alan: "right clicking another to add
+   *  to split view") */
+  const [ctxMenu, setCtxMenu] = useState<{ tabId: number; x: number; y: number } | null>(null)
   /** domain-gate refusal banner — a blocked navigation says WHY, right here */
   const [blockedMsg, setBlockedMsg] = useState<string | null>(null)
   /** split view (M4/Q): picking = split on but no right tab yet; the engine
@@ -35,8 +40,8 @@ export function BrowserPanel(): React.JSX.Element {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const viewportWrapRef = useRef<HTMLDivElement>(null)
-  /** true while the user is typing — nav pushes must NOT clobber the input */
-  const editingRef = useRef(false)
+  /** which pane's input is being typed in — nav pushes must NOT clobber it */
+  const editingPane = useRef<'left' | 'right' | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
 
   // ── drag (Alan: "movable/draggable") ──
@@ -59,7 +64,9 @@ export function BrowserPanel(): React.JSX.Element {
     () =>
       window.cronus.browserPanel.onNavState((state) => {
         setNav(state)
-        if (!editingRef.current) setAddress(state.url)
+        if (editingPane.current !== 'left') setAddress(state.url)
+        const rightUrl = state.tabs.find((t) => t.id === state.splitSecondaryId)?.url
+        if (editingPane.current !== 'right' && rightUrl) setAddress2(rightUrl)
       }),
     []
   )
@@ -71,9 +78,19 @@ export function BrowserPanel(): React.JSX.Element {
   useEffect(() => {
     void window.cronus.browserPanel.state().then((state) => {
       setNav(state)
-      if (!editingRef.current) setAddress(state.url)
+      if (editingPane.current !== 'left') setAddress(state.url)
+      const rightUrl = state.tabs.find((t) => t.id === state.splitSecondaryId)?.url
+      if (editingPane.current !== 'right' && rightUrl) setAddress2(rightUrl)
     })
   }, [])
+
+  // the tab context menu closes on the next pointerdown anywhere
+  useEffect(() => {
+    if (!ctxMenu) return
+    const close = (): void => setCtxMenu(null)
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [ctxMenu])
 
   // domain-gate refusals surface in the chrome row — never fail quiet
   useEffect(
@@ -168,11 +185,13 @@ export function BrowserPanel(): React.JSX.Element {
     }
   }
 
-  const go = (): void => {
-    const t = address.trim()
-    if (!t) return
-    editingRef.current = false
-    void window.cronus.browserPanel.navigate(t)
+  const go = (pane: 'left' | 'right'): void => {
+    const raw = (pane === 'left' ? address : address2).trim()
+    if (!raw) return
+    editingPane.current = null
+    // left pane = the active tab (no id); right pane = the split tab
+    const tabId = pane === 'right' ? (splitSecondary ?? undefined) : undefined
+    void window.cronus.browserPanel.navigate(raw, tabId)
   }
 
   // resize (Alan: "can I resize the window please") — bottom-right corner;
@@ -201,6 +220,107 @@ export function BrowserPanel(): React.JSX.Element {
 
   const navBtn =
     'stage-press flex shrink-0 items-center rounded-md px-2 py-1 font-ui text-sm leading-none text-dim transition-colors hover:bg-white/5 hover:text-body disabled:pointer-events-none disabled:opacity-30'
+
+  /** one pane's bar: back/forward/(home in single mode)/reload + address.
+   *  The left pane is the active tab; the right pane is the split tab —
+   *  each bar drives its OWN tab (Alan: "split address bars too"). */
+  const renderBar = (pane: 'left' | 'right'): React.JSX.Element => {
+    const isLeft = pane === 'left'
+    const tabId = isLeft ? nav?.activeTabId : splitSecondary
+    const tabInfo = tabId != null ? nav?.tabs.find((t) => t.id === tabId) : undefined
+    const value = isLeft ? address : address2
+    const setValue = isLeft ? setAddress : setAddress2
+    const canBack = isLeft ? nav?.canGoBack : tabInfo?.canGoBack
+    const canFwd = isLeft ? nav?.canGoForward : tabInfo?.canGoForward
+    const loading = isLeft ? nav?.loading : tabInfo?.loading
+    const restore = (): void => {
+      if (isLeft) {
+        if (nav) setAddress(nav.url)
+      } else {
+        const u = nav?.tabs.find((t) => t.id === splitSecondary)?.url
+        if (u) setAddress2(u)
+      }
+    }
+    return (
+      <div
+        className={`flex min-w-0 flex-1 items-center gap-1 ${
+          isLeft ? '' : 'border-l border-white/10 pl-2'
+        }`}
+      >
+        <button
+          onClick={() => window.cronus.browserPanel.back(tabId ?? undefined)}
+          disabled={!canBack}
+          title="Back"
+          className={navBtn}
+        >
+          <span>‹</span>
+        </button>
+        <button
+          onClick={() => window.cronus.browserPanel.forward(tabId ?? undefined)}
+          disabled={!canFwd}
+          title="Forward"
+          className={navBtn}
+        >
+          <span>›</span>
+        </button>
+        {/* home rides the LEFT bar in single mode only — split space is tight
+            (Alan's ruling: home left of reload; target = browser.home setting) */}
+        {isLeft && splitSecondary == null && (
+          <button
+            onClick={() => void window.cronus.browserPanel.navigate(homeUrl)}
+            title="Home"
+            className={navBtn}
+          >
+            {/* ~20% bigger glyph than the nav row's text-sm (14px → 17px) */}
+            <span className="text-[17px] leading-none">⌂</span>
+          </button>
+        )}
+        <button
+          onClick={() => window.cronus.browserPanel.reload(tabId ?? undefined)}
+          title="Reload"
+          className={navBtn}
+        >
+          <span>{loading ? '×' : '⟳'}</span>
+        </button>
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onFocus={(e) => {
+            editingPane.current = pane
+            e.target.select()
+          }}
+          onBlur={() => {
+            editingPane.current = null
+            restore()
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') go(pane)
+            if (e.key === 'Escape') {
+              editingPane.current = null
+              restore()
+              ;(e.target as HTMLInputElement).blur()
+            }
+          }}
+          placeholder="Search or enter address"
+          className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/40 px-2 py-1 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent-dim)] focus:outline-none"
+        />
+      </div>
+    )
+  }
+
+  // what the tab right-click menu can offer for the clicked tab
+  const ctxItems = (() => {
+    if (!ctxMenu || !nav) return [] as { label: string; run: () => void }[]
+    const t = nav.tabs.find((x) => x.id === ctxMenu.tabId)
+    if (!t) return []
+    if (t.id === nav.splitSecondaryId)
+      return [{ label: 'Remove from split view', run: () => window.cronus.browserPanel.setSplit(null) }]
+    if (t.id !== nav.activeTabId)
+      return [{ label: 'Add to split view', run: () => window.cronus.browserPanel.setSplit(t.id) }]
+    if (nav.splitSecondaryId != null)
+      return [{ label: 'Remove from split view', run: () => window.cronus.browserPanel.setSplit(null) }]
+    return []
+  })()
 
   return (
     <div
@@ -241,6 +361,11 @@ export function BrowserPanel(): React.JSX.Element {
                   } else {
                     window.cronus.browserPanel.selectTab(t.id)
                   }
+                }}
+                onContextMenu={(e) => {
+                  // right-click menu: "Add to split view" (Alan's preferred path)
+                  e.preventDefault()
+                  setCtxMenu({ tabId: t.id, x: e.clientX, y: e.clientY })
                 }}
                 title={t.url}
                 className={`group flex min-w-0 max-w-[170px] cursor-pointer items-center gap-1 rounded-t-md border-b-2 px-2 py-1 transition-colors ${
@@ -293,7 +418,7 @@ export function BrowserPanel(): React.JSX.Element {
             title={
               splitActive
                 ? 'Exit split view'
-                : 'Split view — then Alt+click a tab to put it in the right pane'
+                : 'Split view — then right-click (or Alt+click) a tab to put it in the right pane'
             }
             className={`shrink-0 rounded-md px-1.5 py-1 transition-colors hover:bg-white/5 ${
               splitActive ? 'text-[var(--accent-bright)]' : 'text-dim'
@@ -333,7 +458,9 @@ export function BrowserPanel(): React.JSX.Element {
           </button>
         </div>
 
-        {/* ── the chrome — address bar + navigation ── */}
+        {/* ── the chrome — address bar(s) + navigation ──
+            split view draws TWO bars, one per pane (Alan: "split address
+            bars too"); single mode draws one. */}
         <div
           className="flex cursor-grab items-center gap-1 border-b border-white/10 bg-black/20 px-2 py-1.5 active:cursor-grabbing"
           onPointerDown={onDragStart}
@@ -344,60 +471,8 @@ export function BrowserPanel(): React.JSX.Element {
             requestAnimationFrame(() => sendRef.current())
           }}
         >
-          <button
-            onClick={() => window.cronus.browserPanel.back()}
-            disabled={!nav?.canGoBack}
-            title="Back"
-            className={navBtn}
-          >
-            <span>‹</span>
-          </button>
-          <button
-            onClick={() => window.cronus.browserPanel.forward()}
-            disabled={!nav?.canGoForward}
-            title="Forward"
-            className={navBtn}
-          >
-            <span>›</span>
-          </button>
-          {/* home — left of reload (Alan's ruling); target is the browser.home setting */}
-          <button
-            onClick={() => void window.cronus.browserPanel.navigate(homeUrl)}
-            title="Home"
-            className={navBtn}
-          >
-            {/* ~20% bigger glyph than the nav row's text-sm (14px → 17px) — Alan's ruling */}
-          <span className="text-[17px] leading-none">⌂</span>
-          </button>
-          <button
-            onClick={() => window.cronus.browserPanel.reload()}
-            title="Reload"
-            className={navBtn}
-          >
-            <span>{nav?.loading ? '×' : '⟳'}</span>
-          </button>
-          <input
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            onFocus={(e) => {
-              editingRef.current = true
-              e.target.select()
-            }}
-            onBlur={() => {
-              editingRef.current = false
-              if (nav) setAddress(nav.url)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') go()
-              if (e.key === 'Escape') {
-                editingRef.current = false
-                if (nav) setAddress(nav.url)
-                ;(e.target as HTMLInputElement).blur()
-              }
-            }}
-            placeholder="Search or enter address"
-            className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/40 px-2 py-1 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent-dim)] focus:outline-none"
-          />
+          {renderBar('left')}
+          {splitSecondary != null && renderBar('right')}
           {/* domain-gate refusal — rides the address bar until it fades (Alan:
               never fail quiet) */}
           {blockedMsg && (
@@ -418,7 +493,7 @@ export function BrowserPanel(): React.JSX.Element {
             <div className="flex min-h-0 flex-1 items-center justify-center border-l border-white/10 bg-[#0b1020]">
               {splitSecondary == null && (
                 <span className="px-4 text-center font-ui text-xs text-dim">
-                  Alt+click a tab above to put it here — both panes stay live
+                  Right-click a tab above (or Alt+click) to put it here — both panes stay live
                 </span>
               )}
             </div>
@@ -441,6 +516,30 @@ export function BrowserPanel(): React.JSX.Element {
           </svg>
         </div>
       </div>
+      {/* the tab right-click menu — Add/Remove split view (Alan's preferred
+          path: "right clicking another to add to split view"). Lives at the
+          ROOT, not inside the panel — the panel's transform would become the
+          fixed-positioning containing block and clip the menu. */}
+      {ctxMenu && ctxItems.length > 0 && (
+        <div
+          className="glass pointer-events-auto fixed z-50 flex flex-col rounded-lg border border-white/10 py-1 shadow-xl"
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {ctxItems.map((it) => (
+            <button
+              key={it.label}
+              onClick={() => {
+                it.run()
+                setCtxMenu(null)
+              }}
+              className="whitespace-nowrap px-3 py-1.5 text-left font-ui text-xs text-body transition-colors hover:bg-white/5"
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

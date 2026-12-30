@@ -122,7 +122,11 @@ export class BrowserPanelService {
         title: wc.getTitle() || 'New tab',
         url: wc.getURL(),
         active: t.id === this.activeId,
-        owner: t.owner
+        owner: t.owner,
+        // per-tab flags so the split view can draw its own address bar per pane
+        canGoBack: wc.navigationHistory.canGoBack(),
+        canGoForward: wc.navigationHistory.canGoForward(),
+        loading: wc.isLoading()
       }
     })
   }
@@ -404,31 +408,47 @@ export class BrowserPanelService {
     }
   }
 
-  navigate(url: string): void {
-    const active = this.activeContents()
-    if (!active) {
-      const id = this.newTab(url)
-      const tab = this.tabs.find((t) => t.id === id)
-      return void tab?.view.webContents // navigation already queued by newTab
+  /** a specific tab's contents, or the active one when no id is given
+   *  (split view: each pane's bar drives its own tab) */
+  private contentsFor(tabId?: number): WebContents | null {
+    if (tabId != null) {
+      return this.tabs.find((t) => t.id === tabId)?.view.webContents ?? null
     }
-    const target = normalizeUrl(url)
-    if (!target) return
-    if (this.isBlocked(target)) return this.notifyBlocked(target)
-    void active.loadURL(target)
+    return this.activeContents()
   }
 
-  back(): void {
-    const wc = this.activeContents()
+  navigate(url: string, tabId?: number): void {
+    const target = normalizeUrl(url)
+    if (!target) return
+    if (tabId == null) {
+      const active = this.activeContents()
+      if (!active) {
+        const id = this.newTab(url)
+        const tab = this.tabs.find((t) => t.id === id)
+        return void tab?.view.webContents // navigation already queued by newTab
+      }
+      if (this.isBlocked(target)) return this.notifyBlocked(target)
+      void active.loadURL(target)
+      return
+    }
+    const wc = this.contentsFor(tabId)
+    if (!wc) return
+    if (this.isBlocked(target)) return this.notifyBlocked(target)
+    void wc.loadURL(target)
+  }
+
+  back(tabId?: number): void {
+    const wc = this.contentsFor(tabId)
     if (wc?.navigationHistory.canGoBack()) wc.navigationHistory.goBack()
   }
 
-  forward(): void {
-    const wc = this.activeContents()
+  forward(tabId?: number): void {
+    const wc = this.contentsFor(tabId)
     if (wc?.navigationHistory.canGoForward()) wc.navigationHistory.goForward()
   }
 
-  reload(): void {
-    this.activeContents()?.reload()
+  reload(tabId?: number): void {
+    this.contentsFor(tabId)?.reload()
   }
 
   /** renderer pulls this at mount — the boot restore pushed state BEFORE

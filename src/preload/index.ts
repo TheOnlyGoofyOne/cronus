@@ -121,10 +121,12 @@ export const cronusApi = {
     /** track the panel rect (window DIPs); null detaches, page state survives */
     setBounds: (rect: BrowserPanelBounds | null): void =>
       ipcRenderer.send(IPC.BROWSER_PANEL_BOUNDS, rect),
-    navigate: (url: string): Promise<void> => ipcRenderer.invoke(IPC.BROWSER_PANEL_NAVIGATE, url),
-    back: (): void => ipcRenderer.send(IPC.BROWSER_PANEL_BACK),
-    forward: (): void => ipcRenderer.send(IPC.BROWSER_PANEL_FORWARD),
-    reload: (): void => ipcRenderer.send(IPC.BROWSER_PANEL_RELOAD),
+    /** tabId targets a specific pane's tab (split view); omitted = active */
+    navigate: (url: string, tabId?: number): Promise<void> =>
+      ipcRenderer.invoke(IPC.BROWSER_PANEL_NAVIGATE, url, tabId),
+    back: (tabId?: number): void => ipcRenderer.send(IPC.BROWSER_PANEL_BACK, tabId),
+    forward: (tabId?: number): void => ipcRenderer.send(IPC.BROWSER_PANEL_FORWARD, tabId),
+    reload: (tabId?: number): void => ipcRenderer.send(IPC.BROWSER_PANEL_RELOAD, tabId),
     onNavState: (cb: (state: BrowserNavState) => void): Unsubscribe =>
       subscribe(IPC.BROWSER_NAV_STATE, cb),
     /** the agent opened the view — show the panel so Alan can watch her browse */
