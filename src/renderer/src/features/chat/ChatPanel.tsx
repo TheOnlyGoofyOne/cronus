@@ -288,7 +288,7 @@ export function ChatPanel(): React.JSX.Element {
           : `absolute bottom-[15px] right-0 top-11 z-20 flex w-[380px] flex-col transition-[right] duration-300 ${
               // gap to the open side panel is tight (Alan: 20px closer);
               // closed state keeps its screen-edge breathing room
-              libraryOpen ? 'pr-1' : 'pr-6'
+              libraryOpen ? 'pr-3' : 'pr-6'
             }`
       }
       style={
