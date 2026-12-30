@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { CardLoadResult } from '@shared/tools'
 import { Markdown } from '@/shared/ui/Markdown'
 
@@ -61,21 +62,28 @@ async function dataUrlToBlobUrl(dataUrl: string): Promise<string> {
   return URL.createObjectURL(await res.blob())
 }
 
-/** track an element's width (RO) — the scale math needs it */
-function useElementWidth<T extends HTMLElement>(ref: React.RefObject<T | null>): number {
-  const [w, setW] = useState(0)
+/**
+ * Track an element's size (RO). CALLBACK-REF based on purpose: the old
+ * ref-object version ran its effect once on mount while the card was still
+ * in its loading branch (ref not attached yet) — deps [ref] are stable, so
+ * it never re-ran when the real card mounted, and the width stayed 0.
+ * Callback refs fire whenever the node actually attaches.
+ */
+function useElementSize<T extends HTMLElement>(): [(node: T | null) => void, { w: number; h: number }] {
+  const [el, setEl] = useState<T | null>(null)
+  const [size, setSize] = useState({ w: 0, h: 0 })
   useLayoutEffect(() => {
-    const el = ref.current
     if (!el) return
-    const ro = new ResizeObserver((entries) => {
-      const cw = entries[0]?.contentRect.width ?? 0
-      setW(cw)
-    })
+    const update = (): void => {
+      const r = el.getBoundingClientRect()
+      setSize({ w: r.width, h: r.height })
+    }
+    const ro = new ResizeObserver(update)
     ro.observe(el)
-    setW(el.getBoundingClientRect().width)
+    update()
     return () => ro.disconnect()
-  }, [ref])
-  return w
+  }, [el])
+  return [setEl, size]
 }
 
 export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
@@ -84,21 +92,10 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [contentH, setContentH] = useState(DEFAULT_CARD_H) // reported inner height (design px)
   const [fsOpen, setFsOpen] = useState(false)
-  const cardRef = useRef<HTMLDivElement>(null)
-  const fsRef = useRef<HTMLDivElement>(null)
   const blobRef = useRef<string | null>(null)
 
-  const cardW = useElementWidth(cardRef)
-  const fsW = useElementWidth(fsRef)
-  const [fsH, setFsH] = useState(0)
-  useLayoutEffect(() => {
-    const el = fsRef.current
-    if (!el || !fsOpen) return
-    const ro = new ResizeObserver((entries) => setFsH(entries[0]?.contentRect.height ?? 0))
-    ro.observe(el)
-    setFsH(el.getBoundingClientRect().height)
-    return () => ro.disconnect()
-  }, [fsOpen])
+  const [cardSetRef, cardSize] = useElementSize<HTMLDivElement>()
+  const [fsSetRef, fsSize] = useElementSize<HTMLDivElement>()
 
   // Esc closes the overlay (the card is never trapped)
   useEffect(() => {
@@ -149,7 +146,7 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
     const scale = w / DESIGN_W
     const contentDisplayH = contentH * scale
     const maxH = availH ?? MAX_CARD_H
-    const displayH = Math.min(Math.max(contentDisplayH, 200), maxH)
+    const displayH = Math.min(Math.max(contentDisplayH, 300), maxH)
     const innerH = displayH / scale
     return { scale, innerH, displayH }
   }
@@ -164,10 +161,15 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
       </span>
       <button
         onClick={onFsToggle}
-        title={fsOpen ? 'Exit fullscreen (Esc)' : 'Fullscreen'}
-        className="rounded px-1.5 py-0.5 font-mono text-[12px] text-dim transition-colors hover:bg-white/5 hover:text-body"
+        title={fsOpen ? 'Close fullscreen (Esc or this button)' : 'Fullscreen'}
+        className={
+          'rounded px-2 py-0.5 font-mono text-[12px] transition-colors ' +
+          (fsOpen
+            ? 'font-bold text-body hover:bg-white/10'
+            : 'text-dim hover:bg-white/5 hover:text-body')
+        }
       >
-        {fsOpen ? '⤡' : '⛶'}
+        {fsOpen ? '✕ close' : '⛶'}
       </button>
     </div>
   )
@@ -196,8 +198,8 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
     switch (result.kind) {
       case 'html': {
         const g = htmlGeometry(
-          fullscreen ? fsW : cardW,
-          fullscreen ? (fsH > 0 ? fsH - 34 : null) : null
+          fullscreen ? fsSize.w : cardSize.w,
+          fullscreen ? (fsSize.h > 0 ? fsSize.h - 34 : null) : null
         )
         return (
           <div
@@ -213,7 +215,7 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
               className="absolute left-0 top-0 border-0 bg-white"
               style={{
                 width: DESIGN_W,
-                height: fullscreen ? g.innerH : g.innerH,
+                height: g.innerH,
                 transform: `scale(${g.scale})`,
                 transformOrigin: '0 0'
               }}
@@ -264,18 +266,24 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
 
   return (
     <>
-      <div ref={cardRef} className="my-1 overflow-hidden rounded-lg border border-white/5 bg-black/25">
+      <div ref={cardSetRef} className="my-1 overflow-hidden rounded-lg border border-white/5 bg-black/25">
         {header(() => setFsOpen(true))}
         {body(false)}
       </div>
-      {fsOpen && (
-        <div className="fixed inset-0 z-[120] flex flex-col bg-black">
-          <div ref={fsRef} className="flex min-h-0 flex-1 flex-col">
-            {header(() => setFsOpen(false))}
-            <div className="min-h-0 flex-1">{body(true)}</div>
-          </div>
-        </div>
-      )}
+      {fsOpen &&
+        // PORTAL to document.body on purpose: a `fixed` overlay inside a
+        // transformed ancestor (framer-motion, the chat column) traps itself
+        // in that ancestor instead of covering the viewport — that was the
+        // "fullscreen opened inside the chat" bug.
+        createPortal(
+          <div className="fixed inset-0 z-[9999] flex flex-col bg-black">
+            <div ref={fsSetRef} className="flex min-h-0 flex-1 flex-col">
+              {header(() => setFsOpen(false))}
+              <div className="min-h-0 flex-1">{body(true)}</div>
+            </div>
+          </div>,
+          document.body
+        )}
     </>
   )
 }
