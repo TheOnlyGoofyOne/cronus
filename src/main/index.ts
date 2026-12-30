@@ -44,6 +44,7 @@ import { SkillsService } from './services/skills/SkillsService'
 import { ensureSkillsHome } from './services/skills/skillsPaths'
 import { McpClientService } from './services/mcp/McpClientService'
 import { PortalService } from './services/PortalService'
+import { BrowserPanelService } from './services/browser/BrowserPanelService'
 
 // CRN-9 M1.1: the cardfile:// scheme must be declared BEFORE app ready
 registerCardScheme()
@@ -102,6 +103,9 @@ const memory = new MemoryService(embeddings)
 const secrets = new SecretsService() // encrypted API-key / password vault
 const scheduler = new SchedulerService() // timers + daily jobs (SQLite + 30s heartbeat)
 const browser = new BrowserService()
+// CRN-12 M1: the embedded browser panel — WebContentsView engine behind the
+// globe button. Feature-flagged: settings.browser.enabled is the kill switch.
+const browserPanel = new BrowserPanelService(() => mainWindow, settings)
 const media = new MediaService(browser, settings)
 const workspace = new WorkspaceService(settings)
 const preview = new PreviewServer(workspace)
@@ -471,6 +475,7 @@ if (!gotLock) {
       portal,
       usageLedger,
       cards,
+      browserPanel,
       window: {
         setMode: setWindowMode,
         show: showMainWindow,
@@ -550,6 +555,7 @@ if (!gotLock) {
     preview.dispose() // stops the static preview server
     mcp.shutdown() // kills every stdio MCP child — zero orphans on clean quit
     void browser.close() // also closes the media tab
+    browserPanel.dispose() // CRN-12: detach the embedded view (partition data persists)
   })
 
   app.on('will-quit', () => {

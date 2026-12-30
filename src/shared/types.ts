@@ -552,6 +552,9 @@ export type HudCardId =
 
 export interface Settings {
   theme: ThemeId
+  /** CRN-12: the embedded browser panel — one kill switch (rollback plan).
+   *  Off = the WebContentsView never instantiates and the panel UI hides. */
+  browser: BrowserSettings
   soundEnabled: boolean
   /** the centrepiece of the main view — the avatar or the classic orb */
   coreVisual: CoreVisual
@@ -776,6 +779,11 @@ export interface McpPeerInfo {
   toolCount?: number
 }
 
+/** CRN-12 kill switch. Missing keys merge to this default. */
+export interface BrowserSettings {
+  enabled: boolean
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   // MODEL-1: zero presets — the library starts empty; every user adds their
   // own connections + models (Settings → Intelligence). The legacy provider
@@ -791,6 +799,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voice: DEFAULT_VOICE_SETTINGS,
   mediaPlayer: 'dedicated',
   assistantMode: 'chat',
+  browser: { enabled: true },
   github: DEFAULT_GITHUB_SETTINGS,
   toolGroups: {},
   hudCards: {},

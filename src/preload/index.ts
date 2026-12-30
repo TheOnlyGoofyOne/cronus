@@ -5,6 +5,8 @@ import {
   type AIErrorEvent,
   type AITokenEvent,
   type ApprovalDecision,
+  type BrowserNavState,
+  type BrowserPanelBounds,
   type WindowControlAction,
   type WindowMode
 } from '@shared/ipc'
@@ -111,6 +113,20 @@ export const cronusApi = {
   cards: {
     load: (absPath: string): Promise<CardLoadResult> =>
       ipcRenderer.invoke(IPC.CARDS_LOAD, absPath)
+  },
+  /** CRN-12: the embedded browser panel — WebContentsView engine + chrome */
+  browserPanel: {
+    open: (url?: string): Promise<void> => ipcRenderer.invoke(IPC.BROWSER_PANEL_OPEN, url),
+    close: (): void => ipcRenderer.send(IPC.BROWSER_PANEL_CLOSE),
+    /** track the panel rect (window DIPs); null detaches, page state survives */
+    setBounds: (rect: BrowserPanelBounds | null): void =>
+      ipcRenderer.send(IPC.BROWSER_PANEL_BOUNDS, rect),
+    navigate: (url: string): Promise<void> => ipcRenderer.invoke(IPC.BROWSER_PANEL_NAVIGATE, url),
+    back: (): void => ipcRenderer.send(IPC.BROWSER_PANEL_BACK),
+    forward: (): void => ipcRenderer.send(IPC.BROWSER_PANEL_FORWARD),
+    reload: (): void => ipcRenderer.send(IPC.BROWSER_PANEL_RELOAD),
+    onNavState: (cb: (state: BrowserNavState) => void): Unsubscribe =>
+      subscribe(IPC.BROWSER_NAV_STATE, cb)
   },
   sessions: {
     list: (): Promise<ConversationMeta[]> => ipcRenderer.invoke(IPC.SESSIONS_LIST),

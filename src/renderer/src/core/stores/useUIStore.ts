@@ -28,11 +28,15 @@ interface UIState {
   /** CRN-4 SPINE 4: mirrored from ChatPanel — the library widens when the
    *  chat is on center stage (set by ChatPanel, read by SessionLibrary) */
   chatExpanded: boolean
+  /** CRN-12: the embedded browser panel — right rail under the library rail;
+   *  when open it shifts the chat over to make space (same reflow rule) */
+  browserOpen: boolean
   init: () => void
   finishBoot: () => void
   togglePalette: (open?: boolean) => void
   setPanel: (panel: Panel) => void
   toggleLibrary: (open?: boolean) => void
+  toggleBrowser: (open?: boolean) => void
   /** switch window presentation: full app / compact panel / floating orb */
   setMode: (mode: WindowMode) => void
   /** convenience: compact ⇄ full toggle */
@@ -49,6 +53,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   windowVisible: true,
   libraryOpen: true,
   chatExpanded: false,
+  browserOpen: false,
 
   init: () => {
     if (initialized) return
@@ -66,6 +71,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   togglePalette: (open) => set((s) => ({ paletteOpen: open ?? !s.paletteOpen })),
   setPanel: (panel) => set({ activePanel: panel }),
   toggleLibrary: (open) => set((s) => ({ libraryOpen: open ?? !s.libraryOpen })),
+  toggleBrowser: (open) => set((s) => ({ browserOpen: open ?? !s.browserOpen })),
 
   setMode: (mode) => {
     void window.cronus.app.setMode(mode)

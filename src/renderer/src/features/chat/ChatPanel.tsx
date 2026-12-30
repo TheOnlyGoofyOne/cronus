@@ -14,6 +14,7 @@ import { CardFrame, parseCardSummary } from './CardFrame'
 import { ApprovalCard } from './ApprovalCard'
 import { AttachmentChips } from './AttachmentChips'
 import { LIBRARY_W, LIBRARY_W_EXPANDED } from './SessionLibrary'
+import { BROWSER_W } from '../browser/BrowserPanel'
 import { processFiles } from './attachments'
 import { Glass } from '@/shared/ui/Glass'
 import { StatusDot } from '@/shared/ui/StatusDot'
@@ -140,6 +141,9 @@ export function ChatPanel(): React.JSX.Element {
   // rail is open, and the rail widens when the chat is expanded.
   // the rail only exists in the full desktop view — compact/orb never shift
   const libraryOpen = useUIStore((s) => s.libraryOpen && s.mode === 'full')
+  // CRN-12: the browser panel docks right — the chat shifts by its width too
+  const browserOpen = useUIStore((s) => s.browserOpen && s.mode === 'full')
+  const toggleBrowser = useUIStore((s) => s.toggleBrowser)
   const toggleLibrary = useUIStore((s) => s.toggleLibrary)
   const [expanded, setExpanded] = useState(false)
   // the library reads this to widen in lockstep with the chat
@@ -292,10 +296,12 @@ export function ChatPanel(): React.JSX.Element {
         expanded
           ? // expanded: make room for the (widened) library instead of centering over it
             libraryOpen
-            ? { paddingRight: LIBRARY_W_EXPANDED + 24 }
-            : undefined
-          : // docked: slide left to the rail's edge when it is open
-            { right: libraryOpen ? LIBRARY_W + 8 : 0 }
+            ? { paddingRight: LIBRARY_W_EXPANDED + (browserOpen ? BROWSER_W + 16 : 24) }
+            : browserOpen
+              ? { paddingRight: BROWSER_W + 24 }
+              : undefined
+          : // docked: slide left past the library rail, and past the browser panel
+            { right: (libraryOpen ? LIBRARY_W + 8 : 0) + (browserOpen ? BROWSER_W + 8 : 0) }
       }
       initial={{ opacity: 0, x: expanded ? 0 : 40 }}
       animate={{ opacity: 1, x: 0 }}
@@ -339,6 +345,16 @@ export function ChatPanel(): React.JSX.Element {
           <span className="min-w-0 flex-1 truncate px-2 py-1 font-ui text-xs font-semibold text-body">
             {sessions.find((s) => s.id === currentSessionId)?.title ?? 'New chat'}
           </span>
+          {/* CRN-12 M1: the globe button — opens Alan's embedded browser panel */}
+          <button
+            onClick={() => toggleBrowser()}
+            title={browserOpen ? 'Hide the browser panel' : 'Show the browser panel'}
+            className={`stage-press flex shrink-0 items-center rounded-md px-2 py-1 font-ui text-xs transition-colors hover:bg-white/5 hover:text-body ${
+              browserOpen ? 'text-body' : 'text-dim'
+            }`}
+          >
+            <span className="text-sm leading-none">Web</span>
+          </button>
           <button
             onClick={() => toggleLibrary()}
             title={libraryOpen ? 'Hide the session library' : 'Show the session library'}

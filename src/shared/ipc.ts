@@ -153,8 +153,39 @@ export const IPC = {
   /** running state + URL + token + client count (desktop side only) */
   PORTAL_STATUS: 'portal:status',
   /** mint a fresh token and kick every connected phone */
-  PORTAL_ROTATE_TOKEN: 'portal:rotate-token'
+  PORTAL_ROTATE_TOKEN: 'portal:rotate-token',
+  // ── CRN-12: the embedded browser panel (WebContentsView in the shell) ──
+  /** instantiate + attach the embedded view; optional start URL */
+  BROWSER_PANEL_OPEN: 'browser:panel-open',
+  /** detach + destroy the view (session data lives on in the partition) */
+  BROWSER_PANEL_CLOSE: 'browser:panel-close',
+  /** renderer sends the panel rect (window DIPs) so the view tracks it; null detaches */
+  BROWSER_PANEL_BOUNDS: 'browser:panel-bounds',
+  /** address-bar navigation — bare text becomes a search */
+  BROWSER_PANEL_NAVIGATE: 'browser:panel-navigate',
+  BROWSER_PANEL_BACK: 'browser:panel-back',
+  BROWSER_PANEL_FORWARD: 'browser:panel-forward',
+  BROWSER_PANEL_RELOAD: 'browser:panel-reload',
+  /** main → renderer push: navigation state for the address bar + buttons */
+  BROWSER_NAV_STATE: 'browser:nav-state'
 } as const
+
+/** CRN-12: pushed every navigation event so the panel chrome stays in sync */
+export interface BrowserNavState {
+  url: string
+  title: string
+  canGoBack: boolean
+  canGoForward: boolean
+  loading: boolean
+}
+
+/** CRN-12: panel rect in window DIPs, relative to the window content area */
+export interface BrowserPanelBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
 
 /**
  * CRN-4 SPINE 3 — the approval card's four options (ruling 4):

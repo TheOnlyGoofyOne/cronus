@@ -37,6 +37,7 @@ import type { ToolRegistry } from './services/tools/ToolRegistry'
 import type { McpClientService, McpPeer } from './services/mcp/McpClientService'
 import type { PortalService } from './services/PortalService'
 import type { UsageLedgerService } from './services/UsageLedgerService'
+import type { BrowserPanelService } from './services/browser/BrowserPanelService'
 
 interface WindowController {
   setMode: (mode: WindowMode) => void
@@ -68,6 +69,7 @@ interface Services {
   portal: PortalService
   usageLedger: UsageLedgerService
   cards: import('./services/CardService').CardService
+  browserPanel: BrowserPanelService
   window: WindowController
 }
 
@@ -78,6 +80,18 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
 
   // ── workspace / studio ──
   // ── usage ledger (USAGE-CARD) ──
+  // ── CRN-12: embedded browser panel ──
+  ipcMain.handle(IPC.BROWSER_PANEL_OPEN, (_e, url?: string) => services.browserPanel.open(url))
+  ipcMain.on(IPC.BROWSER_PANEL_CLOSE, () => services.browserPanel.close())
+  ipcMain.on(
+    IPC.BROWSER_PANEL_BOUNDS,
+    (_e, rect: import('@shared/ipc').BrowserPanelBounds | null) => services.browserPanel.setBounds(rect)
+  )
+  ipcMain.handle(IPC.BROWSER_PANEL_NAVIGATE, (_e, url: string) => services.browserPanel.navigate(url))
+  ipcMain.on(IPC.BROWSER_PANEL_BACK, () => services.browserPanel.back())
+  ipcMain.on(IPC.BROWSER_PANEL_FORWARD, () => services.browserPanel.forward())
+  ipcMain.on(IPC.BROWSER_PANEL_RELOAD, () => services.browserPanel.reload())
+
   ipcMain.handle(IPC.USAGE_MONTHS, () => services.usageLedger.months())
 
   ipcMain.handle(IPC.WORKSPACE_GET, () => services.workspace.getRoot())

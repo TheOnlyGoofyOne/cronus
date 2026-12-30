@@ -18,6 +18,7 @@ import { SchedulePopup } from '@/features/hud/SchedulePopup'
 import { CalendarModal } from '@/features/hud/CalendarModal'
 import { ChatPanel } from '@/features/chat/ChatPanel'
 import { SessionLibrary } from '@/features/chat/SessionLibrary'
+import { BrowserPanel } from '@/features/browser/BrowserPanel'
 import { CommandPalette } from '@/features/palette/CommandPalette'
 import { SettingsPanel } from '@/features/settings/SettingsPanel'
 import { VaultPanel } from '@/features/vault/VaultPanel'
@@ -155,6 +156,8 @@ export default function App(): React.JSX.Element {
           {/* CRN-4 SPINE 4: the right-rail session library — folders + sessions,
               present at all times in the full desktop view (ruling 10) */}
           <SessionLibrary />
+          {/* CRN-12 M1: the embedded browser panel — docks right, toggled by the Web button */}
+          <BrowserPanel />
           <ChatPanel />
           <CommandPalette />
           <SettingsPanel />

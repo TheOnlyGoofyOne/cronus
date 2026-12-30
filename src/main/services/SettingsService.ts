@@ -80,6 +80,7 @@ export class SettingsService {
       location: { ...current.location, ...patch.location },
       voice: nextVoice,
       github: nextGithub,
+      browser: { ...current.browser, ...patch.browser },
       portal: { ...DEFAULT_PORTAL_SETTINGS, ...current.portal, ...patch.portal },
       personality: nextPersonality
     }
@@ -168,6 +169,7 @@ export class SettingsService {
       location: { ...DEFAULT_SETTINGS.location, ...raw.location },
       voice: { ...DEFAULT_SETTINGS.voice, ...raw.voice },
       github: { ...DEFAULT_SETTINGS.github, ...raw.github },
+      browser: { ...DEFAULT_SETTINGS.browser, ...raw.browser },
       portal: { ...DEFAULT_PORTAL_SETTINGS, ...raw.portal },
       // fills in every field/trait, so existing users (no `personality` yet)
       // and forward-compat gaps both resolve to a valid persona
