@@ -2405,7 +2405,7 @@ export function SettingsPanel(): React.JSX.Element {
             <span className="min-w-0 max-w-[280px] truncate font-mono text-xs text-dim">
               {settings.systemPromptOverride?.trim()
                 ? `${settings.systemPromptOverride.trim().slice(0, 48)}…`
-                : 'Built-in default — shipped harness rules'}
+                : 'Built-in default — harness rules + persona'}
             </span>
             <button
               onClick={openPromptEditor}
@@ -2982,7 +2982,7 @@ export function SettingsPanel(): React.JSX.Element {
             exit={{ scale: 0.98, opacity: 0 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[85vh] w-[860px] flex-col"
+            className="flex h-[78vh] max-h-[85vh] w-[860px] flex-col"
           >
             <Glass brackets className="flex min-h-0 flex-col overflow-hidden">
               <div className="flex items-center justify-between border-b border-white/5 px-6 py-4">
@@ -2991,8 +2991,9 @@ export function SettingsPanel(): React.JSX.Element {
                     System Prompt
                   </h2>
                   <p className="mt-1 font-ui text-[11px] text-dim">
-                    The core prompt she thinks from. Save applies on her next turn — name, clock,
-                    language, mode and skills still ride on top of whatever you write here.
+                    The full prompt she thinks from — harness rules + her persona. Save applies on
+                    her next turn; name, clock, language, mode and skills still ride on top. An
+                    override replaces the Personality presets until you Restore default.
                   </p>
                 </div>
                 <button

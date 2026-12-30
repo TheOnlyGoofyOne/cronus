@@ -1304,17 +1304,21 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
   ): string {
     // Editable system prompt (Settings → Personalization, LEARN-59 #59): a
     // saved override replaces the shipped harness prompt; empty/absent =
-    // default. Dynamic per-request facts (name, clock, language, mode, skills)
-    // still ride on top of whichever base is in force.
-    const base =
-      systemPromptOverride && systemPromptOverride.trim()
-        ? systemPromptOverride.trim()
-        : CRONUS_SYSTEM_PROMPT
+    // default. The editor seeds base+persona (Alan 2026-12-30: he tunes HER
+    // whole identity, not just the harness text), so an override already
+    // CONTAINS the persona — appending the compiled persona on top would
+    // duplicate it, and it would also mute the Personality presets while an
+    // override is saved. Dynamic per-request facts (name, clock, language,
+    // mode, skills) still ride on top of whichever base is in force.
+    const hasOverride = !!(systemPromptOverride && systemPromptOverride.trim())
+    const base = hasOverride ? systemPromptOverride!.trim() : CRONUS_SYSTEM_PROMPT
     const name = userName ? `\nThe user's name is ${userName}.` : ''
     // the compiled persona: identity paragraph + trait dials + nickname,
     // emitted in the SAME language as the reply so a Hindi turn gets a natural
     // Hindi personality (not English text read by a Hindi voice)
-    const persona = buildPersonaPrompt(personality, hindiMode ? 'hi' : 'en')
+    const persona = hasOverride
+      ? ''
+      : buildPersonaPrompt(personality, hindiMode ? 'hi' : 'en')
     const toolNote = hasTools
       ? ''
       : '\nNote: tool access is unavailable with the current AI provider — you can only converse. If asked to act on the system, say so and suggest switching to Claude or GPT.'

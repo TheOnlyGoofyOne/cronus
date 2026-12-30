@@ -120,7 +120,12 @@ body {
 }
 
 /* ── Corner brackets: the signature COSMOS frame ── */
-.brackets {
+/* Only fall back to relative when the element carries NO positioning
+   utility — `.brackets { position: relative }` was silently overriding
+   Tailwind's `absolute` and dropped the Session Library into normal flow
+   on the LEFT (under the HUD cards) after the glass pass added brackets
+   to it (Alan's eyes, 2026-12-30). AgentRing had the same latent bug. */
+.brackets:not(.absolute):not(.fixed):not(.sticky) {
   position: relative;
 }
 .brackets::before,
