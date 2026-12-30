@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { CardLoadResult } from '@shared/tools'
+import { cardFileUrl, type CardLoadResult } from '@shared/tools'
 import { Markdown } from '@/shared/ui/Markdown'
 
 /**
@@ -45,15 +45,6 @@ export function parseCardSummary(summary: string): CardRef {
   const i = summary.indexOf('|')
   if (i === -1) return { path: summary.trim() }
   return { title: summary.slice(0, i).trim() || undefined, path: summary.slice(i + 1).trim() }
-}
-
-/** append the auto-resize reporter to html before it rides in srcdoc */
-function withResizeReporter(html: string): string {
-  const script =
-    '<script>(function(){function r(){try{parent.postMessage({__cronusCard:1,h:Math.ceil(document.documentElement.scrollHeight)},\'*\')}catch(e){}}' +
-    'new ResizeObserver(r).observe(document.documentElement);addEventListener(\'load\',r);r()})()</script>'
-  if (html.includes('</body>')) return html.replace('</body>', `${script}</body>`)
-  return html + script
 }
 
 /** data: URL → blob: URL (Chromium won't iframe data: URLs; blob: works) */
@@ -127,11 +118,17 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
     }
   }, [path])
 
-  // html auto-resize reporter (posted from inside the sandboxed iframe)
+  // the cardfile reporter: height for auto-resize + honest page errors
+  // (CDN blocked, script threw — the card SAYS so instead of showing blue)
   useEffect(() => {
     const onMsg = (e: MessageEvent): void => {
-      const d = e.data as { __cronusCard?: number; h?: number } | null
-      if (d && d.__cronusCard && typeof d.h === 'number') {
+      const d = e.data as { __cronusCard?: number; h?: number; __cronusCardErr?: number; msg?: string } | null
+      if (!d) return
+      if (d.__cronusCardErr && typeof d.msg === 'string') {
+        setError(`The page reported an error: ${d.msg}`)
+        return
+      }
+      if (d.__cronusCard && typeof d.h === 'number') {
         setContentH(Math.min(Math.max(d.h, 200), 4000))
       }
     }
@@ -197,26 +194,30 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
   const body = (fullscreen: boolean): React.JSX.Element => {
     switch (result.kind) {
       case 'html': {
-        const g = htmlGeometry(
-          fullscreen ? fsSize.w : cardSize.w,
-          fullscreen ? (fsSize.h > 0 ? fsSize.h - 34 : null) : null
-        )
+        // cardfile:// is its OWN document — no inherited app CSP (that was
+        // killing three.js/CDN inside srcdoc), still sandboxed + opaque.
+        // Fullscreen fills the overlay height; the card view follows the
+        // reported content height.
+        const scale = (fullscreen ? fsSize.w : cardSize.w || DESIGN_W) / DESIGN_W
+        const innerH = fullscreen
+          ? Math.max((fsSize.h > 0 ? fsSize.h - 34 : 600) / scale, 200)
+          : htmlGeometry(cardSize.w, null).innerH
         return (
           <div
             className="relative overflow-hidden bg-white"
-            style={{ height: fullscreen ? '100%' : g.displayH }}
+            style={{ height: fullscreen ? '100%' : htmlGeometry(cardSize.w, null).displayH }}
           >
             <iframe
               title={title ?? result.title}
-              srcDoc={withResizeReporter(result.text ?? '')}
+              src={cardFileUrl(path)}
               sandbox="allow-scripts allow-popups allow-forms"
               // NEVER allow-same-origin: the frame gets a null origin and cannot
               // touch the app. Click gives it focus — chat never steals keys.
               className="absolute left-0 top-0 border-0 bg-white"
               style={{
                 width: DESIGN_W,
-                height: g.innerH,
-                transform: `scale(${g.scale})`,
+                height: innerH,
+                transform: `scale(${scale})`,
                 transformOrigin: '0 0'
               }}
             />

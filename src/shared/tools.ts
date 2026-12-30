@@ -147,6 +147,21 @@ export interface CardLoadResult {
   note?: string
 }
 
+/**
+ * CRN-9 M1.1: build a cardfile:// URL for an absolute file path. The scheme
+ * is served by main (cardScheme.ts) — its own document, NO inherited app
+ * CSP, which is why show_card html can run three.js/CDN inside the sandboxed
+ * iframe. Path segments are percent-encoded; separators stay literal.
+ */
+export function cardFileUrl(absPath: string): string {
+  const normalized = absPath.replace(/\\/g, '/')
+  const encoded = normalized
+    .split('/')
+    .map((s) => encodeURIComponent(s))
+    .join('/')
+  return `cardfile:///${encoded}`
+}
+
 export type AgentRole = 'planner' | 'researcher' | 'coder' | 'debugger' | 'reviewer'
 
 export type AgentStatus = 'started' | 'done' | 'error'

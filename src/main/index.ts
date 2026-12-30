@@ -25,6 +25,7 @@ import { ToolRegistry } from './services/tools/ToolRegistry'
 import { MemoryService } from './services/MemoryService'
 import { UsageLedgerService } from './services/UsageLedgerService'
 import { CardService } from './services/CardService'
+import { registerCardScheme, handleCardScheme } from './cardScheme'
 import { SchedulerService } from './services/SchedulerService'
 import { SecretsService } from './services/SecretsService'
 import { EmbeddingService } from './services/EmbeddingService'
@@ -43,6 +44,9 @@ import { SkillsService } from './services/skills/SkillsService'
 import { ensureSkillsHome } from './services/skills/skillsPaths'
 import { McpClientService } from './services/mcp/McpClientService'
 import { PortalService } from './services/PortalService'
+
+// CRN-9 M1.1: the cardfile:// scheme must be declared BEFORE app ready
+registerCardScheme()
 
 // Pin a stable identity BEFORE any service reads app.getPath('userData').
 // This guarantees `npm run dev` and the installed .exe share one profile
@@ -440,6 +444,9 @@ if (!gotLock) {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
       callback(permission === 'media')
     })
+
+    // CRN-9 M1.1: serve show_card files from their own scheme (no inherited CSP)
+    handleCardScheme()
 
     createWindow()
     createTray()
