@@ -49,8 +49,8 @@ const REPORTER =
   '<script>(function(){' +
   'function rep(m){try{parent.postMessage(m,"*")}catch(e){}}' +
   'function rh(){try{rep({__cronusCard:1,h:Math.ceil(document.documentElement.scrollHeight)})}catch(e){}}' +
-  'window.addEventListener("error",function(ev){rep({__cronusCardErr:1,msg:String(ev.message||"script error")+(ev.filename?" @ "+ev.filename:""))})},true)' +
-  'window.addEventListener("unhandledrejection",function(ev){var r=ev.reason;rep({__cronusCardErr:1,msg:String((r&&r.message)||r||"unhandled rejection")})})' +
+  'window.addEventListener("error",function(ev){rep({__cronusCardErr:1,msg:String(ev.message||"script error")+(ev.filename?" @ "+ev.filename:"")})},true);' +
+  'window.addEventListener("unhandledrejection",function(ev){var r=ev.reason;rep({__cronusCardErr:1,msg:String((r&&r.message)||r||"unhandled rejection")})});' +
   'if(window.ResizeObserver){new ResizeObserver(rh).observe(document.documentElement)}' +
   'window.addEventListener("load",rh);rh()' +
   '})()</script>'
