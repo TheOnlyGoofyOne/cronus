@@ -377,6 +377,15 @@ export class BriefService {
       console.warn('[brief] disk log failed:', err)
       briefPath = null
     }
+    if (!event.ntfyTopic.trim()) {
+      // No topic configured — this event is disk-log only. Not an error;
+      // the Settings page shows what it is.
+      return {
+        status: 'clean',
+        detail: `no topic configured — disk log only; ${body.length} chars; brain: ${brain}`,
+        briefPath
+      }
+    }
     const pushed = await pushNtfy(event.ntfyTopic, event.title || event.name, body, event.priority)
     const detail = `ntfy ${pushed ? 'delivered' : 'FAILED'}; ${body.length} chars; brain: ${brain}`
     if (!pushed) return { status: 'error', detail, briefPath }
