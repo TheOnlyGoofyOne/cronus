@@ -2,6 +2,8 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'path'
 import { briefsHome } from './dataPaths'
 import { cronMatches, dateKey, parseCron } from './PushEventService'
+// CRN-23: the ntfy door is shared — SchedulerService pushes through the same module
+import { pushNtfy } from './ntfyPush'
 import type { PushEventMeta } from '@shared/types'
 
 /**
@@ -140,29 +142,6 @@ async function weatherLeg(): Promise<string> {
   }
 }
 
-async function pushNtfy(
-  topic: string,
-  title: string,
-  body: string,
-  priority: string
-): Promise<boolean> {
-  if (!topic) return false
-  try {
-    // ntfy headers are latin-1; the house rule is ASCII-only titles (the
-    // hha-schedule lesson — non-ASCII titles bounce). Sanitize hard.
-    const safeTitle = title.replace(/[^\x20-\x7E]/g, '').trim() || 'Brief'
-    const res = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
-      method: 'POST',
-      headers: { Title: safeTitle, Priority: priority || 'default' },
-      body,
-      signal: AbortSignal.timeout(8000)
-    })
-    return res.ok
-  } catch (err) {
-    console.warn('[brief] ntfy push failed:', err)
-    return false
-  }
-}
 
 export class BriefService {
   constructor(private deps: BriefDeps) {}

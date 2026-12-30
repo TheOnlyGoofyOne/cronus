@@ -1,5 +1,6 @@
 import { join } from 'path'
 import { dataHome } from './dataPaths'
+import { DEFAULT_NTFY_TOPIC } from '@shared/types'
 import type { PushEventMeta, PushFireMeta } from '@shared/types'
 
 /**
@@ -277,7 +278,7 @@ export class PushEventService {
         'Morning brief',
         '0 7 * * *',
         'America/New_York',
-        'hartman-alan-remind-b73f9a',
+        DEFAULT_NTFY_TOPIC,
         'Daily morning brief',
         toIso(new Date())
       )

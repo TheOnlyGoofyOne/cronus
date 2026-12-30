@@ -1,6 +1,7 @@
 import { BrowserWindow, Notification } from 'electron'
 import { join } from 'path'
 import { dataHome } from './dataPaths'
+import { pushNtfy, outcomeBudget, DEFAULT_NTFY_TOPIC } from './ntfyPush'
 
 interface SqliteDatabase {
   exec(sql: string): void
@@ -13,6 +14,12 @@ interface SqliteDatabase {
 
 /** How a schedule fires once its time arrives. */
 export type ScheduleKind = 'oneshot' | 'daily'
+
+/** CRN-23: what a schedule DOES when it fires — the event is one of three
+ * creatures at birth. notify = a dated tell that buzzes the phone and stops
+ * thinking; chat = a dated request the orchestrator works in conversation;
+ * both = run it AND report the outcome. */
+export type ScheduleMode = 'notify' | 'chat' | 'both'
 
 export interface Schedule {
   id: number
@@ -29,6 +36,12 @@ export interface Schedule {
   enabled: boolean
   /** who set it — 'alan' (popup/voice) or 'sasha' (schedule tool in a turn) */
   origin: string
+  /** CRN-23: what the event does when it fires */
+  mode: ScheduleMode
+  /** the conversation the event was born in — null = fresh agentic chat */
+  originChatId: number | null
+  /** ntfy topic for notify/both pushes — '' = house default */
+  ntfyTopic: string
 }
 
 /** One fired receipt — append-only, mirrors ScheduleFireMeta in shared types */
@@ -114,6 +127,23 @@ export class SchedulerService {
       } catch {
         /* column already present */
       }
+      // CRN-23: three-mode calendar events — additive with defaults, today's
+      // behavior ('chat') is the migration floor. Guarded ALTER, same pattern.
+      try {
+        this.db.exec(`ALTER TABLE schedules ADD COLUMN mode TEXT NOT NULL DEFAULT 'chat'`)
+      } catch {
+        /* column already present */
+      }
+      try {
+        this.db.exec(`ALTER TABLE schedules ADD COLUMN origin_chat_id INTEGER`)
+      } catch {
+        /* column already present */
+      }
+      try {
+        this.db.exec(`ALTER TABLE schedules ADD COLUMN ntfy_topic TEXT NOT NULL DEFAULT ''`)
+      } catch {
+        /* column already present */
+      }
       console.log('[scheduler] node:sqlite active')
     } catch (err) {
       console.warn('[scheduler] node:sqlite unavailable, scheduler dormant:', err)
@@ -131,16 +161,39 @@ export class SchedulerService {
 
   // ── data access ──────────────────────────────────────────────────────
 
-  add(label: string, prompt: string, kind: ScheduleKind, when: Date, origin = 'alan'): number {
+  add(
+    label: string,
+    prompt: string,
+    kind: ScheduleKind,
+    when: Date,
+    opts: {
+      origin?: string
+      mode?: ScheduleMode
+      originChatId?: number | null
+      ntfyTopic?: string
+    } = {}
+  ): number {
     if (!this.db) throw new Error('scheduler not initialized')
     // UI quick-add passes only a label — the label doubles as the fired prompt
     const finalPrompt = prompt.trim() || label.trim()
+    const mode: ScheduleMode =
+      opts.mode === 'notify' || opts.mode === 'both' ? opts.mode : 'chat'
     const row = this.db
       .prepare(
-        `INSERT INTO schedules (label, prompt, kind, next_fire_at, last_fired_at, created_at, enabled, origin)
-         VALUES (?, ?, ?, ?, NULL, ?, 1, ?)`
+        `INSERT INTO schedules (label, prompt, kind, next_fire_at, last_fired_at, created_at, enabled, origin, mode, origin_chat_id, ntfy_topic)
+         VALUES (?, ?, ?, ?, NULL, ?, 1, ?, ?, ?, ?)`
       )
-      .run(label, finalPrompt, kind, toIso(when), toIso(new Date()), origin) as { lastInsertRowid: number }
+      .run(
+        label,
+        finalPrompt,
+        kind,
+        toIso(when),
+        toIso(new Date()),
+        opts.origin ?? 'alan',
+        mode,
+        opts.originChatId ?? null,
+        (opts.ntfyTopic ?? '').trim()
+      ) as { lastInsertRowid: number }
     return Number(row.lastInsertRowid)
   }
 
@@ -181,6 +234,9 @@ export class SchedulerService {
    * The renderer reports how a fired schedule's chat turn ended (clean / error
    * + detail). Closes the most recent still-dispatched receipt for that
    * schedule — "we receipt everything, always" (Alan, 2026-12-29).
+   * CRN-23: for a both-mode event this close is ALSO the completion report —
+   * the director hears the real outcome on the phone (template family:
+   * completion / honest failure — never dressed as a win).
    */
   receipt(scheduleId: number, status: 'clean' | 'error', detail?: string): void {
     if (!this.db) return
@@ -192,6 +248,25 @@ export class SchedulerService {
                      ORDER BY id DESC LIMIT 1)`
       )
       .run(status, detail ?? null, scheduleId)
+    const row = this.db
+      .prepare('SELECT label, mode, ntfy_topic FROM schedules WHERE id = ?')
+      .get(scheduleId) as { label: string; mode: string; ntfy_topic: string } | undefined
+    if (!row || row.mode !== 'both') return
+    const topic = (row.ntfy_topic ?? '').trim() || DEFAULT_NTFY_TOPIC
+    const complete = status === 'clean'
+    // ASCII-safe titles — pushNtfy sanitizes, but the template stays clean
+    const title = `${row.label} - ${complete ? 'complete' : 'did not complete'}`
+    const body = outcomeBudget(
+      detail?.trim() ||
+        (complete
+          ? 'The turn finished without a reported outcome.'
+          : 'The turn ended in error.')
+    )
+    void pushNtfy(topic, title, body, 'high').then((ok) => {
+      console.log(
+        `[scheduler] both-mode ${complete ? 'completion' : 'failure'} push ${ok ? 'delivered' : 'FAILED'}: ${row.label}`
+      )
+    })
   }
 
   private toSchedule(r: Record<string, unknown>): Schedule {
@@ -204,7 +279,10 @@ export class SchedulerService {
       lastFiredAt: r.last_fired_at ? String(r.last_fired_at) : null,
       createdAt: String(r.created_at),
       enabled: Number(r.enabled) === 1,
-      origin: r.origin != null ? String(r.origin) : 'alan'
+      origin: r.origin != null ? String(r.origin) : 'alan',
+      mode: (r.mode === 'notify' || r.mode === 'both' ? r.mode : 'chat') as ScheduleMode,
+      originChatId: r.origin_chat_id != null ? Number(r.origin_chat_id) : null,
+      ntfyTopic: r.ntfy_topic != null ? String(r.ntfy_topic) : ''
     }
   }
 
@@ -248,6 +326,16 @@ export class SchedulerService {
         )
         .run(schedule.id, schedule.label, schedule.prompt, toIso(now))
     }
+    // CRN-23 notify contract (director's words, locked): "ntfy only events
+    // fire in the background and are only logged, and the event updated."
+    // Zero chat surface, the model never touched — the lifecycle update above
+    // already consumed the one-shot / advanced the daily; the push closes the
+    // receipt with its real outcome.
+    if (schedule.mode === 'notify') {
+      console.log('[scheduler] notify fire:', schedule.label)
+      void this.pushNotify(schedule)
+      return
+    }
     // OS-level notification as well as the in-app toast — if the HUD is in the
     // tray, the user still sees a 2-minute wake timer fire on the desktop.
     try {
@@ -257,5 +345,23 @@ export class SchedulerService {
     }
     console.log('[scheduler] firing:', schedule.label)
     this.onFire?.(schedule)
+  }
+
+  /**
+   * Notify envelope template (CRN-23): event name as title, its text +
+   * scheduled time as body. A push failure is an honest receipt, never a
+   * silent one.
+   */
+  private async pushNotify(schedule: Schedule): Promise<void> {
+    const topic = schedule.ntfyTopic.trim() || DEFAULT_NTFY_TOPIC
+    const when = toDate(schedule.nextFireAt)
+    const whenText = when ? when.toLocaleString() : schedule.nextFireAt
+    const body = `${schedule.prompt}\n\nScheduled for ${whenText}`
+    const ok = await pushNtfy(topic, schedule.label, body, 'high')
+    this.receipt(
+      schedule.id,
+      ok ? 'clean' : 'error',
+      ok ? `ntfy delivered to ${topic}` : `ntfy push FAILED to ${topic}`
+    )
   }
 }

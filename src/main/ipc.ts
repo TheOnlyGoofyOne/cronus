@@ -377,12 +377,26 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.SCHEDULES_LIST, () => services.scheduler.list())
   ipcMain.handle(
     IPC.SCHEDULES_ADD,
-    (_e, label: string, prompt: string, when: string, daily?: boolean) => {
+    (
+      _e,
+      label: string,
+      prompt: string,
+      when: string,
+      daily?: boolean,
+      mode?: string,
+      topic?: string
+    ) => {
       // the popup feeds the same natural language as voice ("in 2 minutes",
       // "7am", "tomorrow 07:00") — parse it identically, not with raw Date()
       const at = parseWhen(when)
       if (!at) throw new Error(`Could not understand "${when}" as a time.`)
-      return services.scheduler.add(label, prompt, daily === true ? 'daily' : 'oneshot', at)
+      // CRN-23: popup events carry no origin chat — they fire in a fresh
+      // agentic chat (origin decides, surface never does)
+      return services.scheduler.add(label, prompt, daily === true ? 'daily' : 'oneshot', at, {
+        origin: 'alan',
+        mode: mode === 'notify' || mode === 'both' ? mode : 'chat',
+        ntfyTopic: topic
+      })
     }
   )
   ipcMain.handle(IPC.SCHEDULES_CANCEL, (_e, id: number) => services.scheduler.cancel(id))

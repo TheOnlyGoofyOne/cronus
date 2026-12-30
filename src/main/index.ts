@@ -29,6 +29,7 @@ import { EunomiaService } from './services/eunomia/EunomiaService'
 import { CardService } from './services/CardService'
 import { registerCardScheme, handleCardScheme } from './cardScheme'
 import { SchedulerService } from './services/SchedulerService'
+import { pushNtfy, DEFAULT_NTFY_TOPIC } from './services/ntfyPush'
 import { PushEventService } from './services/PushEventService'
 import { BriefService } from './services/BriefService'
 import { SecretsService } from './services/SecretsService'
@@ -555,21 +556,56 @@ if (!gotLock) {
     // a main-process chat synthesizes a requestId the store never marked active,
     // so every token was dropped (the silent-fire bug). Pushed events ride the
     // normal chat path — chat card, streaming tokens, voice — for free.
+    // CRN-23: notify events never reach here at all — SchedulerService pushed
+    // them to the phone and closed their receipt itself. Chat/both events
+    // wake the configured brain first (the schedule IS the director's ask —
+    // a scoped pre-approval); a wake failure degrades honestly, never silent.
     scheduler.wire(
       (schedule) => {
         const win = mainWindow
         if (!win || win.isDestroyed()) return
-        win.webContents.send(IPC.NOTIFY, {
-          title: '⏰ ' + schedule.label,
-          body: 'Schedule fired — running its prompt now.',
-          kind: 'info'
-        })
-        win.webContents.send(IPC.SCHEDULE_FIRED, {
-          requestId: 'sched-' + schedule.id + '-' + Date.now(),
-          scheduleId: schedule.id,
-          label: schedule.label,
-          prompt: schedule.prompt
-        })
+        if (schedule.mode === 'notify') return
+        void (async () => {
+          const wake = await ai.ensureBrainReady()
+          if (win.isDestroyed()) return
+          if (!wake.ok) {
+            console.warn('[scheduler] wake failed, degrading:', schedule.label, wake.detail)
+            if (schedule.mode === 'both') {
+              // the honest-failure template rides the receipt — one push
+              scheduler.receipt(
+                schedule.id,
+                'error',
+                `did not run — brain wake failed: ${wake.detail}`
+              )
+            } else {
+              // chat mode: the failure is honest in-conversation, but the
+              // director still hears it — raw reminder, never silent
+              const topic = schedule.ntfyTopic.trim() || DEFAULT_NTFY_TOPIC
+              await pushNtfy(
+                topic,
+                schedule.label,
+                `${schedule.prompt}\n\n(raw reminder — brain wake failed: ${wake.detail})`,
+                'high'
+              )
+              scheduler.receipt(schedule.id, 'error', `brain wake failed: ${wake.detail}`)
+            }
+            return
+          }
+          win.webContents.send(IPC.NOTIFY, {
+            title: '⏰ ' + schedule.label,
+            body: 'Schedule fired — running its prompt now.',
+            kind: 'info'
+          })
+          win.webContents.send(IPC.SCHEDULE_FIRED, {
+            requestId: 'sched-' + schedule.id + '-' + Date.now(),
+            scheduleId: schedule.id,
+            label: schedule.label,
+            prompt: schedule.prompt,
+            // CRN-23 origin routing law: fires where it was born; the renderer
+            // opens a fresh agentic chat when there is no origin
+            originChatId: schedule.originChatId
+          })
+        })()
       },
       () => mainWindow
     )

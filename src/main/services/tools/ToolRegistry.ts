@@ -105,7 +105,7 @@ export class ToolRegistry {
       ...gitTools(deps.git),
       ...secretsTools(deps.secrets),
       ...cleanerTools(deps.cleaner),
-      ...scheduleTools(deps.scheduler),
+      ...scheduleTools(deps.scheduler, deps.memory),
       ...delegationTools(),
       ...eunomiaTools(deps.eunomia)
     ]) {

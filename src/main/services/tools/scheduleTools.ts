@@ -1,5 +1,6 @@
 import type { ToolSpec } from './ToolRegistry'
-import type { Schedule, ScheduleKind, SchedulerService } from '../SchedulerService'
+import type { Schedule, ScheduleKind, ScheduleMode, SchedulerService } from '../SchedulerService'
+import type { MemoryService } from '../MemoryService'
 
 /**
  * Parse the many ways Alan says "in 20 minutes" into a Date.
@@ -64,13 +65,13 @@ function kindOf(raw: string, when: Date): ScheduleKind {
   return 'oneshot'
 }
 
-export function scheduleTools(scheduler: SchedulerService): ToolSpec[] {
+export function scheduleTools(scheduler: SchedulerService, memory: MemoryService): ToolSpec[] {
   return [
     {
       def: {
         name: 'schedule_add',
         description:
-          "Set a wake timer or recurring job. Pass label (what it is), prompt (what Cronus should do when it fires), and when ('in 20 minutes', '7am', 'tomorrow 07:00', 'every day at 7am'). Long coding tasks: schedule a follow-up to check on them.",
+          "Set a wake timer or recurring job. Pass label (what it is), prompt (what Cronus should do when it fires), and when ('in 20 minutes', '7am', 'tomorrow 07:00', 'every day at 7am'). Mode law: 'remind me about X' = notify (phone buzz only, no work); 'do / handle / check / prepare X' = both (run it AND report the outcome); a purely conversational ask = chat; ambiguous work-flavored = both. Long coding tasks: schedule a follow-up to check on them.",
         inputSchema: {
           type: 'object',
           properties: {
@@ -80,6 +81,17 @@ export function scheduleTools(scheduler: SchedulerService): ToolSpec[] {
             daily: {
               type: 'boolean',
               description: 'True for a repeating every-day job (false = fire once)'
+            },
+            mode: {
+              type: 'string',
+              enum: ['chat', 'notify', 'both'],
+              description:
+                'What the event does when it fires. notify = phone buzz only (the model is never touched); both = run the work AND report the outcome; chat = run it in conversation only. Omitted = chat.'
+            },
+            topic: {
+              type: 'string',
+              description:
+                'ntfy topic for notify/both pushes. Omitted = the house default topic.'
             }
           },
           required: ['label', 'prompt', 'when']
@@ -95,11 +107,22 @@ export function scheduleTools(scheduler: SchedulerService): ToolSpec[] {
         const when = parseWhen(whenRaw)
         if (!when) return `Error: could not understand "${whenRaw}" as a time.`
         const kind: ScheduleKind = a.daily === true ? 'daily' : kindOf(whenRaw, when)
-        // origin 'sasha' — this schedule was set BY the agent inside a turn,
-        // not by Alan at the popup (calendar view distinguishes the two)
-        const id = scheduler.add(label, prompt, kind, when, 'sasha')
+        const modeRaw = String(a.mode ?? '').trim()
+        const mode: ScheduleMode =
+          modeRaw === 'notify' || modeRaw === 'both' ? modeRaw : 'chat'
+        const topic = String(a.topic ?? '').trim()
+        // origin 'sasha' — this schedule was set BY the orchestrator inside a
+        // turn, not by the director at the popup (calendar view distinguishes
+        // the two). The birth conversation routes the fire back to it.
+        const id = scheduler.add(label, prompt, kind, when, {
+          origin: 'sasha',
+          mode,
+          originChatId: memory.activeConversationId(),
+          ntfyTopic: topic
+        })
         const kindNote = kind === 'daily' ? ' (repeats daily)' : ''
-        return `Scheduled #${id} "${label}" for ${when.toLocaleString()}${kindNote}.`
+        const modeNote = mode !== 'chat' ? ` [${mode}]` : ''
+        return `Scheduled #${id} "${label}" for ${when.toLocaleString()}${kindNote}${modeNote}.`
       }
     },
     {

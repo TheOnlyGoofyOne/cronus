@@ -213,8 +213,15 @@ export const cronusApi = {
   },
   schedules: {
     list: (): Promise<ScheduleMeta[]> => ipcRenderer.invoke(IPC.SCHEDULES_LIST),
-    add: (label: string, prompt: string, when: string, daily?: boolean): Promise<number> =>
-      ipcRenderer.invoke(IPC.SCHEDULES_ADD, label, prompt, when, daily),
+    add: (
+      label: string,
+      prompt: string,
+      when: string,
+      daily?: boolean,
+      mode?: string,
+      topic?: string
+    ): Promise<number> =>
+      ipcRenderer.invoke(IPC.SCHEDULES_ADD, label, prompt, when, daily, mode, topic),
     cancel: (id: number): Promise<boolean> => ipcRenderer.invoke(IPC.SCHEDULES_CANCEL, id),
     /** calendar view: every fired receipt, oldest first */
     fires: (): Promise<ScheduleFireMeta[]> => ipcRenderer.invoke(IPC.SCHEDULES_FIRES),
@@ -351,8 +358,10 @@ export const cronusApi = {
   },
   app: {
     onPaletteToggle: (cb: () => void): Unsubscribe => subscribe(IPC.PALETTE_TOGGLE, cb),
-    /** a schedule fired → run its prompt as an in-panel chat action */
-    onScheduleFired: (cb: (e: { requestId: string; scheduleId: number; label: string; prompt: string }) => void): Unsubscribe =>
+    /** a schedule fired → run its prompt as an in-panel chat action.
+     *  CRN-23: originChatId routes the fire back to the birth conversation;
+     *  null/absent = a fresh agentic chat. */
+    onScheduleFired: (cb: (e: { requestId: string; scheduleId: number; label: string; prompt: string; originChatId?: number | null }) => void): Unsubscribe =>
       subscribe(IPC.SCHEDULE_FIRED, cb),
     onNotify: (cb: (n: NotificationPayload) => void): Unsubscribe => subscribe(IPC.NOTIFY, cb),
     windowControl: (action: WindowControlAction): Promise<void> =>

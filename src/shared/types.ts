@@ -159,6 +159,11 @@ export interface CompactResult {
   error?: string
 }
 
+/** The house default ntfy topic — CRN-22 seeded the morning brief with it;
+ *  CRN-23 notify events and both-mode completion reports fall back to it
+ *  when an event carries no topic of its own. One constant, one source. */
+export const DEFAULT_NTFY_TOPIC = 'hartman-alan-remind-b73f9a'
+
 /** a scheduled timer / recurring job (mirrors main SchedulerService.Schedule) */
 export interface ScheduleMeta {
   id: number
@@ -171,6 +176,14 @@ export interface ScheduleMeta {
   enabled: boolean
   /** who set it — 'alan' (popup/voice) or 'sasha' (schedule tool in a turn) */
   origin?: string
+  /** CRN-23: what the event does when it fires — notify = phone buzz only,
+   *  chat = run in conversation, both = run AND report the outcome */
+  mode?: 'notify' | 'chat' | 'both'
+  /** the conversation this event was born in — null/absent = fresh agentic
+   *  chat when it fires (origin decides, surface never does) */
+  originChatId?: number | null
+  /** ntfy topic for notify/both pushes — empty = house default */
+  ntfyTopic?: string
 }
 
 /** One fired receipt — the calendar's memory of what Cronus actually did.

@@ -312,14 +312,35 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     void window.cronus.sessions.active().then((id) => set({ currentSessionId: id }))
     void get().loadSessions()
 
-    // A fired schedule becomes a REAL chat action in this conversation — the
-    // user prompt card appears, the reply streams here, voice speaks it. (The
-    // old main-process ai.chat() path synthesized its own requestId, so the
-    // store dropped every token: the "silent fire" bug.)
-    window.cronus.app.onScheduleFired(({ scheduleId, label, prompt }) => {
-      // send() manages activeRequestId / streaming / voice end-to-end
-      scheduledFirePending = { scheduleId, label }
-      void get().send(`⏰ ["${label}"] ${prompt}`)
+    // A fired schedule becomes a REAL chat action (CRN-23 origin routing law,
+    // director's words: "if it originates in a specific chat, thats where it
+    // fires, if its a new request, new chat with agentic control"). Surface
+    // never decides — origin does. The user prompt card appears, the reply
+    // streams there, voice speaks it. (The old main-process ai.chat() path
+    // synthesized its own requestId, so the store dropped every token: the
+    // "silent fire" bug.)
+    window.cronus.app.onScheduleFired(({ scheduleId, label, prompt, originChatId }) => {
+      void (async () => {
+        const startFreshAgenticChat = async (): Promise<void> => {
+          const id = await window.cronus.history.new()
+          set({ currentSessionId: id, messages: [], compactFailures: 0, sessionReasoning: null })
+          // a fired task is work, not small talk — agentic control from turn one
+          void useSettingsStore.getState().update({ assistantMode: 'agent' })
+          void get().loadSessions()
+        }
+        if (originChatId != null) {
+          const alive = (await window.cronus.sessions.list()).some(
+            (s) => s.id === originChatId
+          )
+          if (alive) await get().switchSession(originChatId)
+          else await startFreshAgenticChat()
+        } else {
+          await startFreshAgenticChat()
+        }
+        // send() manages activeRequestId / streaming / voice end-to-end
+        scheduledFirePending = { scheduleId, label }
+        void get().send(`Scheduled event "${label}": ${prompt}`)
+      })()
     })
 
     window.cronus.tools.onEvent(({ requestId, callId, tool, status, summary, agent }) => {
@@ -384,11 +405,16 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       console.log('[cronus] ai done event — usage:', usage, 'active:', requestId, 'mine:', get().activeRequestId)
       if (requestId !== get().activeRequestId) return
       flushTokensNow() // ensure the final buffered tokens are committed first
-      // receipt: the fired schedule's turn ended clean — close its dispatch row
+      // receipt: the fired schedule's turn ended clean — close its dispatch row.
+      // CRN-23: carry the real outcome so a both-mode event's completion push
+      // reports what actually happened, not a stub.
       if (scheduledFirePending) {
         const { scheduleId } = scheduledFirePending
         scheduledFirePending = null
-        void window.cronus.schedules.receipt(scheduleId, 'clean')
+        const lastReply = [...get().messages]
+          .reverse()
+          .find((m) => m.role === 'assistant' && !m.tool && !m.error && m.content !== '')
+        void window.cronus.schedules.receipt(scheduleId, 'clean', lastReply?.content.slice(0, 600))
       }
       // drop a trailing empty bubble (model ended on a tool call)
       const messages = [...get().messages]

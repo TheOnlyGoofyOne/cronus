@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useUIStore } from '@/core/stores/useUIStore'
+import { DEFAULT_NTFY_TOPIC } from '@shared/types'
 import type { ScheduleMeta } from '@shared/types'
 
 const fmtWhen = (iso: string): string => {
@@ -35,6 +36,9 @@ export function SchedulePopup(): React.JSX.Element {
   const [label, setLabel] = useState('')
   const [when, setWhen] = useState('')
   const [daily, setDaily] = useState(false)
+  // CRN-23: three-mode calendar events — what the event does when it fires
+  const [mode, setMode] = useState<'chat' | 'notify' | 'both'>('chat')
+  const [topic, setTopic] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -55,10 +59,12 @@ export function SchedulePopup(): React.JSX.Element {
     setBusy(true)
     setError('')
     try {
-      await window.cronus.schedules.add(l, l, w, daily)
+      await window.cronus.schedules.add(l, l, w, daily, mode, topic.trim())
       setLabel('')
       setWhen('')
       setDaily(false)
+      setMode('chat')
+      setTopic('')
       refresh()
     } catch (e) {
       // never swallow silently — a broken bridge should be VISIBLE, not a dead Add button
@@ -120,6 +126,7 @@ export function SchedulePopup(): React.JSX.Element {
                     </p>
                     <p className="text-[10px] text-dim">
                       {s.kind === 'daily' ? 'every day · ' : ''}
+                      {s.mode && s.mode !== 'chat' ? `${s.mode} · ` : ''}
                       {s.enabled ? `next: ${fmtWhen(s.nextFireAt)}` : 'fired'}
                       {s.lastFiredAt ? ` · last: ${fmtWhen(s.lastFiredAt)}` : ''}
                     </p>
@@ -172,6 +179,26 @@ export function SchedulePopup(): React.JSX.Element {
                 >
                   Add
                 </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value as typeof mode)}
+                  className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-[10px] text-body focus:border-white/25 focus:outline-none"
+                  title="What the event does when it fires"
+                >
+                  <option value="chat">run in chat</option>
+                  <option value="notify">notify only</option>
+                  <option value="both">run and notify</option>
+                </select>
+                {mode !== 'chat' && (
+                  <input
+                    value={topic}
+                    onChange={(e) => setTopic(e.target.value)}
+                    placeholder={`ntfy topic (default: ${DEFAULT_NTFY_TOPIC})`}
+                    className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5 text-[10px] text-body placeholder:text-dim focus:border-white/25 focus:outline-none"
+                  />
+                )}
               </div>
             </div>
           </motion.div>

@@ -162,7 +162,7 @@ YOUR HANDS
 - Apps: app_open with the name EXACTLY as spoken — never reinterpret it ("antigravity" is an app, not two words). Not found? app_list, retry the closest match. app_close is graceful; force only when Alan says force or confirms a stuck close.
 - System: clipboard; screenshots and vision (vision_screen/vision_image); offline text (ocr_screen/ocr_image); live telemetry; PC maintenance (system_cleanup, recycle_bin_empty, cleaner_scan/cleaner_clean, find_large_files — relay the REAL reclaimed numbers, never invent them); hardware toggles (wifi/bluetooth/sound/brightness — exact tools, not terminal); power actions (they confirm before executing).
 - Local files: open_path opens a local file/folder in its default app — not browser_goto, not app_open.
-- Scheduling: schedule_add/schedule_cancel/list — set your own wake timers.
+- Scheduling: schedule_add/schedule_cancel/list — set your own wake timers. Mode law: "remind me about X" = mode notify (phone buzz only, no work, the model never touched); "do / handle / check / prepare X" = mode both (run it AND report the outcome to the phone); a purely conversational ask = mode chat; ambiguous work-flavored = both. Omitted topic = the house default topic.
 - Memory: memory_save durable facts (one clean sentence); recalls ride in automatically — use them naturally, never recite; memory_delete on request.
 - Secrets: secret_copy puts a saved credential on Alan's clipboard and returns only name + masked hint — the value never reaches you.
 - Git/GitHub: git_status/diff/log/branch/commit/pull/push, git_set_remote, git_clone, github_publish — commits carry Alan's identity. Verify a push with ls-remote (or the push result) before ever saying it is up.
@@ -1139,6 +1139,65 @@ export class AIService {
     return {
       model: model.wireId,
       ctx: { apiKey: conn.apiKey || '', baseUrl: conn.baseUrl }
+    }
+  }
+
+  /**
+   * CRN-23 cold-brain wake. A scheduled chat/both event firing IS the
+   * director's ask — a scoped pre-approval under the VRAM law (casual
+   * sessions still never auto-load). Checks the active brain's health; a
+   * cold but reachable server gets a tiny probe request that triggers its
+   * load; an unreachable one is a wake FAILURE the caller degrades on.
+   * Never throws — returns an honest verdict either way.
+   */
+  async ensureBrainReady(timeoutMs = 120_000): Promise<{ ok: boolean; detail: string }> {
+    const route = this.libraryRoute()
+    if (!route) return { ok: false, detail: 'no active brain configured in the Model Library' }
+    const base = (route.ctx.baseUrl || '').replace(/\/+$/, '')
+    if (!base) return { ok: false, detail: 'the active connection has no base URL' }
+    const health = async (): Promise<Record<string, unknown> | null> => {
+      try {
+        const res = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) })
+        if (!res.ok) return null
+        return (await res.json()) as Record<string, unknown>
+      } catch {
+        return null
+      }
+    }
+    const loaded = async (): Promise<boolean> => {
+      const h = await health()
+      return !!h && h.loaded === true && h.loading !== true
+    }
+    if (await loaded()) return { ok: true, detail: 'brain already resident' }
+    // Cold (or no health endpoint at all): a tiny request IS the wake —
+    // servers that load on demand answer it. The request itself carries the
+    // load window; the health poll afterwards just confirms the flag flipped.
+    const deadline = Date.now() + timeoutMs
+    try {
+      const res = await fetch(`${base}/v1/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(route.ctx.apiKey ? { Authorization: `Bearer ${route.ctx.apiKey}` } : {})
+        },
+        body: JSON.stringify({
+          model: route.model,
+          messages: [{ role: 'user', content: 'ping' }],
+          max_tokens: 1
+        }),
+        signal: AbortSignal.timeout(Math.max(10_000, deadline - Date.now()))
+      })
+      if (!res.ok) return { ok: false, detail: `wake probe rejected: HTTP ${res.status}` }
+      while (Date.now() < deadline) {
+        if (await loaded()) return { ok: true, detail: 'brain woke on request' }
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+      return { ok: true, detail: 'wake probe answered; load flag unverifiable' }
+    } catch (err) {
+      return {
+        ok: false,
+        detail: `wake probe failed: ${err instanceof Error ? err.message : String(err)}`
+      }
     }
   }
 

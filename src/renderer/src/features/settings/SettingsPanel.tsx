@@ -564,7 +564,7 @@ export function SettingsPanel(): React.JSX.Element {
           <>
             Every brain CRONUS knows, grouped by connection. ★ pins a model into
             the brain-switcher popover (max 5). "Set active" points CRONUS at it —
-            the compaction budgets follow its context window.
+            the compaction budgets follow its context window. The model set active is also the brain the orchestrator wakes to run scheduled calendar tasks.
           </>
         ),
         keywords:

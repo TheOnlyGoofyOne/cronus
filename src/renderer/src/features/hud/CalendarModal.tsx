@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { DEFAULT_NTFY_TOPIC } from '@shared/types'
 import type { ScheduleFireMeta, ScheduleMeta } from '@shared/types'
 import { useUIStore } from '@/core/stores/useUIStore'
 
@@ -64,6 +65,9 @@ export function CalendarModal(): React.JSX.Element {
   const [label, setLabel] = useState('')
   const [when, setWhen] = useState('')
   const [daily, setDaily] = useState(false)
+  // CRN-23: three-mode calendar events — what the event does when it fires
+  const [mode, setMode] = useState<'chat' | 'notify' | 'both'>('chat')
+  const [topic, setTopic] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -127,10 +131,12 @@ export function CalendarModal(): React.JSX.Element {
     setBusy(true)
     setError('')
     try {
-      await window.cronus.schedules.add(l, l, w, daily)
+      await window.cronus.schedules.add(l, l, w, daily, mode, topic.trim())
       setLabel('')
       setWhen('')
       setDaily(false)
+      setMode('chat')
+      setTopic('')
       setItems(await window.cronus.schedules.list())
     } catch (e) {
       // never swallow silently — a broken bridge should be VISIBLE
@@ -465,6 +471,26 @@ export function CalendarModal(): React.JSX.Element {
                       >
                         Add
                       </button>
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <select
+                        value={mode}
+                        onChange={(e) => setMode(e.target.value as typeof mode)}
+                        className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-[10px] text-body focus:border-white/25 focus:outline-none"
+                        title="What the event does when it fires"
+                      >
+                        <option value="chat">run in chat</option>
+                        <option value="notify">notify only</option>
+                        <option value="both">run and notify</option>
+                      </select>
+                      {mode !== 'chat' && (
+                        <input
+                          value={topic}
+                          onChange={(e) => setTopic(e.target.value)}
+                          placeholder={`ntfy topic (default: ${DEFAULT_NTFY_TOPIC})`}
+                          className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5 text-[10px] text-body placeholder:text-dim focus:border-white/25 focus:outline-none"
+                        />
+                      )}
                     </div>
                     {error && (
                       <p className="mt-2 rounded-lg border border-red-400/20 bg-red-400/10 px-2.5 py-1.5 text-[11px] text-red-300">
