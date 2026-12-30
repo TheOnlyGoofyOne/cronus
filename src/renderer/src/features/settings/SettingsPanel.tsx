@@ -42,6 +42,7 @@ type GroupId =
   | 'mcp'
   | 'personal'
   | 'hud'
+  | 'howto'
 
 const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
   {
@@ -91,6 +92,12 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     label: 'HUD Cards',
     icon: '▦',
     desc: 'The telemetry rail — which cards show, weather city & units'
+  },
+  {
+    id: 'howto',
+    label: 'House Vocabulary',
+    icon: '✎',
+    desc: 'How to talk to CRONUS — trigger words, disciplines & where things live'
   }
 ]
 
@@ -2774,7 +2781,9 @@ export function SettingsPanel(): React.JSX.Element {
                             {g.label}
                           </span>
                         </span>
-                        <span className="font-mono text-[10px] text-dim">{countFor(g.id)}</span>
+                        <span className="font-mono text-[10px] text-dim">
+                          {g.id === 'howto' ? '' : countFor(g.id)}
+                        </span>
                       </button>
                     )
                   })}
@@ -2791,7 +2800,34 @@ export function SettingsPanel(): React.JSX.Element {
 
                 {/* content */}
                 <div className="smooth-scroll min-w-0 flex-1 overflow-y-auto px-6 py-5">
-                  {shownGroups.map((g) => {
+                  {/* House Vocabulary — its own sidebar entry (Alan 2026-12-30,
+                      under HUD Cards): selecting it renders the how-to doc,
+                      read from docs\HOW-TO-TALK-TO-CRONUS.md in the app root */}
+                  {!searching && activeGroup === 'howto' ? (
+                    <section className="mb-6">
+                      <div className="mb-3 flex items-baseline gap-3">
+                        <span className="text-base text-[var(--accent-bright)]">✎</span>
+                        <div>
+                          <h3 className="font-display text-xs font-bold uppercase tracking-[0.25em] text-body">
+                            House Vocabulary
+                          </h3>
+                          <p className="mt-0.5 font-ui text-[11px] text-dim">
+                            How to talk to CRONUS — trigger words, disciplines & where things live
+                          </p>
+                        </div>
+                      </div>
+                      <div className="rounded-2xl border border-white/5 bg-white/[0.02] p-4 font-ui text-[13px] leading-relaxed text-body">
+                        {howto.trim() ? (
+                          <Markdown>{howto}</Markdown>
+                        ) : (
+                          <p className="py-8 text-center font-ui text-sm text-dim">
+                            The how-to doc was not found in the app root.
+                          </p>
+                        )}
+                      </div>
+                    </section>
+                  ) : (
+                  shownGroups.map((g) => {
                     const groupRows = visibleRows.filter((r) => r.group === g.id)
                     if (groupRows.length === 0) return null
                     return (
@@ -2889,26 +2925,7 @@ export function SettingsPanel(): React.JSX.Element {
                           renderRow(groupRows.find((r) => r.id === 'lib-add')!)}
                       </section>
                     )
-                  })}
-                  {/* House vocabulary — the persistent bottom card (hidden
-                      while searching so it never clutters the filtered list) */}
-                  {!searching && howto.trim() && (
-                    <section className="mb-6">
-                      <div className="mb-3 flex items-baseline gap-3">
-                        <span className="text-base text-[var(--accent-bright)]">✎</span>
-                        <div>
-                          <h3 className="font-display text-xs font-bold uppercase tracking-[0.25em] text-body">
-                            House Vocabulary
-                          </h3>
-                          <p className="mt-0.5 font-ui text-[11px] text-dim">
-                            How to talk to CRONUS — trigger words, disciplines & where things live
-                          </p>
-                        </div>
-                      </div>
-                      <div className="rounded-2xl border border-white/5 bg-white/[0.02] p-4 font-ui text-[13px] leading-relaxed text-body">
-                        <Markdown>{howto}</Markdown>
-                      </div>
-                    </section>
+                  })
                   )}
                   {visibleRows.length === 0 && (
                     <p className="py-16 text-center font-ui text-sm text-dim">
