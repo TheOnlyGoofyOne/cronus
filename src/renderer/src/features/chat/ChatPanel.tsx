@@ -443,14 +443,14 @@ export function ChatPanel(): React.JSX.Element {
                 <div
                   className={`max-w-[85%] break-words [overflow-wrap:anywhere] rounded-xl px-3.5 py-2.5 font-body text-sm leading-relaxed ${
                     m.role === 'user'
-                      ? 'whitespace-pre-wrap rounded-br-sm bg-white/10 text-body'
+                      ? 'whitespace-pre-wrap rounded-br-sm bg-white/20 text-body'
                       : m.error
                         ? 'whitespace-pre-wrap rounded-bl-sm border border-red-500/30 text-red-300'
                         : 'rounded-bl-sm text-body'
                   }`}
                   style={
                     m.role === 'assistant' && !m.error
-                      ? { background: 'color-mix(in srgb, var(--accent) 8%, transparent)' }
+                      ? { background: 'color-mix(in srgb, var(--accent) 16%, transparent)' }
                       : undefined
                   }
                 >
