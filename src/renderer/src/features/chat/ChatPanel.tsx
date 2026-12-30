@@ -336,7 +336,7 @@ export function ChatPanel(): React.JSX.Element {
             title={expanded ? 'Shrink chat (Esc)' : 'Expand chat — center stage'}
             className="stage-press flex shrink-0 items-center rounded-md px-2 py-1 font-ui text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
           >
-            <span className="text-sm leading-none">{expanded ? '⤡' : '⤢'}</span>
+            <span className="text-sm leading-none">{expanded ? '⤢' : '⤡'}</span>
           </button>
           {/* CRN-4 SPINE 4 (ruling 10): the ☰ session list is gone — the
               right-rail library is the browser; this is a plain title now */}
