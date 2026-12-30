@@ -1,11 +1,8 @@
 import { clipboard, shell } from 'electron'
 import { exec } from 'child_process'
-import { existsSync } from 'fs'
-import { fileURLToPath } from 'url'
 import { IPC } from '@shared/ipc'
 import type { NotificationPayload } from '@shared/types'
 import type { ToolSpec } from './ToolRegistry'
-import { resolveUserPath } from '../userPaths'
 import { captureScreenToFile } from '../screen'
 import type { SystemStatsService } from '../SystemStatsService'
 import type { CommandService } from '../CommandService'
@@ -230,38 +227,6 @@ export function systemTools(
       run: async (a) => {
         const action = String(a.action)
         return action === 'stop' ? media.stop() : media.control(action)
-      }
-    },
-    {
-      def: {
-        name: 'url_open',
-        description:
-          'Open a web URL (http/https) in the default browser. For a LOCAL file or folder, prefer open_path — but this tool will also accept a local path or file:// URL and open it.',
-        inputSchema: {
-          type: 'object',
-          properties: { url: { type: 'string' } },
-          required: ['url']
-        },
-        sensitive: false
-      },
-      summary: (a) => String(a.url ?? ''),
-      run: async (a) => {
-        const raw = String(a.url).trim()
-        if (/^https?:\/\//i.test(raw)) {
-          await shell.openExternal(raw)
-          return `Opened ${raw}`
-        }
-        // tolerate a local file/folder or file:// URL — models often reach
-        // for url_open to preview something they just created
-        if (/^file:\/\//i.test(raw) || /^[a-zA-Z]:[\\/]/.test(raw) || /[\\/]/.test(raw)) {
-          const path = /^file:\/\//i.test(raw) ? fileURLToPath(raw) : raw
-          const target = resolveUserPath(path)
-          if (!existsSync(target)) throw new Error(`Nothing exists at ${target}`)
-          const err = await shell.openPath(target)
-          if (err) throw new Error(`Couldn't open ${target}: ${err}`)
-          return `Opened ${target}`
-        }
-        throw new Error('Provide an http(s) URL, or a local file path (or use open_path)')
       }
     },
     {

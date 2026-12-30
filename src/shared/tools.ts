@@ -40,7 +40,7 @@ export const TOOL_GROUPS: ToolGroupMeta[] = [
 export const TOOL_GROUP_MEMBERS: Record<string, ToolGroupId> = {
   // ── core: apps · media · system control · terminal ──
   app_open: 'core', app_close: 'core', app_list: 'core', play_youtube: 'core',
-  media_control: 'core', url_open: 'core', open_path: 'core', sound: 'core',
+  media_control: 'core', open_path: 'core', sound: 'core',
   brightness: 'core', wifi: 'core', bluetooth: 'core', system_stats: 'core',
   get_time: 'core', screenshot: 'core', clipboard_read: 'core', clipboard_write: 'core',
   terminal_run: 'core', run_command: 'core',

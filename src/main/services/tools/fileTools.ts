@@ -129,7 +129,7 @@ export const fileTools: ToolSpec[] = [
     def: {
       name: 'open_path',
       description:
-        'Open a local file or folder with its default handler — an .html file opens in the browser, a .txt/.md in the editor, a folder in File Explorer. Use THIS to preview or open a file or folder you just created (NOT url_open, which is only for web http(s) links, and NOT app_open, which is only for installed apps). Accepts relative paths like "Desktop/snake_game/index.html" or "~/…".',
+        'Open a local file or folder with its default handler — an .html file opens in the browser, a .txt/.md in the editor, a folder in File Explorer. Use THIS to preview or open a file or folder you just created (NOT app_open, which is only for installed apps; web http(s) links go to browser_goto). Accepts relative paths like "Desktop/snake_game/index.html" or "~/…".',
       inputSchema: {
         type: 'object',
         properties: { path: { type: 'string', description: 'File or folder path' } },
