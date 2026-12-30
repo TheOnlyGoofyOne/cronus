@@ -10,7 +10,7 @@ import { useNotificationStore } from '@/core/stores/useNotificationStore'
 import { MicButton } from '@/features/voice/MicButton'
 import { widgets } from '@/features/avatar/stage/widgets'
 import { ToolCard } from './ToolCard'
-import { CardFrame } from './CardFrame'
+import { CardFrame, parseCardSummary } from './CardFrame'
 import { ApprovalCard } from './ApprovalCard'
 import { AttachmentChips } from './AttachmentChips'
 import { LIBRARY_W, LIBRARY_W_EXPANDED } from './SessionLibrary'
@@ -405,6 +405,7 @@ export function ChatPanel(): React.JSX.Element {
               .filter(
                 (m, i) =>
                   m.tool ||
+                  m.card ||
                   m.content !== '' ||
                   (m.attachments?.length ?? 0) > 0 ||
                   (i === messages.length - 1 && busy)
@@ -419,8 +420,19 @@ export function ChatPanel(): React.JSX.Element {
                   >
                     <ToolCard tool={m.tool} />
                     {m.tool.name === 'show_card' && m.tool.status === 'ok' && (
-                      <CardFrame tool={m.tool} />
+                      <CardFrame card={parseCardSummary(m.tool.summary)} />
                     )}
+                  </motion.div>
+                ) : m.card ? (
+                  // CRN-9 M1: persisted card — survives reloads, re-renders from
+                  // the file on disk at its original position in the transcript
+                  <motion.div
+                    key={m.id}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.25 }}
+                  >
+                    <CardFrame card={m.card} />
                   </motion.div>
                 ) : (
               <motion.div

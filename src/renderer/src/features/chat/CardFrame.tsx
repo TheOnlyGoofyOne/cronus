@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { UIMessage } from '@/core/stores/useAssistantStore'
 import type { CardLoadResult } from '@shared/tools'
 import { Markdown } from '@/shared/ui/Markdown'
 
@@ -34,8 +33,14 @@ const KIND_ICON: Record<string, string> = {
   html: '◫', image: '▣', audio: '♪', pdf: '▤', markdown: '¶', sheet: '⊞', file: '⎘'
 }
 
-/** split the tool summary: "title | path" → {title, path} ('|' illegal in Win paths) */
-function parseSummary(summary: string): { title?: string; path: string } {
+/** what the frame needs: a title (optional) and the file's path */
+export interface CardRef {
+  title?: string
+  path: string
+}
+
+/** split a LIVE tool summary: "title | path" → {title, path} ('|' illegal in Win paths) */
+export function parseCardSummary(summary: string): CardRef {
   const i = summary.indexOf('|')
   if (i === -1) return { path: summary.trim() }
   return { title: summary.slice(0, i).trim() || undefined, path: summary.slice(i + 1).trim() }
@@ -73,8 +78,8 @@ function useElementWidth<T extends HTMLElement>(ref: React.RefObject<T | null>):
   return w
 }
 
-export function CardFrame({ tool }: { tool: NonNullable<UIMessage['tool']> }): React.JSX.Element {
-  const { path, title } = parseSummary(tool.summary)
+export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
+  const { path, title } = card
   const [result, setResult] = useState<CardLoadResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [contentH, setContentH] = useState(DEFAULT_CARD_H) // reported inner height (design px)

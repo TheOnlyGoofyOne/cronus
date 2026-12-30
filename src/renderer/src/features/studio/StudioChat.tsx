@@ -7,6 +7,7 @@ import { useVoiceStore } from '@/features/voice/useVoiceStore'
 import { useNotificationStore } from '@/core/stores/useNotificationStore'
 import { MicButton } from '@/features/voice/MicButton'
 import { ToolCard } from '@/features/chat/ToolCard'
+import { CardFrame } from '@/features/chat/CardFrame'
 import { ApprovalCard } from '@/features/chat/ApprovalCard'
 import { SessionList } from '@/features/chat/SessionList'
 import { AttachmentChips } from '@/features/chat/AttachmentChips'
@@ -158,6 +159,7 @@ export function StudioChat(): React.JSX.Element {
             .filter(
               (m, i) =>
                 m.tool ||
+                m.card ||
                 m.content !== '' ||
                 (m.attachments?.length ?? 0) > 0 ||
                 (i === messages.length - 1 && busy)
@@ -171,6 +173,15 @@ export function StudioChat(): React.JSX.Element {
                   transition={{ duration: 0.25 }}
                 >
                   <ToolCard tool={m.tool} />
+                </motion.div>
+              ) : m.card ? (
+                <motion.div
+                  key={m.id}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.25 }}
+                >
+                  <CardFrame card={m.card} />
                 </motion.div>
               ) : (
                 <motion.div

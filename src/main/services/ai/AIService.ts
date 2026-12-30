@@ -979,6 +979,19 @@ export class AIService {
         this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'ok', summary, agent })
         this.memory.audit(call.name, summary, 'ok')
         ctx.ledger?.record({ callId: call.id, tool: call.name, summary, status: 'ok', at: Date.now() })
+        // CRN-9 M1: a successful show_card becomes part of the TRANSCRIPT —
+        // persisted as a 'card' row so the visual survives reloads at its
+        // position. Persistence failure must never break the turn.
+        if (call.name === 'show_card') {
+          try {
+            const envelope = JSON.parse(result) as { type?: string }
+            if (envelope.type === 'cronus-card') {
+              this.memory.appendCard(envelope as Parameters<MemoryService['appendCard']>[0])
+            }
+          } catch (err) {
+            console.warn('[crn-9] show_card envelope not persistable:', err)
+          }
+        }
         outcomes.push({ id: call.id, name: call.name, result })
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)

@@ -65,6 +65,11 @@ export interface ChatMessage {
   handoffSummary?: string
   /** plaintext .md export path for this compaction (Explorer link) */
   handoffPath?: string
+  /** CRN-9 M1: a persisted show_card envelope — the visual card is part of
+   *  the transcript and survives reloads (the file on disk is the truth;
+   *  this row says WHERE it was shown). Empty content, never sent to the
+   *  model (the empty-content filter drops it). */
+  card?: import('./tools').CardEnvelope
 }
 
 /** law 4's locked one-liner — the compaction notice's visible text. Shared

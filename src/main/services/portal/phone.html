@@ -573,11 +573,15 @@
   }
   function renderMessages(msgs){
     chatEl.innerHTML='';
-    historyMsgs=(msgs||[]).filter(function(m){ return m.role==='user'||m.role==='assistant'; })
+    // CRN-9 M1: persisted show_card rows (role assistant, empty content, m.card)
+    // are skipped until the portal lane grows a card renderer (BUILD-7) — and
+    // they must NEVER ride into the portal's model history as empty strings.
+    historyMsgs=(msgs||[]).filter(function(m){ return (m.role==='user'||m.role==='assistant') && !m.card; })
       .map(function(m){ return {role:m.role,content:m.content||''}; });
     msgs.forEach(function(m){
       if(m.role==='user'){ var u=addMsg('user'); u.textContent=m.content; }
       else if(m.role==='assistant'){
+        if(!(m.content||'').trim() && !m.usage) return; // card row / empty marker
         var b=addMsg('bot'); b.innerHTML=md(m.content||'');
         if(m.usage){
           var r=document.createElement('div'); r.className='receipt';

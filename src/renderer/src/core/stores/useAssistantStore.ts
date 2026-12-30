@@ -84,6 +84,8 @@ export interface UIMessage extends ChatMessage {
   /** the summary itself — rendered ONLY in the ✉ popup, never as chat text
    *  (Alan's ruling 2026-12-28 v2: the card carries the one-liner + icon) */
   handoffSummary?: string
+  /** CRN-9 M1: a persisted show_card visual (survives reloads) */
+  card?: import('@shared/tools').CardEnvelope
   /** tool-activity card rather than a chat bubble */
   tool?: {
     callId: string

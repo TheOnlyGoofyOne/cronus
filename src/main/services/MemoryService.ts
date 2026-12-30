@@ -147,7 +147,7 @@ export class MemoryService {
         content: string
         usage_json: string | null
       }[]
-      return rows.map((r) => {
+      return rows.map((r): ChatMessage | null => {
         // HANDOFF-ARCHIVE: a persisted compaction marker — mapped back to the
         // notice shape (one-liner + its own summary/archive path) so the ✉
         // survives restarts AT ITS POSITION in the transcript
@@ -166,6 +166,16 @@ export class MemoryService {
             ...(payload.archivePath ? { handoffPath: payload.archivePath } : {})
           }
         }
+        // CRN-9 M1: a persisted show_card — mapped back to its envelope so the
+        // visual card survives reloads AT ITS POSITION in the transcript
+        if (r.role === 'card') {
+          try {
+            const envelope = JSON.parse(decryptText(r.content)) as NonNullable<ChatMessage['card']>
+            return { role: 'assistant' as const, content: '', card: envelope }
+          } catch {
+            return null // corrupt card row — dropped, filtered below
+          }
+        }
         const msg: ChatMessage = { role: r.role as ChatMessage['role'], content: decryptText(r.content) }
         if (r.usage_json) {
           try {
@@ -175,7 +185,7 @@ export class MemoryService {
           }
         }
         return msg
-      })
+      }).filter((m): m is ChatMessage => m !== null)
     }
     return this.json.messages
   }
@@ -275,6 +285,27 @@ export class MemoryService {
     } catch (err) {
       console.error('[memory] handoff archive write failed:', err)
       return undefined
+    }
+  }
+
+  /** CRN-9 M1: persist a show_card envelope as a 'card' row — the visual card
+   *  is part of the transcript and survives reloads at its position. Never
+   *  throws: a persistence failure must never break the turn. */
+  appendCard(envelope: NonNullable<ChatMessage['card']>): void {
+    const now = new Date().toISOString()
+    try {
+      if (this.db) {
+        this.db
+          .prepare(
+            'INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)'
+          )
+          .run(this.conversationId, 'card', encryptText(JSON.stringify(envelope)), now)
+        this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, this.conversationId)
+        return
+      }
+      this.json.messages.push({ role: 'assistant', content: '', card: envelope })
+    } catch (err) {
+      console.warn('[crn-9] card persistence failed:', err)
     }
   }
 
