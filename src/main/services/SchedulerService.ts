@@ -1,5 +1,6 @@
-import { app, BrowserWindow, Notification } from 'electron'
+import { BrowserWindow, Notification } from 'electron'
 import { join } from 'path'
+import { dataHome } from './dataPaths'
 
 interface SqliteDatabase {
   exec(sql: string): void
@@ -79,7 +80,7 @@ export class SchedulerService {
   }
 
   async init(): Promise<void> {
-    const dir = app.getPath('userData')
+    const dir = dataHome() // CRN-19: organs live in the Cronus home, not the profile
     try {
       const sqlite = (await import('node:sqlite')) as unknown as {
         DatabaseSync: new (path: string) => SqliteDatabase

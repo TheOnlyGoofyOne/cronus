@@ -1,4 +1,4 @@
-import { WebContentsView, session, shell, app, type BrowserWindow, type WebContents } from 'electron'
+import { WebContentsView, session, shell, type BrowserWindow, type WebContents } from 'electron'
 import { readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import {
@@ -8,6 +8,7 @@ import {
   type BrowserTabInfo
 } from '@shared/ipc'
 import type { SettingsService } from '../SettingsService'
+import { cronusRoot } from '../dataPaths'
 
 /**
  * CRN-12 — the embedded browser engine: TABS of WebContentsViews living in the
@@ -518,7 +519,7 @@ export class BrowserPanelService {
   // ── tab persistence (Alan: "pages were not saved" across restart) ──
 
   private get tabsFile(): string {
-    return join(app.getPath('userData'), 'cronus-browser-tabs.json')
+    return join(cronusRoot(), 'cronus-browser-tabs.json') // CRN-19: tab state is an organ
   }
 
   private suppressPersist = false

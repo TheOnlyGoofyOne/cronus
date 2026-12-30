@@ -18,11 +18,18 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# secrets / local config (API keys live in %APPDATA%\COSMOS, never in-repo,
+# secrets / local config (API keys live in the data home, never in-repo,
 # but guard against any local env files)
 .env
 .env.*
 !.env.example
+
+# CRN-19 data home — organs live at the Cronus root, never ride a push
+databases/
+eunomia/
+user-skills/
+compaction-handoffs/
+cronus-browser-tabs.json
 
 # editor / OS
 .DS_Store

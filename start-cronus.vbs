@@ -19,7 +19,7 @@
 
 Set sh = CreateObject("WScript.Shell")
 Set oEnv = sh.Environment("Process")
-sh.CurrentDirectory = "D:\WorkingOnAI\cosmos_assistant"
+sh.CurrentDirectory = "D:\Running_Tools\cronus"
 Set http = CreateObject("MSXML2.XMLHTTP")
 
 ' True when url answers 200 (synchronous probe; connection errors = down)
@@ -104,7 +104,7 @@ If Not HttpUp("http://127.0.0.1:8002/health") Then
     kLogPath = FreshLog("C:\temp\kokoro.log")
     oEnv("WT_SESSION") = ""
     oEnv("WT_PROFILE_ID") = ""
-    sh.CurrentDirectory = "D:\WorkingOnAI\cosmos_assistant\services"
+    sh.CurrentDirectory = "D:\Running_Tools\cronus\services"
     ' /S + outer quote pair: cmd strips the FIRST+LAST quote pair and keeps the
     ' inner ones verbatim. Without /S the quoted exe path gets mangled into one
     ' unrecognized command token and the launch dies silent (found 2026-12-26:

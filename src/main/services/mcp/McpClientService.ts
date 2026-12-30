@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { app, type BrowserWindow } from 'electron'
 import type { McpPeerInfo } from '@shared/types'
 import type { ToolDef } from '@shared/tools'
+import { dataHome, cronusRoot } from '../dataPaths'
 
 /**
  * The MCP layer — Cronus speaks MCP to every other tool on the machine.
@@ -81,22 +82,26 @@ export class McpClientService {
   private win: BrowserWindow | null = null
 
   constructor() {
-    this.file = join(app.getPath('userData'), 'mcp.json')
+    this.file = join(dataHome(), 'mcp.json') // CRN-19: organs live in the Cronus home
     this.load()
   }
   private file: string
 
   // ── persistence ────────────────────────────────────────────────────────────
 
-  /** first-run tenants — CORE peers first (body parts: hands, future eyes), then guests */
-  private static DEFAULT_PEERS: McpPeer[] = [
+  /** first-run tenants — CORE peers first (body parts: hands, future eyes), then guests.
+   *  CRN-19: hands paths derive from the app root, so a home move can never
+   *  strand the body part with a stale absolute path again. */
+  private static defaultPeers(): McpPeer[] {
+    const handsDir = join(cronusRoot(), 'services', 'hands')
+    return [
     {
       id: 'hands',
       name: 'Hands',
       transport: 'stdio',
       core: true,
-      command: 'C:\\Users\\TGO\\AppData\\Local\\Programs\\Python\\Python313\\python.exe D:\\WorkingOnAI\\cosmos_assistant\\services\\hands\\hands_server.py',
-      cwd: 'D:\\WorkingOnAI\\cosmos_assistant\\services\\hands'
+      command: 'C:\\Users\\TGO\\AppData\\Local\\Programs\\Python\\Python313\\python.exe ' + join(handsDir, 'hands_server.py'),
+      cwd: handsDir
     },
     {
       id: 'taskboard',
@@ -111,7 +116,8 @@ export class McpClientService {
       transport: 'http',
       url: 'http://127.0.0.1:8000/mcp'
     }
-  ]
+    ]
+  }
 
   private load(): void {
     let loaded: McpPeer[] = []
@@ -125,7 +131,7 @@ export class McpClientService {
     }
     // seed missing tenants EVERY boot, not just first run: an empty file used to
     // stick forever (e.g. after a kill-the-tree restart persisted a cleared map)
-    for (const def of McpClientService.DEFAULT_PEERS) {
+    for (const def of McpClientService.defaultPeers()) {
       const existing = loaded.find((p) => p.id === def.id)
       // an explicit remove persists `enabled: false` — respect it; a missing
       // or partial entry gets refreshed from the defaults
@@ -140,7 +146,7 @@ export class McpClientService {
 
   private persist(): void {
     try {
-      mkdirSync(app.getPath('userData'), { recursive: true })
+      mkdirSync(dataHome(), { recursive: true })
       writeFileSync(this.file, JSON.stringify({ peers: [...this.peers.values()] }, null, 2))
     } catch {
       /* disk trouble shouldn't take the app down */
@@ -176,7 +182,7 @@ export class McpClientService {
   async remove(id: string): Promise<void> {
     // core peers are never removed — Remove degrades to Disable (hidden from
     // the model, config kept). The family doesn't lose body parts.
-    const def = McpClientService.DEFAULT_PEERS.find((d) => d.id === id)
+    const def = McpClientService.defaultPeers().find((d) => d.id === id)
     if (def?.core) {
       this.peers.set(id, { ...def, enabled: false })
       this.persist()

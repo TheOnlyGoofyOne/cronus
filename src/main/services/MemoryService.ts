@@ -1,4 +1,3 @@
-import { app } from 'electron'
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import type {
@@ -11,6 +10,7 @@ import type {
 } from '@shared/types'
 import { COMPACT_NOTICE } from '@shared/types'
 import { decryptText, encryptText } from './secureText'
+import { dataHome, cronusRoot } from './dataPaths'
 import { cosine, type EmbeddingService } from './EmbeddingService'
 
 interface SqliteDatabase {
@@ -51,7 +51,7 @@ export class MemoryService {
   constructor(private readonly embeddings: EmbeddingService) {}
 
   async init(): Promise<void> {
-    const dir = app.getPath('userData')
+    const dir = dataHome() // CRN-19: organs live in the Cronus home, not the profile
     try {
       const sqlite = (await import('node:sqlite')) as unknown as {
         DatabaseSync: new (path: string) => SqliteDatabase
@@ -262,7 +262,7 @@ export class MemoryService {
 
   /** HANDOFF-ARCHIVE: directory where plaintext handoff exports live */
   handoffDir(): string {
-    return join(app.getPath('userData'), 'compaction-handoffs')
+    return join(cronusRoot(), 'compaction-handoffs')
   }
 
   /** HANDOFF-ARCHIVE: write the summary to <handoffDir>/YYYY-MM-DD-HHmm-session-<id>.md.

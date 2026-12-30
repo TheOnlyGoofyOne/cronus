@@ -1,14 +1,17 @@
 import { app } from 'electron'
 import { cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join, normalize } from 'node:path'
+import { cronusRoot } from '../dataPaths'
 
 /**
  * Single source of truth for where skills live (CRN-8 storage revamp).
  *
  *   1. bundled defaults — the repo's `skills/` folder, shipped read-only with
  *      every install (dev: repo root; packaged: inside app.asar).
- *   2. user home — %APPDATA%\CRONUS\SKILLS (same app-data home as
- *      cronus-settings.json, pinned by app.setPath in index.ts). This is the
+ *   2. user home — <cronus root>\user-skills (CRN-19: the Cronus home owns
+ *      its organs; the Electron profile keeps only plumbing. NOT named
+ *      "SKILLS" — Windows is case-blind, so it would collide with the
+ *      bundled skills/ folder at the repo root). This is the
  *      folder Settings → "Open Skills Folder" opens for drop-in, and the only
  *      place she ever writes a new skill.
  *
@@ -20,9 +23,9 @@ import { join, normalize } from 'node:path'
  * (no resurrection of deleted examples, no re-migration).
  */
 
-/** the user's skills home — app-data, travels with the profile, ships nowhere */
+/** the user's skills home — lives in the Cronus home (CRN-19), ships nowhere */
 export function userSkillsFolder(): string {
-  return join(app.getPath('userData'), 'SKILLS')
+  return join(cronusRoot(), 'user-skills')
 }
 
 /** repo-shipped example skills (dev: project root; packaged: inside asar) */

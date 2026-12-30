@@ -1,9 +1,9 @@
-import { app } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join, dirname } from 'path'
 import { DEFAULT_SETTINGS, DEFAULT_PORTAL_SETTINGS, DEFAULT_VOICE_SETTINGS, voiceLanguageOf, type Settings } from '@shared/types'
 import { normalizePersonality } from '@shared/personality'
 import { decryptOrNull, encryptText, isEncrypted } from './secureText'
+import { dataHome } from './dataPaths'
 
 // NUKE (2026-12-28): the legacy provider apiKeys are gone — the only
 // safeStorage-managed secrets left are Model Library connection keys
@@ -48,7 +48,7 @@ export class SettingsService {
   private degraded = false
 
   constructor() {
-    this.file = join(app.getPath('userData'), 'cronus-settings.json')
+    this.file = join(dataHome(), 'cronus-settings.json') // CRN-19: organs live in the Cronus home
   }
 
   get(): Settings {

@@ -1,9 +1,9 @@
-import { app } from 'electron'
 import { readFileSync, writeFileSync, existsSync, renameSync } from 'fs'
 import { join } from 'path'
 import type { SecretCategory, SecretInput, SecretMeta } from '@shared/types'
 import { SECRET_CATEGORIES } from '@shared/types'
 import { decryptOrNull, encryptText, isEncrypted } from './secureText'
+import { dataHome } from './dataPaths'
 
 interface SqliteDatabase {
   exec(sql: string): void
@@ -65,7 +65,7 @@ export class SecretsService {
   private json: JsonStore = { secrets: [] }
 
   async init(): Promise<void> {
-    const dir = app.getPath('userData')
+    const dir = dataHome() // CRN-19: organs live in the Cronus home, not the profile
     try {
       const sqlite = (await import('node:sqlite')) as unknown as {
         DatabaseSync: new (path: string) => SqliteDatabase
