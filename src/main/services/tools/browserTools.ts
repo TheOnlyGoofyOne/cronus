@@ -221,7 +221,7 @@ export function browserTools(browser: BrowserService): ToolSpec[] {
       def: {
         name: 'browser_goto',
         description:
-          'Open a URL in CRONUS\'s built-in browser — in YOUR OWN dedicated agent tab (marked with a dot); the user\'s tabs are never touched, and the panel does NOT pop open on their screen (they open it themselves if they want to watch). USE SPARINGLY: only when the user explicitly asks you to visit/open/look at a specific page, or when web_search/web_fetch/research genuinely cannot answer and reading a real page is required. For simple questions, answer directly or search — do NOT browse.',
+          'Open a URL in CRONUS\'s built-in browser — in YOUR OWN dedicated agent tab (marked with a dot); the user\'s tabs are never touched, and the panel does NOT pop open on their screen (they open it themselves if they want to watch). USE SPARINGLY — two cases only: (1) the user asks you to OPEN / VISIT / GO TO a page, (2) the job is interactive (clicking, typing, logging in, forms) or web_fetch cannot get the content. If the user just wants data FROM a site ("check these stats from xyz.com"), use web_fetch on that URL instead — reading data is NOT browsing.',
         inputSchema: {
           type: 'object',
           properties: { url: { type: 'string' } },
