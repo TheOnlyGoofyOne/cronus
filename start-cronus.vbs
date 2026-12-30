@@ -1,6 +1,7 @@
 ' Start-Cronus sequence — fully idempotent.
 ' Probes BOTH services before launching anything:
-'   Cronus  = CDP debug port http://127.0.0.1:9224/json/version
+'   Cronus  = ANY known CDP debug port (9223/9224/9225) answering
+'             /json/version — see the zombie-socket lesson below
 '   Kokoro  = http://127.0.0.1:8002/health
 ' If a service already answers, it is left alone — no second instance.
 ' DECISION (Alan, 2026-12-29): the Kokoro :8002 sidecar launch block is BACK.
@@ -59,18 +60,36 @@ Function FreshLog(base)
     End If
 End Function
 
-' --- Cronus: start only if :9224 is not answering ---
-If Not HttpUp("http://127.0.0.1:9224/json/version") Then
+' --- Cronus: start only if NO instance is answering on any known CDP port ---
+' Zombie-socket lesson (2026-12-29, Alan's "it didn't come up" night): a dead
+' process can leak its LISTEN socket into the kernel — netstat shows a
+' LISTENING entry under a PID that no longer exists, bind() fails with 0x2740,
+' and ONLY a reboot clears it. 9223 was zombified 2026-12-22, 9224 the next
+' month-day. A fixed-port probe therefore BOTH double-launches next to a
+' healthy instance (running app sits on 9225, probe checks 9224, concludes
+' "down") AND cries "did not come up" at a perfectly healthy app whose CDP
+' bind failed on a zombie port. So: probe ALL known ports for liveness, and
+' pin the new instance's CDP to 9225 via CRONUS_CDP_PORT (the override
+' src/main/index.ts documents for exactly this). If 9225 ever joins the
+' zombie club, add the next port here and bump the pin.
+Function CronusUp()
+    CronusUp = HttpUp("http://127.0.0.1:9223/json/version") _
+             Or HttpUp("http://127.0.0.1:9224/json/version") _
+             Or HttpUp("http://127.0.0.1:9225/json/version")
+End Function
+
+If Not CronusUp() Then
     logPath = FreshLog("C:\temp\cronus.log")
     cmd = "%SystemRoot%\System32\cmd.exe /c npm run dev > """ & logPath & """ 2>&1"
     ' Launch fully detached with a blanked console env, so Windows Terminal
     ' never gets to claim the window.
     oEnv("WT_SESSION") = ""
     oEnv("WT_PROFILE_ID") = ""
+    oEnv("CRONUS_CDP_PORT") = "9225"
     sh.Run cmd, 0, False
     ' give vite + electron + CDP time to come up before we judge
     WScript.Sleep 12000
-    If Not HttpUp("http://127.0.0.1:9224/json/version") Then
+    If Not CronusUp() Then
         MsgBox "Cronus did not come up." & vbCrLf & vbCrLf & _
                "Log file:" & vbCrLf & logPath & vbCrLf & vbCrLf & _
                "Open it and look at the tail — the launcher is not failing quiet anymore.", _
