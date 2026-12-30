@@ -134,13 +134,13 @@ export class BrowserPanelService {
   /** create a tab and make it active. `land` loads the default page (panel UX);
    *  bare tabs (agent goto) skip the landing so nothing double-loads.
    *  `silent` skips the panel pop (boot-time tab restore must NOT grab the screen). */
-  newTab(url?: string, land = true, silent = false, owner: 'alan' | 'agent' = 'alan'): number {
+  newTab(url?: string, land = true, silent = false, owner: 'alan' | 'agent' = 'alan', noThrottle = false): number {
     if (!this.enabled) {
       console.warn('[browser-panel] newTab ignored — browser.enabled is off')
       return -1
     }
     const id = ++this.seq
-    const view = this.createView(id)
+    const view = this.createView(id, noThrottle ? { backgroundThrottling: false } : undefined)
     this.tabs.push({ id, view, owner })
     this.activeId = id
     // a split pane that lost its right tab back to single mode
@@ -242,8 +242,10 @@ export class BrowserPanelService {
     // SILENT (Alan 2026-12-30: "blueprinting shouldn't bring up a chrome
     // window") — agent browsing never pops the panel on Alan's screen; her
     // tab exists with the accent dot, and HE opens the globe if he wants to
-    // watch her work.
-    const id = this.newTab(undefined, false, true, 'agent')
+    // watch her work. backgroundThrottling stays OFF for the agent tab so
+    // capturePage() works while the panel is hidden (detached views do not
+    // paint — battery F caught empty screenshots otherwise).
+    const id = this.newTab(undefined, false, true, 'agent', true)
     const tab = this.tabs.find((t) => t.id === id)
     if (!tab) throw new Error('browser engine is disabled (browser.enabled is off)')
     // explicit "open it for me to see" — pop the panel with her tab focused

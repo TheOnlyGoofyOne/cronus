@@ -223,6 +223,11 @@ export class BrowserService {
     await fs.mkdir(dir, { recursive: true })
     const file = join(dir, `browser-${new Date().toISOString().replace(/[:.]/g, '-')}.png`)
     const image = await wc.capturePage()
+    if (image.isEmpty()) {
+      // never fail quiet (house rule): an empty capture means the view is not
+      // painting — tell the truth instead of saving a 0-byte PNG
+      throw new Error('page capture came back empty (view not painting) — retry or open the panel once')
+    }
     await fs.writeFile(file, image.toPNG())
     return `Saved page screenshot: ${file}`
   }
