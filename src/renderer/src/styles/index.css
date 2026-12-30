@@ -80,13 +80,13 @@ body {
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-/* Thinner variant for the expanded chat dock — Alan 2026-12-30: less tint AND
-   much less blur so the orb behind doesn't smear into a glow (the 72%/24px
-   recipe was too heavy at w-[min(1080px,92vw)]). */
+/* Expanded chat dock variant — Alan 2026-12-30: window surface fully
+   transparent (0 tint, no blur) so the orb reads clean; readability comes
+   from the message bubbles themselves. */
 .glass-thin {
-  background: color-mix(in srgb, var(--bg-elevated) 22%, transparent);
-  backdrop-filter: blur(8px) saturate(120%);
-  -webkit-backdrop-filter: blur(8px) saturate(120%);
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .glass-hover {
