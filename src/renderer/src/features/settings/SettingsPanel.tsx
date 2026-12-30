@@ -97,7 +97,7 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     id: 'howto',
     label: 'House Vocabulary',
     icon: '✎',
-    desc: 'How to talk to CRONUS — trigger words, disciplines & where things live'
+    desc: 'How to talk to CRONUS — trigger words & disciplines'
   }
 ]
 
@@ -2812,7 +2812,7 @@ export function SettingsPanel(): React.JSX.Element {
                             House Vocabulary
                           </h3>
                           <p className="mt-0.5 font-ui text-[11px] text-dim">
-                            How to talk to CRONUS — trigger words, disciplines & where things live
+                            How to talk to CRONUS — trigger words & disciplines
                           </p>
                         </div>
                       </div>
