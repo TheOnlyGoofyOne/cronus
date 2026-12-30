@@ -1,7 +1,7 @@
-import { app } from 'electron'
 import { appendFileSync, mkdirSync, readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import type { UsageMonth } from '@shared/types'
+import { dataHome } from './dataPaths'
 
 export type { UsageMonth }
 
@@ -9,7 +9,7 @@ export type { UsageMonth }
  * USAGE-CARD (Alan, 2026-12-30 blueprint, decisions locked in
  * board-docs CRN\CRN-usage-card-vision.md): a monthly token ledger.
  *
- * ONE line per finished turn in `%APPDATA%\CRONUS\usage-ledgers\
+ * ONE line per finished turn in `cronus\databases\usage-ledgers\
  * usage-YYYY-MM.jsonl`. The month IS the filename, so rotation is free —
  * on the 1st the writer simply starts a new file; old months stay for the
  * card's month bar graph. A month the app never ran has no file, and that
@@ -20,7 +20,7 @@ export type { UsageMonth }
  */
 export class UsageLedgerService {
   private get dir(): string {
-    return join(app.getPath('appData'), 'CRONUS', 'usage-ledgers')
+    return join(dataHome(), 'usage-ledgers')
   }
 
   /** Append one finished turn's usage to this month's ledger. Never throws —
