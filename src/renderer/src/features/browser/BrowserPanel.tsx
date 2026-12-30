@@ -236,6 +236,23 @@ export function BrowserPanel(): React.JSX.Element {
             +
           </button>
           <div className="flex-1" />
+          {/* escape hatch (Alan: "open current tab in Chrome Desktop") — the
+              real Chrome mark, riding next to the close X */}
+          <button
+            onClick={() => void window.cronus.app.openExternal(nav?.url || homeUrl)}
+            title="Open current tab in Chrome Desktop"
+            className={navBtn}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+              {/* three wedges: red top, green lower-left, yellow lower-right */}
+              <path d="M12 12 L20.66 7 A10 10 0 0 0 3.34 7 Z" fill="#EA4335" />
+              <path d="M12 12 L3.34 7 A10 10 0 0 0 12 22 Z" fill="#34A853" />
+              <path d="M12 12 L12 22 A10 10 0 0 0 20.66 7 Z" fill="#FBBC05" />
+              {/* white gap + blue core */}
+              <circle cx="12" cy="12" r="5.3" fill="#fff" />
+              <circle cx="12" cy="12" r="4.4" fill="#4285F4" />
+            </svg>
+          </button>
           {/* close — TOP RIGHT of the panel window, one level above the address
               bar (Alan's ruling: "up one level" from the chrome row) */}
           <button
