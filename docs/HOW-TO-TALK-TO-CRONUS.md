@@ -1,6 +1,6 @@
 # How to Talk to Cronus — the house vocabulary
 
-A reference for anyone steering Cronus and her harness properly.
+A reference for anyone steering Cronus and its harness properly.
 Plain words only — no glyph decorations in messages, docs, or interface
 copy.
 
@@ -10,8 +10,8 @@ copy.
 
 Cronus is a desktop AI assistant with a main window (chat, cards, an
 internal browser), a portal for phone access, an internal calendar and
-scheduler, skills, and connected peers. She is built and tuned through
-conversation with her operator.
+scheduler, skills, and connected peers. It is built and tuned through
+conversation with its operator.
 
 ---
 
@@ -62,23 +62,23 @@ These are the words that move a build. Everything else is conversation.
   and how to use it.
 - **Trigger** — the phrase that makes the agent reach for a tool. Example:
   asking Cronus to "open" or "check" a web page fires the internal
-  browser panel; asking her to "show" something in chat displays it as a
+  browser panel; asking it to "show" something in chat displays it as a
   card. If a trigger misfires, the fix is in the prompt or the skill —
   not in blaming the user.
 
 ## Internal behaviors worth knowing
 
 - **Internal browser** — the browser button opens the built-in browser
-  panel (tabs, split view, home button). Cronus drives her own tab only;
-  she never touches the operator's real browser for research.
+  panel (tabs, split view, home button). Cronus drives its own tab only;
+  it never touches the operator's real browser for research.
 - **Cards** — the card kit: usage (monthly tokens plus a hover bar
   graph), GPU (with an in-card toggle for the motherboard graphics),
   weather (unit toggle in the card), calendar (upcoming and last events
   only; tap opens the month grid). Card settings enable/disable and
   drag-order them; order persists.
 - **Show card** — when Cronus builds something (a page, a doc, a render),
-  she displays it in a persistent card in the chat, with a fullscreen
-  button and a path to the folder it lives in.
+  it displays the result in a persistent card in the chat, with a
+  fullscreen button and a path to the folder the file lives in.
 - **Calendar and scheduler** — events live in the schedules store; the
   scheduler fires them and receipts every fire. New events can be added
   by asking in chat.
@@ -91,10 +91,10 @@ These are the words that move a build. Everything else is conversation.
 - **BUILD-** — product builds. **OPS-** — operations and infrastructure.
 - **CONSULT-** — client work.
 
-## Talking to her, the short version
+## Talking to Cronus, the short version
 
-Ask plainly and she picks the right hook: "check these stats on
-xyz.com" she reads in her tab; "open it" she opens the browser panel;
-"show me what you built" she puts it in a card. If she guesses wrong,
-say which lane you meant — and if the same wrong guess happens twice,
-it gets a ticket for a prompt fix. That is the whole system.
+Ask plainly and Cronus picks the right tool: "check these stats on
+xyz.com" it reads in its tab; "open it" it opens the browser panel;
+"show me what you built" it puts the result in a card. If it guesses
+wrong, say which lane you meant — and if the same wrong guess happens
+twice, it gets a ticket for a prompt fix. That is the whole system.
