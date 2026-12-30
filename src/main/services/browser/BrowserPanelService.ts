@@ -281,40 +281,32 @@ export class BrowserPanelService {
     }
   }
 
-  /** Capture a tab's page even when the panel is HIDDEN (view detached —
-   *  a detached view never composites, so capturePage returns empty).
-   *  Temporarily attaches the view OFF-SCREEN (-20000px) long enough to
-   *  composite a frame, captures, then restores the previous attach state.
-   *  Battery F: silent agent screenshots must work without popping the panel. */
+  /** Capture a tab's page. The view MUST be attached with real bounds —
+   *  detached or off-screen views never composite (verified: capturePage
+   *  returns empty for both). Callers that capture while the panel is hidden
+   *  must requestPanelVisible() + waitForPanelBounds() first (the screenshot
+   *  path does — Alan's ruling: when she works in the browser he WATCHES). */
   async captureTab(tabId: number | null): Promise<import('electron').NativeImage> {
-    const win = this.getWindow()
     const tab = tabId != null ? this.tabs.find((t) => t.id === tabId) : this.tabs.find((t) => t.id === this.activeId)
     if (!tab) throw new Error('captureTab: no such tab')
-    let attachedNow = false
-    if (win && !win.isDestroyed() && !win.contentView.children.includes(tab.view)) {
-      win.contentView.addChildView(tab.view)
-      tab.view.setBounds({ x: -20000, y: 0, width: 1280, height: 800 })
-      attachedNow = true
-      // give the compositor a couple of frames to paint the off-screen view
-      await new Promise((r) => setTimeout(r, 350))
-    }
-    try {
-      const img = await tab.view.webContents.capturePage()
-      return img
-    } finally {
-      if (attachedNow) {
-        // restore: detach again unless the engine considers it attached-active
-        try {
-          if (!win || win.isDestroyed()) throw new Error('gone')
-          const active = this.tabs.find((t) => t.id === this.activeId)
-          const secondary = this.splitSecondaryId != null ? this.tabs.find((t) => t.id === this.splitSecondaryId) : null
-          const shouldBeAttached = tab === active || tab === secondary
-          if (!shouldBeAttached && win.contentView.children.includes(tab.view)) {
-            win.contentView.removeChildView(tab.view)
-          }
-        } catch { /* window gone — view dies with it */ }
-      }
-    }
+    return tab.view.webContents.capturePage()
+  }
+
+  /** Resolve once the renderer has pushed real panel bounds (panel visible
+   *  and the active view attached at a real rect), or reject after ms. */
+  waitForPanelBounds(ms = 3000): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const t0 = Date.now()
+      const iv = setInterval(() => {
+        if (this.lastPanelRect && this.lastPanelRect.width > 0 && this.lastPanelRect.height > 0) {
+          clearInterval(iv)
+          resolve()
+        } else if (Date.now() - t0 > ms) {
+          clearInterval(iv)
+          reject(new Error('panel bounds never arrived'))
+        }
+      }, 100)
+    })
   }
 
   /** tell the renderer to show the panel (agent-browsing transparency) */
@@ -408,7 +400,10 @@ export class BrowserPanelService {
    * Track the panel rect. Applied to the ACTIVE view only. `null` detaches
    * (panel hidden) WITHOUT destroying — pages survive an open/close cycle.
    */
+  private lastPanelRect: BrowserPanelBounds | null = null
+
   setBounds(rect: BrowserPanelBounds | null): void {
+    this.lastPanelRect = rect
     const win = this.getWindow()
     if (!win || win.isDestroyed()) return
     const active = this.tabs.find((t) => t.id === this.activeId)

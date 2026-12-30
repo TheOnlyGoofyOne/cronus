@@ -218,12 +218,16 @@ export class BrowserService {
   }
 
   async screenshot(): Promise<string> {
-    const wc = this.page()
+    this.page() // ensures the agent tab exists and is active
+    // A hidden panel's view never composites (detached = empty capture, and
+    // off-screen attach is culled — both verified). So the screenshot path
+    // OPENS the panel first — Alan's ruling: when she works in the browser
+    // he is supposed to be able to WATCH.
+    this.panel.requestPanelVisible()
+    await this.panel.waitForPanelBounds(3000)
     const dir = join(app.getPath('pictures'), 'CRONUS Screenshots')
     await fs.mkdir(dir, { recursive: true })
     const file = join(dir, `browser-${new Date().toISOString().replace(/[:.]/g, '-')}.png`)
-    // capture via the engine: works even with the panel hidden (temp
-    // off-screen attach + composite wait — detached views never paint)
     const image = await this.panel.captureTab(null)
     if (image.isEmpty()) {
       // never fail quiet (house rule): an empty capture means the view is not
