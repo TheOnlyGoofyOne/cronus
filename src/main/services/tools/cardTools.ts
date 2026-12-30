@@ -65,7 +65,14 @@ export const cardTools: ToolSpec[] = [
       },
       sensitive: false
     },
-    summary: (a) => String(a.path ?? ''),
+    // "title | path" — '|' is ILLEGAL in Windows filenames, so the first pipe
+    // is an unambiguous separator; the renderer's CardFrame splits it back.
+    // No title → bare path.
+    summary: (a) => {
+      const path = String(a.path ?? '')
+      const title = String(a.title ?? '').trim()
+      return title ? `${title} | ${path}` : path
+    },
     run: async (a, ctx) => {
       const raw = String(a.path ?? '').trim()
       if (!raw) return 'Error: show_card needs a path. Write the file first, then pass its path.'

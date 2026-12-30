@@ -10,6 +10,7 @@ import { useNotificationStore } from '@/core/stores/useNotificationStore'
 import { MicButton } from '@/features/voice/MicButton'
 import { widgets } from '@/features/avatar/stage/widgets'
 import { ToolCard } from './ToolCard'
+import { CardFrame } from './CardFrame'
 import { ApprovalCard } from './ApprovalCard'
 import { AttachmentChips } from './AttachmentChips'
 import { LIBRARY_W, LIBRARY_W_EXPANDED } from './SessionLibrary'
@@ -417,6 +418,9 @@ export function ChatPanel(): React.JSX.Element {
                     transition={{ duration: 0.25 }}
                   >
                     <ToolCard tool={m.tool} />
+                    {m.tool.name === 'show_card' && m.tool.status === 'ok' && (
+                      <CardFrame tool={m.tool} />
+                    )}
                   </motion.div>
                 ) : (
               <motion.div
