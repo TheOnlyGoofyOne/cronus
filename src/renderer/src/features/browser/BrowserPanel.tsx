@@ -17,7 +17,6 @@ import type { BrowserNavState } from '@shared/ipc'
  */
 export function BrowserPanel(): React.JSX.Element {
   const browserOpen = useUIStore((s) => s.browserOpen && s.mode === 'full')
-  const toggleBrowser = useUIStore((s) => s.toggleBrowser)
 
   const [nav, setNav] = useState<BrowserNavState | null>(null)
   const [address, setAddress] = useState('')
@@ -276,15 +275,8 @@ export function BrowserPanel(): React.JSX.Element {
             placeholder="Search or enter address"
             className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/40 px-2 py-1 font-ui text-xs text-body placeholder:text-dim focus:border-[var(--accent-dim)] focus:outline-none"
           />
-          {/* close — all the way right (Alan's ruling): hides the panel,
-              pages stay alive in their tabs */}
-          <button
-            onClick={() => toggleBrowser(false)}
-            title="Close the browser panel"
-            className={navBtn}
-          >
-            <span>✕</span>
-          </button>
+          {/* the panel close lives on the main window's top bar now (Alan:
+              "one level higher") — nothing sits at the far right of this row */}
         </div>
         {/* the native view paints exactly here — dark, never white */}
         <div ref={viewportRef} className="min-h-0 flex-1 bg-[#0b1020]" />

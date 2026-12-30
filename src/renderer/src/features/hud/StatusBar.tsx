@@ -94,6 +94,17 @@ export function StatusBar(): React.JSX.Element {
           </svg>
         </button>
         )}
+        {/* the panel close — one level UP, on the main window's top bar (Alan's
+            ruling); only present while the browser panel is open */}
+        {browserOpen && (
+          <button
+            onClick={() => toggleBrowser(false)}
+            className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
+            title="Close the browser panel"
+          >
+            ✕
+          </button>
+        )}
         <button
           onClick={() => setPanel('schedules')}
           className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
