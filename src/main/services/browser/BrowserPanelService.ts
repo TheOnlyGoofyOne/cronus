@@ -281,6 +281,42 @@ export class BrowserPanelService {
     }
   }
 
+  /** Capture a tab's page even when the panel is HIDDEN (view detached —
+   *  a detached view never composites, so capturePage returns empty).
+   *  Temporarily attaches the view OFF-SCREEN (-20000px) long enough to
+   *  composite a frame, captures, then restores the previous attach state.
+   *  Battery F: silent agent screenshots must work without popping the panel. */
+  async captureTab(tabId: number | null): Promise<import('electron').NativeImage> {
+    const win = this.getWindow()
+    const tab = tabId != null ? this.tabs.find((t) => t.id === tabId) : this.tabs.find((t) => t.id === this.activeId)
+    if (!tab) throw new Error('captureTab: no such tab')
+    let attachedNow = false
+    if (win && !win.isDestroyed() && !win.contentView.children.includes(tab.view)) {
+      win.contentView.addChildView(tab.view)
+      tab.view.setBounds({ x: -20000, y: 0, width: 1280, height: 800 })
+      attachedNow = true
+      // give the compositor a couple of frames to paint the off-screen view
+      await new Promise((r) => setTimeout(r, 350))
+    }
+    try {
+      const img = await tab.view.webContents.capturePage()
+      return img
+    } finally {
+      if (attachedNow) {
+        // restore: detach again unless the engine considers it attached-active
+        try {
+          if (!win || win.isDestroyed()) throw new Error('gone')
+          const active = this.tabs.find((t) => t.id === this.activeId)
+          const secondary = this.splitSecondaryId != null ? this.tabs.find((t) => t.id === this.splitSecondaryId) : null
+          const shouldBeAttached = tab === active || tab === secondary
+          if (!shouldBeAttached && win.contentView.children.includes(tab.view)) {
+            win.contentView.removeChildView(tab.view)
+          }
+        } catch { /* window gone — view dies with it */ }
+      }
+    }
+  }
+
   /** tell the renderer to show the panel (agent-browsing transparency) */
   requestPanelVisible(): void {
     const win = this.getWindow()

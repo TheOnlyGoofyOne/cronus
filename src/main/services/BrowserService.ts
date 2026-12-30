@@ -222,7 +222,9 @@ export class BrowserService {
     const dir = join(app.getPath('pictures'), 'CRONUS Screenshots')
     await fs.mkdir(dir, { recursive: true })
     const file = join(dir, `browser-${new Date().toISOString().replace(/[:.]/g, '-')}.png`)
-    const image = await wc.capturePage()
+    // capture via the engine: works even with the panel hidden (temp
+    // off-screen attach + composite wait — detached views never paint)
+    const image = await this.panel.captureTab(null)
     if (image.isEmpty()) {
       // never fail quiet (house rule): an empty capture means the view is not
       // painting — tell the truth instead of saving a 0-byte PNG
