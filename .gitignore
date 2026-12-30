@@ -24,11 +24,14 @@ pnpm-debug.log*
 .env.*
 !.env.example
 
-# CRN-19 data home — organs live at the Cronus root, never ride a push
-databases/
-eunomia/
-user-skills/
-compaction-handoffs/
+# CRN-19 data home — organs live at the Cronus root, never ride a push.
+# Root-anchored (leading slash): an unanchored pattern matches at ANY depth
+# and would swallow code folders of the same name (eunomia caught 2026-12-30).
+/databases/
+/eunomia/*
+!/eunomia/templates/
+/user-skills/
+/compaction-handoffs/
 cronus-browser-tabs.json
 
 # editor / OS
