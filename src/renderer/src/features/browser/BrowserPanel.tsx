@@ -25,8 +25,18 @@ export function BrowserPanel(): React.JSX.Element {
   const viewportRef = useRef<HTMLDivElement>(null)
 
   // ── drag (Alan: "movable/draggable") ──
+  // LAZY capture: the pointer is only captured after a 5px move, so a plain
+  // click on a tab always reaches it (eager capture re-targeted the click —
+  // Alan: "I cant click on the first tab").
   const [offset, setOffset] = useState({ x: 0, y: 0 })
-  const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
+  const dragRef = useRef<{
+    sx: number
+    sy: number
+    ox: number
+    oy: number
+    pointerId: number
+    started: boolean
+  } | null>(null)
   const sendRef = useRef<() => void>(() => {})
 
   // navigation state pushes from main keep the chrome in sync
@@ -38,6 +48,14 @@ export function BrowserPanel(): React.JSX.Element {
       }),
     []
   )
+
+  // a tab switch changes WHICH native view is attached — re-push its rect
+  // immediately or the new tab paints nothing (Alan: black second tab)
+  useEffect(() => {
+    if (!browserOpen) return
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => sendRef.current()))
+    return () => cancelAnimationFrame(raf)
+  }, [browserOpen, nav?.activeTabId])
 
   // the native view tracks this div's rect; hidden → detach (pages survive)
   useEffect(() => {
@@ -75,22 +93,40 @@ export function BrowserPanel(): React.JSX.Element {
   const onDragStart = (e: React.PointerEvent<HTMLDivElement>): void => {
     const t = e.target as HTMLElement
     if (t.closest('button, input')) return
-    dragRef.current = { sx: e.clientX, sy: e.clientY, ox: offset.x, oy: offset.y }
-    e.currentTarget.setPointerCapture(e.pointerId)
+    dragRef.current = {
+      sx: e.clientX,
+      sy: e.clientY,
+      ox: offset.x,
+      oy: offset.y,
+      pointerId: e.pointerId,
+      started: false
+    }
   }
   const onDragMove = (e: React.PointerEvent<HTMLDivElement>): void => {
     const d = dragRef.current
     if (!d) return
-    const nx = d.ox + (e.clientX - d.sx)
-    const ny = d.oy + (e.clientY - d.sy)
-    setOffset({ x: nx, y: ny })
+    const dx = e.clientX - d.sx
+    const dy = e.clientY - d.sy
+    if (!d.started) {
+      if (Math.hypot(dx, dy) < 5) return // below threshold — this is a click, not a drag
+      d.started = true
+      e.currentTarget.setPointerCapture(d.pointerId)
+    }
+    setOffset({ x: d.ox + dx, y: d.oy + dy })
     cancelAnimationFrame(dragRaf.current)
     dragRaf.current = requestAnimationFrame(() => sendRef.current())
   }
-  const onDragEnd = (): void => {
-    if (!dragRef.current) return
+  const onDragEnd = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const d = dragRef.current
     dragRef.current = null
-    sendRef.current()
+    if (d?.started) {
+      try {
+        e.currentTarget.releasePointerCapture(d.pointerId)
+      } catch {
+        /* capture already gone */
+      }
+      sendRef.current()
+    }
   }
 
   const go = (): void => {
@@ -129,7 +165,7 @@ export function BrowserPanel(): React.JSX.Element {
           }}
           title="Drag to move — double-click to re-center"
         >
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+          <div className="flex min-w-0 items-center gap-1 overflow-hidden">
             {(nav?.tabs ?? []).map((t) => (
               <div
                 key={t.id}
@@ -155,13 +191,16 @@ export function BrowserPanel(): React.JSX.Element {
               </div>
             ))}
           </div>
+          {/* the + rides immediately after the last tab, styled as its own
+              small tab — where your hand already is (Alan's ruling) */}
           <button
             onClick={() => void window.cronus.browserPanel.newTab()}
             title="New tab"
-            className={navBtn}
+            className="shrink-0 rounded-t-md border-b-2 border-transparent px-2 py-1 font-ui text-[13px] leading-none text-dim transition-colors hover:bg-white/5 hover:text-body"
           >
-            <span>+</span>
+            +
           </button>
+          <div className="flex-1" />
         </div>
 
         {/* ── the chrome — address bar + navigation ── */}
