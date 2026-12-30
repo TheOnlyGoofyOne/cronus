@@ -504,6 +504,16 @@ export class MemoryService {
     }
     const row = this.folderRow(Number(res.lastInsertRowid))
     if (!row) throw new Error('folder insert failed')
+    // CRN-9 M1: scaffold cards/ in every territory path — the show_card home.
+    // Best-effort: a protected/unwritable root must not fail folder creation;
+    // fs_write can still create cards/ later on demand.
+    for (const p of paths) {
+      try {
+        mkdirSync(join(p, 'cards'), { recursive: true })
+      } catch (err) {
+        console.warn('[crn-9] cards/ scaffold skipped for', p, err)
+      }
+    }
     console.log('[crn-4] folder created:', row.id, clean, paths)
     return this.folderMeta(row)
   }
