@@ -115,6 +115,15 @@ export class McpClientService {
       name: 'Unreal Engine (UE5)',
       transport: 'http',
       url: 'http://127.0.0.1:8000/mcp'
+    },
+    {
+      // CRN-18 M1.5: Eunomia — the house of record. Path derives from the
+      // app root (CRN-19 law): a home move can never strand it.
+      id: 'eunomia',
+      name: 'Eunomia',
+      transport: 'stdio',
+      command: 'node ' + join(cronusRoot(), 'tools', 'eunomia-mcp', 'server.mjs'),
+      cwd: cronusRoot()
     }
     ]
   }
