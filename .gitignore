@@ -57,3 +57,4 @@ resources/piper/
 # python bytecode (tools/avatar runs inside Blender)
 __pycache__/
 *.pyc
+briefs/
