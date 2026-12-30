@@ -350,13 +350,15 @@ export function SessionLibrary(): React.JSX.Element {
           ◂
         </button>
       )}
-      {/* close arrow — same spot, mirrored (Alan 2026-12-30: the open arrow
-          lives on the panel itself, center, facing the other way) */}
+      {/* close arrow — rides the panel's LEFT edge as it expands (Alan
+          2026-12-30: not pinned to the screen right — it sits on the side
+          of the panel, center, mirrored ▸) */}
       {libraryOpen && (
         <button
           onClick={() => toggleLibrary(false)}
           title="Hide the session library"
-          className="absolute right-0 top-1/2 z-30 -translate-y-1/2 rounded-l-md border border-r-0 border-white/10 bg-black/40 px-1 py-3 font-mono text-[11px] text-dim backdrop-blur-md transition-colors hover:bg-white/5 hover:text-body"
+          className="absolute top-1/2 z-30 -translate-y-1/2 rounded-l-md border border-r-0 border-white/10 bg-black/40 px-1 py-3 font-mono text-[11px] text-dim backdrop-blur-md transition-colors hover:bg-white/5 hover:text-body"
+          style={{ right: width }}
         >
           ▸
         </button>
