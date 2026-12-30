@@ -53,6 +53,8 @@ interface WindowController {
 
 interface Services {
   ai: AIService
+  /** CRN-22: the clock Cronus keeps — native push events */
+  pushEvents: import('./services/PushEventService').PushEventService
   settings: SettingsService
   weather: WeatherService
   commands: CommandService
@@ -392,6 +394,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
     (_e, scheduleId: number, status: 'clean' | 'error', detail?: string) =>
       services.scheduler.receipt(Number(scheduleId), status === 'error' ? 'error' : 'clean', detail)
   )
+
+  // ── CRN-22 push events — the clock Cronus keeps ──
+  ipcMain.handle(IPC.PUSH_EVENTS_LIST, () => services.pushEvents.list())
+  ipcMain.handle(IPC.PUSH_EVENTS_ADD, (_e, input) => services.pushEvents.add(input))
+  ipcMain.handle(IPC.PUSH_EVENTS_UPDATE, (_e, id: number, patch) =>
+    services.pushEvents.update(Number(id), patch)
+  )
+  ipcMain.handle(IPC.PUSH_EVENTS_REMOVE, (_e, id: number) => services.pushEvents.remove(Number(id)))
+  ipcMain.handle(IPC.PUSH_EVENTS_FIRES, () => services.pushEvents.fires())
 
   // ── eunomia (CRN-18 M4): the build-ledger kanban view ──
   ipcMain.handle(IPC.EUNOMIA_PROJECTS, () => services.eunomia.projectsList())

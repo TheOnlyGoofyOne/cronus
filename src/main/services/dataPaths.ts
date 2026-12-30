@@ -28,3 +28,10 @@ export function dataHome(): string {
   mkdirSync(dir, { recursive: true })
   return dir
 }
+
+/** briefs\ — logged briefs (CRN-22). Artifacts, not organs: one .md per fire. */
+export function briefsHome(): string {
+  const dir = join(app.getAppPath(), 'briefs')
+  mkdirSync(dir, { recursive: true })
+  return dir
+}

@@ -218,6 +218,35 @@ export interface WeatherInfo {
   description: string
 }
 
+/** CRN-22 — a push event row: cron + what fires + where the result goes */
+export interface PushEventMeta {
+  id: number
+  name: string
+  cron: string
+  tz: string
+  enabled: boolean
+  mode: 'background' | 'chat'
+  ntfyTopic: string
+  title: string
+  priority: string
+  spec: string
+  prompt: string
+  lastFiredDate: string | null
+  nextFireAt: string | null
+  createdAt: string
+}
+
+/** CRN-22 — one fired receipt from the push_fires log */
+export interface PushFireMeta {
+  id: number
+  eventId: number
+  eventName: string
+  firedAt: string
+  status: 'dispatched' | 'clean' | 'error'
+  detail: string | null
+  briefPath: string | null
+}
+
 /** Voice engine the mouth uses. CUSTOM-ONLY ruling (Alan, 2026-12-28, same
  *  doctrine as STT): no hardcoded cloud/neural providers — ElevenLabs and
  *  Piper were removed, Kokoro became the first seeded custom engine. Every

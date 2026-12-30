@@ -29,6 +29,8 @@ import { EunomiaService } from './services/eunomia/EunomiaService'
 import { CardService } from './services/CardService'
 import { registerCardScheme, handleCardScheme } from './cardScheme'
 import { SchedulerService } from './services/SchedulerService'
+import { PushEventService } from './services/PushEventService'
+import { BriefService } from './services/BriefService'
 import { SecretsService } from './services/SecretsService'
 import { EmbeddingService } from './services/EmbeddingService'
 import { BrowserService } from './services/BrowserService'
@@ -139,6 +141,18 @@ const cleaner = new CleanerService()
 // CRN-18 M2: Eunomia — the house of record, in-process. Shares
 // databases\eunomia.db with the MCP server via WAL.
 const eunomia = new EunomiaService()
+
+// CRN-22: the clock Cronus keeps — native push events + the MB-1 brief
+// generator. Deps ride as lazy arrows so declaration order here never
+// matters; the closures only run at fire time.
+const pushEvents = new PushEventService()
+const briefs = new BriefService({
+  eunomia,
+  mcp: { list: () => mcp.list() },
+  scheduler: { list: () => scheduler.list() },
+  pushEventsList: () => pushEvents.list(),
+  toolCount: () => tools.defs().length
+})
 const cards = new CardService() // CRN-9 M1: show_card file delivery
 const skills = new SkillsService(settings) // SKILLS settings page twin of skillsIndex()
 // CRN-20: the ONE skills home is <cronus root>\user-skills — make sure it
@@ -508,6 +522,7 @@ if (!gotLock) {
       cards,
       browserPanel,
       eunomia,
+      pushEvents,
       window: {
         setMode: setWindowMode,
         show: showMainWindow,
@@ -559,6 +574,24 @@ if (!gotLock) {
       () => mainWindow
     )
     void scheduler.init()
+
+    // CRN-22: push events ride their own door. Background events go through
+    // BriefService (generate, disk-log, ntfy push, receipt); chat events join
+    // the schedule path above — chat card, streaming tokens, voice — for free.
+    pushEvents.wire({
+      background: (ev) => briefs.generateAndPush(ev),
+      chat: (ev) => {
+        const win = mainWindow
+        if (!win || win.isDestroyed()) return
+        win.webContents.send(IPC.SCHEDULE_FIRED, {
+          requestId: 'push-' + ev.id + '-' + Date.now(),
+          scheduleId: ev.id,
+          label: ev.name,
+          prompt: ev.prompt
+        })
+      }
+    })
+    void pushEvents.init()
 
     // Piper voices are bundled in resources and resolved live from the
     // selected voice id (TtsService.resolvePiper) — nothing to auto-fill.

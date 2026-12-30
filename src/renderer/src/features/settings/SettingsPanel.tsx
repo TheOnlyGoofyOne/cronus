@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { PushEventsSection } from './PushEventsSection'
 import { motion, AnimatePresence, Reorder } from 'framer-motion'
 import {
   VOICE_LANGUAGES,
@@ -42,6 +43,7 @@ type GroupId =
   | 'personal'
   | 'hud'
   | 'howto'
+  | 'automation'
 
 const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
   {
@@ -97,6 +99,12 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     label: 'House Vocabulary',
     icon: '✎',
     desc: 'How to talk to CRONUS — trigger words & disciplines'
+  },
+  {
+    id: 'automation',
+    label: 'Automation',
+    icon: '◷',
+    desc: 'The clock Cronus keeps — push events that fire natively'
   }
 ]
 
@@ -432,6 +440,14 @@ export function SettingsPanel(): React.JSX.Element {
     )
 
     return [
+      {
+        id: 'automation',
+        label: 'Push Events',
+        group: 'automation',
+        keywords:
+          'automation push events cron schedule morning brief ntfy clock timer daily heartbeat fires',
+        render: () => <PushEventsSection />
+      },
       {
         id: 'connections',
         label: 'Model Connections',

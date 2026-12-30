@@ -139,6 +139,13 @@ export const IPC = {
   EUNOMIA_PROJECTS: 'eunomia:projects',
   EUNOMIA_BOARD: 'eunomia:board',
   EUNOMIA_MOVE: 'eunomia:move',
+  // ── CRN-22 push events — the clock Cronus keeps ──
+  PUSH_EVENTS_LIST: 'push-events:list',
+  PUSH_EVENTS_ADD: 'push-events:add',
+  PUSH_EVENTS_UPDATE: 'push-events:update',
+  PUSH_EVENTS_REMOVE: 'push-events:remove',
+  /** every fired receipt, newest first */
+  PUSH_EVENTS_FIRES: 'push-events:fires',
   APPS_LIST: 'apps:list',
   APPS_LAUNCH: 'apps:launch',
   // ── system cleaner ──

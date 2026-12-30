@@ -272,6 +272,108 @@ export class EunomiaService {
     return noted.ok ? { ok: true } : { ok: false, error: noted.error }
   }
 
+  /**
+   * CRN-22 — the morning brief's data legs, one bundle, one query set.
+   * Read-only: the verbs-are-the-only-door law governs WRITES; this is a
+   * reader for the brief generator. Lean rows only — the detail lives in the
+   * project folders, never in the brief.
+   */
+  briefLegs(sinceIso: string): {
+    overnight: Array<{ kind: string; summary: string; project: string }>
+    activeProjects: Array<{ name: string; count: number; latest: string }>
+    relevant: Array<{ title: string; project: string; priority: string; status: string }>
+    newest: { title: string; project: string; createdAt: string } | null
+    oldest: { title: string; project: string; createdAt: string } | null
+    parked: string[]
+  } {
+    if (!this.db) {
+      return { overnight: [], activeProjects: [], relevant: [], newest: null, oldest: null, parked: [] }
+    }
+    const rows = (sql: string, ...params: unknown[]): Row[] =>
+      this.db!.prepare(sql).all(...params) as Row[]
+
+    const overnight = rows(
+      `SELECT r.kind, r.summary, p.name AS project
+       FROM receipts r JOIN projects p ON p.id = r.project_id
+       WHERE r.created_at >= ?
+       ORDER BY r.created_at DESC LIMIT 12`,
+      sinceIso
+    ).map((r) => ({ kind: String(r.kind), summary: String(r.summary), project: String(r.project) }))
+
+    const activeProjects = rows(
+      `SELECT p.id, p.name, COUNT(*) AS n, MAX(r.created_at) AS latest_at
+       FROM receipts r JOIN projects p ON p.id = r.project_id
+       WHERE r.created_at >= ?
+       GROUP BY p.id ORDER BY n DESC, latest_at DESC LIMIT 2`,
+      sinceIso
+    ).map((p) => {
+      const latest = rows(
+        `SELECT summary FROM receipts WHERE project_id = ? ORDER BY created_at DESC LIMIT 1`,
+        Number(p.id)
+      )
+      return {
+        name: String(p.name),
+        count: Number(p.n),
+        latest: latest.length ? String(latest[0].summary) : ''
+      }
+    })
+
+    const relevant = rows(
+      `SELECT t.title, p.name AS project, t.priority, t.status
+       FROM tickets t JOIN projects p ON p.id = t.project_id
+       WHERE t.status != 'done' AND (t.status = 'in_progress' OR t.priority = 'high')
+       ORDER BY (t.status = 'in_progress') DESC, t.updated_at DESC LIMIT 3`
+    ).map((t) => ({
+      title: String(t.title),
+      project: String(t.project),
+      priority: String(t.priority),
+      status: String(t.status)
+    }))
+
+    const newestRow = rows(
+      `SELECT t.title, p.name AS project, t.created_at
+       FROM tickets t JOIN projects p ON p.id = t.project_id
+       ORDER BY t.created_at DESC LIMIT 1`
+    )
+    const oldestRow = rows(
+      `SELECT t.title, p.name AS project, t.created_at
+       FROM tickets t JOIN projects p ON p.id = t.project_id
+       WHERE t.status != 'done'
+       ORDER BY t.created_at ASC LIMIT 1`
+    )
+
+    // WAITING ON DIRECTOR — the convention documented in the CRN-22 build
+    // plan: a ticket parks here when its title or description carries the
+    // marker, or when an "Alan-eyes" subtask sits uncompleted. Cap 3.
+    const parkedTickets = rows(
+      `SELECT p.name AS project, t.title FROM tickets t JOIN projects p ON p.id = t.project_id
+       WHERE t.status != 'done'
+         AND (t.title LIKE '%WAITING ON DIRECTOR%' OR t.description LIKE '%WAITING ON DIRECTOR%'
+              OR t.description LIKE '%awaiting sign-off%' OR t.description LIKE '%pending ruling%')
+       LIMIT 3`
+    ).map((t) => `${String(t.project)}: ${String(t.title)}`)
+    const parkedSubtasks = rows(
+      `SELECT p.name AS project, s.title FROM subtasks s JOIN tickets t ON s.ticket_id = t.id
+       JOIN projects p ON p.id = t.project_id
+       WHERE s.completed = 0 AND s.title LIKE '%Alan-eyes%'
+       LIMIT 3`
+    ).map((s) => `${String(s.project)}: ${String(s.title)} (director-eyes leg)`)
+
+    const toTicket = (r: Row[]) =>
+      r.length
+        ? { title: String(r[0].title), project: String(r[0].project), createdAt: String(r[0].created_at) }
+        : null
+
+    return {
+      overnight,
+      activeProjects,
+      relevant,
+      newest: toTicket(newestRow),
+      oldest: toTicket(oldestRow),
+      parked: [...parkedTickets, ...parkedSubtasks].slice(0, 3)
+    }
+  }
+
   close(): void {
     this.db?.close()
     this.db = null

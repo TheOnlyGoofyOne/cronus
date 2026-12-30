@@ -32,6 +32,8 @@ import type {
   McpPeerInfo,
   MemoryCategory,
   MemoryItem,
+  PushEventMeta,
+  PushFireMeta,
   ScheduleFireMeta,
   ScheduleMeta,
   NotificationPayload,
@@ -219,6 +221,16 @@ export const cronusApi = {
     /** close a dispatched receipt with the fired turn's outcome */
     receipt: (scheduleId: number, status: 'clean' | 'error', detail?: string): Promise<void> =>
       ipcRenderer.invoke(IPC.SCHEDULES_RECEIPT, scheduleId, status, detail)
+  },
+  /** CRN-22: the clock Cronus keeps — native push events */
+  pushEvents: {
+    list: (): Promise<PushEventMeta[]> => ipcRenderer.invoke(IPC.PUSH_EVENTS_LIST),
+    add: (input: Record<string, unknown>): Promise<number> =>
+      ipcRenderer.invoke(IPC.PUSH_EVENTS_ADD, input),
+    update: (id: number, patch: Record<string, unknown>): Promise<boolean> =>
+      ipcRenderer.invoke(IPC.PUSH_EVENTS_UPDATE, id, patch),
+    remove: (id: number): Promise<boolean> => ipcRenderer.invoke(IPC.PUSH_EVENTS_REMOVE, id),
+    fires: (): Promise<PushFireMeta[]> => ipcRenderer.invoke(IPC.PUSH_EVENTS_FIRES)
   },
   /** CRN-18 M4: the Eunomia build-ledger kanban */
   eunomia: {
