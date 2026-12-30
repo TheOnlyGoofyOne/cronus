@@ -265,7 +265,8 @@ export function BrowserPanel(): React.JSX.Element {
             title="Home"
             className={navBtn}
           >
-            <span>⌂</span>
+            {/* ~20% bigger glyph than the nav row's text-sm (14px → 17px) — Alan's ruling */}
+          <span className="text-[17px] leading-none">⌂</span>
           </button>
           <button
             onClick={() => window.cronus.browserPanel.reload()}
