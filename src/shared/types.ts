@@ -1,8 +1,5 @@
 /** Domain types shared between main, preload and renderer. */
 
-import { DEFAULT_PERSONALITY, type PersonalitySettings } from './personality'
-
-export type { PersonalitySettings } from './personality'
 import type { ToolGroupId } from './tools'
 
 export type ThemeId = 'cyber-blue' | 'cosmic-blue' | 'crimson' | 'nebula-purple' | 'emerald' | 'arctic-white'
@@ -613,8 +610,10 @@ export interface Settings {
    *  stack was nuked 2026-12-28: no native adapters, no default models —
    *  users add their own connections + models, local or cloud, OpenAI dialect) */
   modelLibrary?: ModelLibrary
-  /** the assistant's persona — how it talks (preset + trait dials + nickname) */
-  personality: PersonalitySettings
+  /** CRN-20: the editable boot greeting line (Settings → Personalization).
+   *  The old personality preset engine is retired — personality lives in the
+   *  ONE editable system prompt (systemPromptOverride). Empty = small default. */
+  bootGreeting?: string
 }
 
 /** A node in the Studio file tree (dirs listed before files). */
@@ -816,7 +815,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tempUnit: 'C',
   showUsageReceipts: true,
   portal: DEFAULT_PORTAL_SETTINGS,
-  personality: DEFAULT_PERSONALITY
+  bootGreeting: ''
 }
 
 export interface TranscriptionResult {

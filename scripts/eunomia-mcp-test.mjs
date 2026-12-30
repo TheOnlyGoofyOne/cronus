@@ -5,7 +5,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(dirname(fileURLToPath(import.meta.url))))
-const server = spawn(process.execPath, [join(root, 'tools', 'eunomia-mcp', 'server.mjs')], {
+const server = spawn(process.execPath, [join(root, 'mcp', 'eunomia', 'server.mjs')], {
   stdio: ['pipe', 'pipe', 'inherit']
 })
 

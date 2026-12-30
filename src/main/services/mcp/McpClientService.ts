@@ -93,7 +93,8 @@ export class McpClientService {
    *  CRN-19: hands paths derive from the app root, so a home move can never
    *  strand the body part with a stale absolute path again. */
   private static defaultPeers(): McpPeer[] {
-    const handsDir = join(cronusRoot(), 'services', 'hands')
+    // CRN-20: every homegrown server lives under mcp/ at the repo root.
+    const handsDir = join(cronusRoot(), 'mcp', 'hands')
     return [
     {
       id: 'hands',
@@ -118,11 +119,12 @@ export class McpClientService {
     },
     {
       // CRN-18 M1.5: Eunomia — the house of record. Path derives from the
-      // app root (CRN-19 law): a home move can never strand it.
+      // app root (CRN-19 law): a home move can never strand it. CRN-20:
+      // mcp/eunomia/ is the one homegrown-mcp folder.
       id: 'eunomia',
       name: 'Eunomia',
       transport: 'stdio',
-      command: 'node ' + join(cronusRoot(), 'tools', 'eunomia-mcp', 'server.mjs'),
+      command: 'node ' + join(cronusRoot(), 'mcp', 'eunomia', 'server.mjs'),
       cwd: cronusRoot()
     }
     ]

@@ -18,7 +18,6 @@ import {
   type TtsProviderId,
   type VoiceLanguageId
 } from '@shared/types'
-import { resolvePreset } from '@shared/personality'
 import { TOOL_GROUPS, TOOL_GROUP_MEMBERS } from '@shared/tools'
 import { THEMES } from '@/core/theme/themes'
 import { AVATAR_IDS, AVATARS } from '@/features/avatar/avatars'
@@ -49,7 +48,7 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     id: 'personal',
     label: 'Personalization',
     icon: '✦',
-    desc: 'Your identity, persona & the interface'
+    desc: 'Your identity & the interface'
   },
   {
     id: 'workspace',
@@ -2260,46 +2259,14 @@ export function SettingsPanel(): React.JSX.Element {
         id: 'greeting',
         label: 'Startup Greeting',
         group: 'personal',
-        hint: 'What she says at boot after your name — empty uses the persona line',
+        hint: 'What she says at boot after your name — empty uses the default line',
         keywords: 'greeting boot welcome startup hello online salutation',
         render: () =>
           textInput(
-            settings.personality.greetingOverride ?? '',
-            (v) =>
-              void update({
-                personality: { ...settings.personality, greetingOverride: v }
-              }),
-            // placeholder shows what the active persona would say instead
-            resolvePreset(settings.personality.presetId).greeting.en
+            settings.bootGreeting ?? '',
+            (v) => void update({ bootGreeting: v }),
+            "e.g. I'm online and ready."
           )
-      },
-      {
-        id: 'personality',
-        label: 'Personality',
-        group: 'personal',
-        hint: 'Persona, tone & trait dials',
-        keywords:
-          'personality persona character girlfriend boyfriend assistant funny sarcastic sassy flirty bestie mentor zen tone mood vibe style attitude sweetheart roleplay voice',
-        render: () => {
-          const preset = resolvePreset(settings.personality.presetId)
-          return (
-            <div className="flex items-center gap-2">
-              <span
-                className="flex w-40 items-center gap-2 truncate rounded-lg border px-3 py-2 font-ui text-sm text-body"
-                style={{ borderColor: `${preset.color}55`, background: `${preset.color}12` }}
-              >
-                <span>{preset.emoji}</span>
-                <span className="truncate">{preset.label}</span>
-              </span>
-              <button
-                onClick={() => setPanel('personality')}
-                className="shrink-0 rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
-              >
-                Customize
-              </button>
-            </div>
-          )
-        }
       },
       {
         id: 'theme',
@@ -2427,7 +2394,7 @@ export function SettingsPanel(): React.JSX.Element {
             <span className="min-w-0 max-w-[280px] truncate font-mono text-xs text-dim">
               {settings.systemPromptOverride?.trim()
                 ? `${settings.systemPromptOverride.trim().slice(0, 48)}…`
-                : 'Built-in default — harness rules + persona'}
+                : 'Built-in default — harness rules'}
             </span>
             <button
               onClick={openPromptEditor}
@@ -3043,10 +3010,9 @@ export function SettingsPanel(): React.JSX.Element {
                     System Prompt
                   </h2>
                   <p className="mt-1 font-ui text-[11px] text-dim">
-                    Her one prompt — the entire text she thinks from, harness rules and persona
+                    Her one prompt — the entire text she thinks from, harness rules and identity
                     together. Save applies on her next turn; name, clock, language, mode and skills
-                    still ride on top. Restore default regenerates it from the shipped base + your
-                    personality settings.
+                    still ride on top. Restore default regenerates it from the shipped harness base.
                   </p>
                 </div>
                 <button
@@ -3069,8 +3035,8 @@ export function SettingsPanel(): React.JSX.Element {
                   onClick={() => {
                     void (async () => {
                       try {
-                        // regenerate the assembled default (shipped base + persona)
-                        // into the override — one prompt, never empty (Alan 2026-12-30)
+                        // regenerate the shipped harness base into the override —
+                        // one prompt, never empty (Alan 2026-12-30)
                         const def = await window.cronus.prompt.getDefault()
                         await update({ systemPromptOverride: def })
                       } catch {
@@ -3080,7 +3046,7 @@ export function SettingsPanel(): React.JSX.Element {
                     })()
                   }}
                   className="rounded-lg border border-white/10 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--danger)] hover:text-red-300"
-                  title="Regenerate from the shipped base + your personality settings"
+                  title="Regenerate from the shipped harness base"
                 >
                   Restore default
                 </button>

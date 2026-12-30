@@ -1,7 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join, dirname } from 'path'
 import { DEFAULT_SETTINGS, DEFAULT_PORTAL_SETTINGS, DEFAULT_VOICE_SETTINGS, voiceLanguageOf, type Settings } from '@shared/types'
-import { normalizePersonality } from '@shared/personality'
 import { decryptOrNull, encryptText, isEncrypted } from './secureText'
 import { dataHome } from './dataPaths'
 
@@ -64,16 +63,6 @@ export class SettingsService {
     // a freshly-entered secret clears any preserved (undecryptable) blob
     if (patch.github?.token !== undefined) this.locked.delete('githubToken')
 
-    // personality has a nested traits map — deep-merge so a partial patch
-    // (e.g. just one slider or the nickname) never drops the other fields
-    const nextPersonality = patch.personality
-      ? {
-          ...current.personality,
-          ...patch.personality,
-          traits: { ...current.personality.traits, ...patch.personality.traits }
-        }
-      : current.personality
-
     this.cache = {
       ...current,
       ...patch,
@@ -81,8 +70,7 @@ export class SettingsService {
       voice: nextVoice,
       github: nextGithub,
       browser: { ...current.browser, ...patch.browser },
-      portal: { ...DEFAULT_PORTAL_SETTINGS, ...current.portal, ...patch.portal },
-      personality: nextPersonality
+      portal: { ...DEFAULT_PORTAL_SETTINGS, ...current.portal, ...patch.portal }
     }
     this.persist()
     return this.cache
@@ -171,9 +159,14 @@ export class SettingsService {
       github: { ...DEFAULT_SETTINGS.github, ...raw.github },
       browser: { ...DEFAULT_SETTINGS.browser, ...raw.browser },
       portal: { ...DEFAULT_PORTAL_SETTINGS, ...raw.portal },
-      // fills in every field/trait, so existing users (no `personality` yet)
-      // and forward-compat gaps both resolve to a valid persona
-      personality: normalizePersonality(raw.personality)
+      // CRN-20 migration: the old greeting line lived inside the personality
+      // object — carry it over to the new top-level field before the whole
+      // personality key is stripped below.
+      bootGreeting:
+        raw.bootGreeting ??
+        ((raw as unknown as Record<string, { greetingOverride?: string }>).personality
+          ?.greetingOverride ??
+          '').trim()
     }
     // NUKE (2026-12-28): strip the dead legacy provider fields so they never
     // ride a persist again. Older settings files on disk may still carry
@@ -193,7 +186,11 @@ export class SettingsService {
       'workspaceRoot',
       'notesFolder',
       'agentAutoApprove',
-      'alwaysAllowTools'
+      'alwaysAllowTools',
+      // CRN-20: the personality preset engine is retired — personality lives
+      // in the ONE editable prompt; the greeting line migrated to bootGreeting
+      // above. Strip the old object so it never rides a persist again.
+      'personality'
     ])
       delete (merged as unknown as Record<string, unknown>)[k]
     // migrate (2026-12-29, Alan): Research and Ultra modes are gone —

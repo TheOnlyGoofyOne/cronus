@@ -21,7 +21,7 @@ interface SqliteDatabase {
  * build record — receipts land in the SAME session they happen (the
  * Ticket-Sync Law, extended from board to database). Shares
  * databases\eunomia.db with the standalone MCP server via WAL; the SQL here
- * mirrors tools\eunomia-mcp\server.mjs verb for verb (few verbs, many
+ * mirrors mcp\eunomia\server.mjs verb for verb (few verbs, many
  * skills — digest + receipt are the whole in-process surface).
  */
 export class EunomiaService {

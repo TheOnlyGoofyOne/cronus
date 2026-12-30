@@ -20,7 +20,6 @@ import { SystemStatsService } from './services/SystemStatsService'
 import { WeatherService } from './services/WeatherService'
 import { CommandService } from './services/CommandService'
 import { AIService, CRONUS_SYSTEM_PROMPT } from './services/ai/AIService'
-import { buildPersonaPrompt } from '@shared/personality'
 import { SttService } from './services/voice/SttService'
 import { TtsService } from './services/voice/TtsService'
 import { ToolRegistry } from './services/tools/ToolRegistry'
@@ -110,17 +109,13 @@ const MODE_SIZES = {
 
 const settings = new SettingsService()
 
-// ONE PROMPT (Alan 2026-12-30): the editable system prompt in Settings is the
-// single source of truth — no more invisible two-part assembly. First boot
-// after this build: seed the override with the full assembled default (harness
-// base + her compiled persona) so what Settings shows and edits is exactly
-// what she thinks from. Key-ABSENT check only — a deliberately cleared
-// prompt is never stomped on later boots.
+// ONE PROMPT (CRN-20, Alan 2026-12-30): the editable system prompt in Settings
+// is the single source of truth — the personality preset compiler is retired.
+// First boot: seed the override with the shipped harness base so what Settings
+// shows and edits is exactly what she thinks from. Key-ABSENT check only — a
+// deliberately cleared prompt is never stomped on later boots.
 if (settings.get().systemPromptOverride === undefined) {
-  settings.set({
-    systemPromptOverride:
-      CRONUS_SYSTEM_PROMPT + buildPersonaPrompt(settings.get().personality, 'en')
-  })
+  settings.set({ systemPromptOverride: CRONUS_SYSTEM_PROMPT })
 }
 
 const stats = new SystemStatsService()
@@ -146,10 +141,9 @@ const cleaner = new CleanerService()
 const eunomia = new EunomiaService()
 const cards = new CardService() // CRN-9 M1: show_card file delivery
 const skills = new SkillsService(settings) // SKILLS settings page twin of skillsIndex()
-// CRN-8: seed the app-data skills home once (%APPDATA%\CRONUS\SKILLS) —
-// bundled defaults + one-time migration of the old workspace-anchored
-// folder. Idempotent: an existing home is never touched again.
-void workspace.getRoot().then((wsRoot) => ensureSkillsHome(wsRoot)).catch(() => {})
+// CRN-20: the ONE skills home is <cronus root>\user-skills — make sure it
+// exists (fresh installs). Idempotent: an existing home is never touched.
+ensureSkillsHome()
 const mcp = new McpClientService() // MCP peers (Taskboard stdio, UE5 http…)
 const tools = new ToolRegistry({
   stats,

@@ -27,7 +27,6 @@ import { SecretsPanel } from '@/features/secrets/SecretsPanel'
 import { DashboardPanel } from '@/features/dashboard/DashboardPanel'
 import { StudioPanel } from '@/features/studio/StudioPanel'
 import { AppCenterPanel } from '@/features/appcenter/AppCenterPanel'
-import { PersonalityPanel } from '@/features/personality/PersonalityPanel'
 import { CleanerPanel } from '@/features/cleaner/CleanerPanel'
 import { Toasts } from '@/features/notifications/Toasts'
 import { NotificationCenter } from '@/features/notifications/NotificationCenter'
@@ -35,7 +34,7 @@ import { MiniView } from '@/features/compact/MiniView'
 import { OrbWidget } from '@/features/compact/OrbWidget'
 import { EdgeResize } from '@/features/window/EdgeResize'
 import { useNotificationStore } from '@/core/stores/useNotificationStore'
-import { personaGreeting } from '@shared/personality'
+import { bootGreeting } from '@shared/greeting'
 
 export default function App(): React.JSX.Element {
   const phase = useUIStore((s) => s.phase)
@@ -92,8 +91,8 @@ export default function App(): React.JSX.Element {
     if (phase !== 'main') return
     const s = useSettingsStore.getState().settings
     const hi = s.voice.language === 'hi'
-    // persona- and language-flavoured greeting (time of day + name + persona line)
-    const greeting = personaGreeting(s.personality, {
+    // time-of-day greeting (editable boot line + name), in the reply language
+    const greeting = bootGreeting(s, {
       name: s.userName,
       hour: new Date().getHours(),
       lang: hi ? 'hi' : 'en'
@@ -168,7 +167,6 @@ export default function App(): React.JSX.Element {
           {/* CRN-4 (ruling 9): WorkspacePanel (notes) is dead — notes are project-based now */}
           <StudioPanel />
           <AppCenterPanel />
-          <PersonalityPanel />
           <CleanerPanel />
           <SchedulePopup />
           <CalendarModal />

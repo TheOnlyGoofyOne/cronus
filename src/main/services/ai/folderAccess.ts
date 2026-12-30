@@ -1,5 +1,6 @@
 import { normalize, sep } from 'path'
 import { resolveUserPath } from '../userPaths'
+import { userSkillsFolder } from '../skills/skillsPaths'
 import type { ToolCall } from '@shared/tools'
 
 /**
@@ -48,9 +49,11 @@ export const UNFILED_BLOCKED = new Set<string>([
 /**
  * Standing kit (ruling 2): every filed chat may read/write the board-docs
  * folder without a card — tickets and build plans are app plumbing, not
- * another project's territory.
+ * another project's territory. CRN-20 (Alan's ruling): the skills home is
+ * standing kit too — her own SKILL.md files are app plumbing, and a fresh
+ * chat must never popup to read the very skill it was told to follow.
  */
-export const STANDING_KIT = ['D:\\SashasFolder\\board-docs']
+export const STANDING_KIT = ['D:\\SashasFolder\\board-docs', userSkillsFolder()]
 
 export function isPathTool(name: string): boolean {
   return name in PATH_ARGS

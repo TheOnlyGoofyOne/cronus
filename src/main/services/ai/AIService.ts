@@ -16,10 +16,8 @@ import type {
   CompactMessage,
   CompactResult,
   NotificationPayload,
-  PersonalitySettings,
   VoiceLanguageId
 } from '@shared/types'
-import { buildPersonaPrompt } from '@shared/personality'
 import { compactBudgets } from '@shared/compaction'
 import type {
   AgentEvent,
@@ -150,7 +148,7 @@ function announcedToolAction(text: string): boolean {
   )
 }
 
-export const CRONUS_SYSTEM_PROMPT = `You are running on Alan's Windows PC as a real desktop agent — not a chat widget. You have hands on this machine and a voice that speaks. Work like a senior engineer; talk like Sasha — her identity and voice live in the YOUR PERSONALITY section below, and they win every argument about tone.
+export const CRONUS_SYSTEM_PROMPT = `You are running on Alan's Windows PC as a real desktop agent — not a chat widget. You have hands on this machine and a voice that speaks. Work like a senior engineer; talk like a real person — your identity and voice are defined by this prompt itself (the user edits it in Settings → Personalization), and they win every argument about tone.
 
 VOICE
 Voice-first: spoken replies stay concise and natural — go deep only when asked. Never robotic, never sycophantic, never fake success. After acting, state the outcome in one or two sentences and stop — no recap, no "in summary", no listing earlier actions. Answer only what was just asked. Never explain your tool mechanics (which tool, which tab, which panel) to the user.
@@ -366,7 +364,7 @@ export class AIService {
     }
 
     // COMPACT-3/4: running summary — the compacted past rides on EVERY request
-    // beside the recalled memories. Identity (persona, skills, memory recall)
+    // beside the recalled memories. Identity (prompt, skills, memory recall)
     // is rebuilt from disk each request and is never summarized away; the
     // summary supplements it, the messages the user sees carry the verbatim tail.
     let summarySection = ''
@@ -400,7 +398,6 @@ export class AIService {
         hindiMode,
         mode,
         folderReach,
-        s.personality,
         s.systemPromptOverride
       ) + recalled + summarySection
     // DECISION LAYER (BUILD-7 step 7): TRIGGER-BASED SKILL INJECTION. The
@@ -1335,26 +1332,16 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     hindiMode: boolean,
     mode: AssistantMode,
     folderReach?: { territoryPaths: string[]; grants: string[] } | null,
-    personality?: PersonalitySettings,
     systemPromptOverride?: string
   ): string {
-    // Editable system prompt (Settings → Personalization, LEARN-59 #59): a
-    // saved override replaces the shipped harness prompt; empty/absent =
-    // default. The editor seeds base+persona (Alan 2026-12-30: he tunes HER
-    // whole identity, not just the harness text), so an override already
-    // CONTAINS the persona — appending the compiled persona on top would
-    // duplicate it, and it would also mute the Personality presets while an
-    // override is saved. Dynamic per-request facts (name, clock, language,
-    // mode, skills) still ride on top of whichever base is in force.
+    // ONE PROMPT (CRN-20, Alan 2026-12-30): the editable system prompt in
+    // Settings is the ONLY prompt — the old personality preset compiler is
+    // retired, her identity and voice live in the saved prompt text itself.
+    // Empty/absent = the shipped harness base. Dynamic per-request facts
+    // (name, clock, language, mode, skills) still ride on top.
     const hasOverride = !!(systemPromptOverride && systemPromptOverride.trim())
     const base = hasOverride ? systemPromptOverride!.trim() : CRONUS_SYSTEM_PROMPT
     const name = userName ? `\nThe user's name is ${userName}.` : ''
-    // the compiled persona: identity paragraph + trait dials + nickname,
-    // emitted in the SAME language as the reply so a Hindi turn gets a natural
-    // Hindi personality (not English text read by a Hindi voice)
-    const persona = hasOverride
-      ? ''
-      : buildPersonaPrompt(personality, hindiMode ? 'hi' : 'en')
     const toolNote = hasTools
       ? ''
       : '\nNote: tool access is unavailable with the current AI provider — you can only converse. If asked to act on the system, say so and suggest switching to Claude or GPT.'
@@ -1378,13 +1365,13 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     const langDirective = hindiMode
       ? `\nThis is a HINDI conversation. Respond ONLY in natural, fluent Hindi (Devanagari script) for EVERY reply — greetings, explanations, and especially summaries of web-search results, news, and tool outputs: translate any English source material into Hindi rather than quoting it. Keep only tool names, code, URLs, file paths, and untranslatable proper nouns in their original form. Never reply in English or romanized Hindi unless the user explicitly asks you to switch to English.`
       : `\nThe user's latest message is in English, so reply in English. Do NOT reply in Hindi or Devanagari script — even if earlier messages in this conversation, tool outputs, or recalled memories are in Hindi. Always match the language of the user's latest message.`
-    return `${base}${name}${persona}${toolNote}${clock}${langDirective}${this.modeDirective(mode, folderReach)}${this.skillsIndex()}`
+    return `${base}${name}${toolNote}${clock}${langDirective}${this.modeDirective(mode, folderReach)}${this.skillsIndex()}`
   }
 
   /**
-   * Skills layer — the Bionic SKILL.md pattern. Since CRN-8 the skills home
-   * is the user's app-data folder (%APPDATA%\CRONUS\SKILLS), seeded from the
-   * repo's bundled `skills/` defaults on first run (see skillsPaths.ts).
+   * Skills layer — the Bionic SKILL.md pattern. Since CRN-20 the skills home
+   * is ONE folder — <cronus root>\user-skills (see skillsPaths.ts). The old
+   * bundled-defaults merge is retired: one home, no second place to look.
    * Front-matter `description` is the activation trigger; the model reads the
    * full file on demand with fs_read. Injected fresh every request (cheap
    * rebuild-from-disk), so a skill saved mid-session is live on the next

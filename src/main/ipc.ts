@@ -20,7 +20,6 @@ import type {
 } from '@shared/types'
 import type { AIService } from './services/ai/AIService'
 import { CRONUS_SYSTEM_PROMPT } from './services/ai/AIService'
-import { buildPersonaPrompt } from '@shared/personality'
 import { probeConnection } from './services/ai/ModelProbeService'
 import type { SettingsService } from './services/SettingsService'
 import type { WeatherService } from './services/WeatherService'
@@ -342,13 +341,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   )
 
   // ── editable system prompt (Personalization): the FULL static prompt she
-  // thinks from — harness base + her compiled persona (Alan 2026-12-30: the
-  // editor must show Sasha's identity, not just the J.A.R.V.I.S. harness
-  // text). Per-request facts (name/clock/lang/mode/skills) still ride on top. ──
-  ipcMain.handle(IPC.PROMPT_DEFAULT_GET, () => {
-    const s = services.settings.get()
-    return CRONUS_SYSTEM_PROMPT + buildPersonaPrompt(s.personality, 'en')
-  })
+  // thinks from. CRN-20: ONE prompt — the shipped harness base is the default;
+  // her identity lives in the saved override text the user edits. Per-request
+  // facts (name/clock/lang/mode/skills) still ride on top. ──
+  ipcMain.handle(IPC.PROMPT_DEFAULT_GET, () => CRONUS_SYSTEM_PROMPT)
 
   // ── house vocabulary how-to doc (Settings bottom card, Alan 2026-12-30):
   // the doc lives at docs\HOW-TO-TALK-TO-CRONUS.md in the app root — ONE

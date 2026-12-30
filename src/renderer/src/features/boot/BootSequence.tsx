@@ -5,14 +5,14 @@ import { sound } from '@/core/sound/SoundEngine'
 import { useUIStore } from '@/core/stores/useUIStore'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import { useVoiceStore } from '@/features/voice/useVoiceStore'
-import { personaGreeting } from '@shared/personality'
+import { bootGreeting } from '@shared/greeting'
 import { BootParticles } from './BootParticles'
 
 /** Speak the welcome greeting the moment the CRONUS wordmark reveals. */
 function speakWelcome(): void {
   const settings = useSettingsStore.getState().settings
   if (!settings.voice.voiceReplies) return
-  const greeting = personaGreeting(settings.personality, {
+  const greeting = bootGreeting(settings, {
     name: settings.userName,
     hour: new Date().getHours(),
     lang: settings.voice.language === 'hi' ? 'hi' : 'en'

@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite'
 const root = join(dirname(dirname(fileURLToPath(import.meta.url))))
 const EUNOMIA = join(root, 'databases', 'eunomia.db')
 const TASKBOARD = 'D:\\Running_Tools\\taskboard\\taskboard.db'
-const SERVER = join(root, 'tools', 'eunomia-mcp', 'server.mjs')
+const SERVER = join(root, 'mcp', 'eunomia', 'server.mjs')
 
 let failures = 0
 const verdict = (name, pass, receipt) => {

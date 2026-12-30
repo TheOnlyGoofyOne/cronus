@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 
-const root = join(dirname(dirname(dirname(fileURLToPath(import.meta.url))))) // repo root (tools/eunomia-mcp/ is two deep)
+const root = join(dirname(dirname(dirname(fileURLToPath(import.meta.url))))) // repo root (mcp/eunomia/ is two deep)
 const dbPath = join(root, 'databases', 'eunomia.db')
 const db = new DatabaseSync(dbPath)
 

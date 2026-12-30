@@ -38,13 +38,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       ...patch,
       location: { ...cur.location, ...patch.location },
       voice: { ...cur.voice, ...patch.voice },
-      personality: patch.personality
-        ? {
-            ...cur.personality,
-            ...patch.personality,
-            traits: { ...cur.personality.traits, ...patch.personality.traits }
-          }
-        : cur.personality
     }
     if (patch.theme) applyTheme(patch.theme)
     set({ settings: next })

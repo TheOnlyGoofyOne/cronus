@@ -10,7 +10,6 @@ type Panel =
   | 'dashboard'
   | 'apps'
   | 'studio'
-  | 'personality'
   | 'cleaner'
   | 'schedules'
   | 'calendar'
