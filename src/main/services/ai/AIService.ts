@@ -97,7 +97,11 @@ function windowBudgetTrim(messages: PlainAgentMessage[], budget: number): PlainA
 
 /** COMPACT-6 (knob 1, per-turn cost): one heavy tool result must not be able
  *  to balloon the context window. Keep head + tail, mark the middle trimmed.
- *  16,000 chars ≈ 4K tokens on the house estimator (chars/4). */
+ *  16,000 chars ≈ 4K tokens on the house estimator (chars/4).
+ *  2026-12-29 (Baby Sasha Notes incident): the marker was a polite note and
+ *  the model read a trimmed 145-ticket index as "zero tickets" and
+ *  confabulated a whole fake board. The marker now COMMANDS re-filtering —
+ *  absence in a trimmed payload must never be reported as absence in reality. */
 const TOOL_RESULT_CAP = 16_000
 const TOOL_RESULT_HEAD = 6_000
 const TOOL_RESULT_TAIL = 2_000
@@ -107,7 +111,7 @@ function capToolResult(result: string): string {
   const dropped = result.length - TOOL_RESULT_HEAD - TOOL_RESULT_TAIL
   return (
     result.slice(0, TOOL_RESULT_HEAD) +
-    `\n\n[... middle trimmed: ${dropped} chars omitted to keep the context window sharp ...]\n\n` +
+    `\n\n[TRIMMED MIDDLE: ${dropped} chars omitted. The omitted part may contain the answer you need — NEVER conclude "empty", "none", or "does not exist" from this payload alone. Re-call the tool with a narrower filter (projectId, query, status) to get the part you need, or tell the user the result was too large and you narrowed it.]\n\n` +
     result.slice(result.length - TOOL_RESULT_TAIL)
   )
 }
