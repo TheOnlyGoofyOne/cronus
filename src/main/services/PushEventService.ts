@@ -59,7 +59,12 @@ interface Field {
 
 function parseField(field: string, min: number, max: number): Field {
   const values = new Set<number>()
-  if (field === '*') return { values, all: true }
+  if (field === '*') {
+    // populate the full range — the matchers check values.has(), so '*' must
+    // carry every value, not an empty set with an ignored 'all' flag
+    for (let v = min; v <= max; v++) values.add(v)
+    return { values, all: true }
+  }
   for (const part of field.split(',')) {
     const slash = part.indexOf('/')
     const range = slash === -1 ? part : part.slice(0, slash)
