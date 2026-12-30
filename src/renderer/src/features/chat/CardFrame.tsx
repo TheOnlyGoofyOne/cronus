@@ -84,6 +84,7 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
   const [contentH, setContentH] = useState(DEFAULT_CARD_H) // reported inner height (design px)
   const [fsOpen, setFsOpen] = useState(false)
   const blobRef = useRef<string | null>(null)
+  const htmlFrameRef = useRef<HTMLIFrameElement | null>(null)
 
   const [cardSetRef, cardSize] = useElementSize<HTMLDivElement>()
   const [fsSetRef, fsSize] = useElementSize<HTMLDivElement>()
@@ -122,6 +123,10 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
   // (CDN blocked, script threw — the card SAYS so instead of showing blue)
   useEffect(() => {
     const onMsg = (e: MessageEvent): void => {
+      // source validation: ONLY this card's own frame may speak. Sibling
+      // cards, test probes, or any other iframe in the window must never
+      // be able to set our error state or height (battery-run lesson).
+      if (!htmlFrameRef.current || e.source !== htmlFrameRef.current.contentWindow) return
       const d = e.data as { __cronusCard?: number; h?: number; __cronusCardErr?: number; msg?: string } | null
       if (!d) return
       if (d.__cronusCardErr && typeof d.msg === 'string') {
@@ -208,6 +213,7 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
             style={{ height: fullscreen ? '100%' : htmlGeometry(cardSize.w, null).displayH }}
           >
             <iframe
+              ref={htmlFrameRef}
               title={title ?? result.title}
               src={cardFileUrl(path)}
               sandbox="allow-scripts allow-popups allow-forms"
