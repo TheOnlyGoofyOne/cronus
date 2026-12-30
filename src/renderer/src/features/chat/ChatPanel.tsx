@@ -340,6 +340,18 @@ export function ChatPanel(): React.JSX.Element {
             expanded ? 'glass-strip' : ''
           }`}
         >
+          {/* expand/shrink arrow — Alan 2026-12-30: CONTEXT-AWARE. Docked (side)
+              view keeps it top-LEFT (home base); expanded view moves it to the
+              RIGHT end of the bar. */}
+          {!expanded && (
+            <button
+              onClick={() => setExpanded(true)}
+              title="Expand chat — center stage"
+              className="stage-press flex shrink-0 items-center rounded-md px-2 py-1 font-ui text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
+            >
+              <span className="text-sm leading-none">⤡</span>
+            </button>
+          )}
           {/* CRN-4 SPINE 4 (ruling 10): the ☰ session list is gone — the
               right-rail library is the browser; this is a plain title now */}
           <span className="min-w-0 flex-1 truncate px-2 py-1 font-ui text-xs font-semibold text-body">
@@ -355,15 +367,15 @@ export function ChatPanel(): React.JSX.Element {
             <span className="text-sm leading-none">+</span> New
           </button>
           <StatusDot active={busy} />
-          {/* expand/shrink arrow — Alan 2026-12-30: rides the RIGHT end of the
-              bar (was leading the title on the left) */}
-          <button
-            onClick={() => setExpanded((v) => !v)}
-            title={expanded ? 'Shrink chat (Esc)' : 'Expand chat — center stage'}
-            className="stage-press flex shrink-0 items-center rounded-md px-2 py-1 font-ui text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
-          >
-            <span className="text-sm leading-none">{expanded ? '⤢' : '⤡'}</span>
-          </button>
+          {expanded && (
+            <button
+              onClick={() => setExpanded(false)}
+              title="Shrink chat (Esc)"
+              className="stage-press flex shrink-0 items-center rounded-md px-2 py-1 font-ui text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
+            >
+              <span className="text-sm leading-none">⤢</span>
+            </button>
+          )}
         </div>
 
         {/* brain switcher (MODEL-1e) — ONE chip replaces the four provider tabs */}
