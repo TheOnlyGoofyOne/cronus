@@ -4,7 +4,7 @@ import { briefsHome } from './dataPaths'
 import { cronMatches, dateKey, parseCron } from './PushEventService'
 // CRN-23: the ntfy door is shared — SchedulerService pushes through the same module
 import { pushNtfy } from './ntfyPush'
-import type { PushEventMeta } from '@shared/types'
+import type { MonitorWatcher, PushEventMeta } from '@shared/types'
 
 /**
  * CRN-22 — the MB-1 morning brief generator. Legs (overnight receipts,
@@ -40,6 +40,10 @@ interface McpLike {
 interface SchedulerLike {
   list(): Array<{ label: string; enabled: boolean; nextFireAt: string }>
 }
+/** CRN-30: the brief's health line reads the ONE probe source now */
+interface HealthProbeLike {
+  run(): Promise<MonitorWatcher[]>
+}
 
 export interface BriefDeps {
   eunomia: EunomiaLike
@@ -48,6 +52,7 @@ export interface BriefDeps {
   pushEventsList: () => PushEventMeta[]
   toolCount: () => number
   sleepMemories: () => string[]
+  healthProbe: HealthProbeLike
 }
 
 const EMPTY_LEGS: BriefLegs = {
@@ -237,24 +242,19 @@ export class BriefService {
     return parts.length ? parts.join('; ') : 'nothing on the books'
   }
 
+  /**
+   * CRN-30: the health line reads the ONE probe source (HealthProbeService)
+   * instead of its own inline pings — the old gate + Ollama checks are out
+   * of scope per Alan's rulings (we watch only what belongs to Cronus).
+   * The probe already skips UE5 itself; VRAM law holds — run() is read-only.
+   */
   private async healthLeg(): Promise<string> {
-    const down: string[] = []
+    const watchers = await this.deps.healthProbe.run()
     const peers = this.deps.mcp.list()
-    for (const p of peers) {
-      // UE5 refusing connections while the editor is closed is EXPECTED (the
-      // house skill says so) — not a failure. Anything else offline is worth
-      // a word in the brief.
-      if (p.status !== 'connected' && p.id !== 'unreal-mcp') down.push(p.id)
-    }
-    if (!(await pingUrl('http://127.0.0.1:11435/v1/models'))) down.push('gate')
-    const brainOk =
-      (await pingUrl('http://127.0.0.1:8080/health')) ||
-      (await pingUrl('http://127.0.0.1:11434/api/tags'))
-    if (!brainOk) down.push('brain')
-    if (!(await pingUrl('https://ntfy.sh/'))) down.push('ntfy')
     const tools = this.deps.toolCount()
-    if (down.length) {
-      return `degraded — down or unreachable: ${down.join(', ')}; ${tools} tools registered, ${peers.length} MCP peers`
+    const bad = watchers.filter((w) => w.state !== 'green')
+    if (bad.length) {
+      return `degraded — ${bad.map((w) => `${w.label} ${w.state}`).join(', ')}; ${tools} tools registered, ${peers.length} MCP peers`
     }
     return `systems nominal — ${tools} tools, ${peers.length} MCP peers connected`
   }

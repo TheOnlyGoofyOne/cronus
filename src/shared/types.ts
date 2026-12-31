@@ -260,6 +260,18 @@ export interface PushFireMeta {
   briefPath: string | null
 }
 
+/** CRN-30: one watched thing as the monitor sees it — the HealthProbe's
+ *  result shape, shared by the front-page card, the watchdog receipts, and
+ *  the brief's health line. lastChange is the ISO instant the state last
+ *  flipped (null until the first observation). */
+export interface MonitorWatcher {
+  id: string
+  label: string
+  state: 'green' | 'yellow' | 'red'
+  detail: string
+  lastChange: string | null
+}
+
 /** Voice engine the mouth uses. CUSTOM-ONLY ruling (Alan, 2026-12-28, same
  *  doctrine as STT): no hardcoded cloud/neural providers — ElevenLabs and
  *  Piper were removed, Kokoro became the first seeded custom engine. Every
@@ -588,6 +600,7 @@ export type HudCardId =
   | 'weather'
   | 'battery'
   | 'uptime'
+  | 'monitor'
 
 export interface Settings {
   theme: ThemeId

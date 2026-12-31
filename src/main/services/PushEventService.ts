@@ -126,6 +126,19 @@ export function parseCron(cron: string): CronSpec {
   }
 }
 
+/**
+ * CRN-30 battery catch: the fire dedupe is by DATE (last_fired_date), which
+ * is right for daily events but kills any cron that fires more than once a
+ * day — an every-5-minutes watchdog would fire once and stay muted all day. A cron fires
+ * multiple times per day when its minute or hour field carries more than
+ * one value. For those, next_fire_at advancing past `now` after every fire
+ * is the dedupe (the same slot can never come due twice); the date check is
+ * skipped.
+ */
+function firesMultipleTimesPerDay(spec: CronSpec): boolean {
+  return spec.minute.values.size > 1 || spec.hour.values.size > 1
+}
+
 function dayMatches(spec: CronSpec, d: Date): boolean {
   if (!spec.month.values.has(d.getMonth() + 1)) return false
   const domHit = spec.dom === null || spec.dom.values.has(d.getDate())
@@ -245,6 +258,7 @@ export class PushEventService {
       `)
       this.seedMb1()
       this.seedSleep()
+      this.seedMonitor()
       this.recomputeAll()
       this.timer = setInterval(() => this.heartbeat(), HEARTBEAT_MS)
       console.log('[push] node:sqlite active — the clock is native')
@@ -308,6 +322,27 @@ export class PushEventService {
   }
 
   /**
+   * CRN-30 seed: the health watchdog — a 5-minute probe cycle on the same
+   * clock. Idempotent by spec. No ntfy topic on the row: the watchdog
+   * service pushes its OWN transition alerts (one per outage, one recovery
+   * line) through the shared door, so a disabled topic never silences them.
+   */
+  private seedMonitor(): void {
+    if (!this.db) return
+    const row = this.db
+      .prepare(`SELECT COUNT(*) AS n FROM push_events WHERE spec = 'monitor'`)
+      .get() as { n: number | bigint }
+    if (Number(row.n) > 0) return
+    this.db
+      .prepare(
+        `INSERT INTO push_events (name, cron, tz, enabled, mode, ntfy_topic, title, priority, spec, prompt, created_at)
+         VALUES (?, ?, ?, 1, 'background', '', ?, 'low', 'monitor', '', ?)`
+      )
+      .run('Health watchdog', '*/5 * * * *', 'America/New_York', 'Monitor cycle', toIso(new Date()))
+    console.log('[push] seeded health watchdog (every 5 minutes)')
+  }
+
+  /**
    * Boot pass: recompute next_fire_at for every event. A daily event whose
    * slot passed while the app was dead is SKIPPED to the next occurrence —
    * Alan's ruling 2026-12-30: Cronus is expected to be running all the
@@ -331,7 +366,14 @@ export class PushEventService {
       }
       const prev = cronPrev(spec, now)
       const lastFired = r.last_fired_date ? String(r.last_fired_date) : null
-      if (prev && dateKey(prev) === today && lastFired !== today) {
+      // multi-fire crons have no single "today's slot" to miss — their
+      // next_fire_at always rides ahead of now, so the miss log is daily-only
+      if (
+        !firesMultipleTimesPerDay(spec) &&
+        prev &&
+        dateKey(prev) === today &&
+        lastFired !== today
+      ) {
         console.log(
           `[push] missed today's "${String(r.name)}" slot while the app was down — skipped per ruling (no catch-up fire)`
         )
@@ -353,7 +395,18 @@ export class PushEventService {
       .all(toIso(new Date())) as Record<string, unknown>[]
     for (const r of due) {
       const ev = this.toEvent(r)
-      if (ev.lastFiredDate === today) continue // dedupe: this date already fired
+      // dedupe: daily events fire once per date; multi-fire crons (the
+      // watchdog's every-5-minutes cycle) are deduped by next_fire_at riding
+      // ahead of now
+      if (ev.lastFiredDate === today) {
+        let multi = false
+        try {
+          multi = firesMultipleTimesPerDay(parseCron(ev.cron))
+        } catch {
+          /* bad cron — not due anyway (next_fire_at stale) */
+        }
+        if (!multi) continue
+      }
       void this.fireEvent(ev)
     }
   }
@@ -416,6 +469,26 @@ export class PushEventService {
       .prepare('SELECT * FROM push_events ORDER BY enabled DESC, next_fire_at ASC')
       .all() as Record<string, unknown>[]
     return rows.map((r) => this.toEvent(r))
+  }
+
+  /**
+   * CRN-30: the watchdog fires every 5 minutes — 288 receipt rows a day
+   * would drown the log. Keep only the newest `keep` watchdog fires; every
+   * other event's receipts are untouched.
+   */
+  pruneMonitorFires(keep = 50): void {
+    if (!this.db) return
+    this.db
+      .prepare(
+        `DELETE FROM push_fires
+         WHERE event_id IN (SELECT id FROM push_events WHERE spec = 'monitor')
+           AND id NOT IN (
+             SELECT id FROM push_fires
+             WHERE event_id IN (SELECT id FROM push_events WHERE spec = 'monitor')
+             ORDER BY id DESC LIMIT ?
+           )`
+      )
+      .run(keep)
   }
 
   fires(limit = 20): PushFireMeta[] {

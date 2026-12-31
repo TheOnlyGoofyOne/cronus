@@ -7,6 +7,9 @@ import type { HudCardId } from '@shared/types'
  * Order = rail order, top to bottom.
  */
 export const CARD_CATALOG: { id: HudCardId; label: string }[] = [
+  // CRN-30: the monitor rides top — the front page asks one question first:
+  // is everything healthy?
+  { id: 'monitor', label: 'Monitor' },
   { id: 'cpu', label: 'CPU' },
   { id: 'gpu', label: 'GPU' },
   { id: 'memory', label: 'Memory' },

@@ -5,6 +5,7 @@ import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import { cardEnabled, formatTemp, railOrder } from './cards'
 import { CalendarCard } from './CalendarCard'
 import { BigValue, MeterBar, StatCard, SubValue } from './StatCard'
+import { MonitorCard } from './MonitorCard'
 import { TokenWatchCard } from './TokenWatchCard'
 import { UsageCard } from './UsageCard'
 
@@ -97,6 +98,8 @@ export function HudLayer(): React.JSX.Element {
 
   // one factory per card — the rail maps settings.hudOrder over these
   const factories: Partial<Record<HudCardId, (delay: number) => React.JSX.Element | null>> = {
+    // CRN-30: the monitor rides top — one tile per watched organ
+    monitor: (delay) => <MonitorCard delay={delay} />,
     cpu: (delay) => (
       <StatCard title="CPU" delay={delay}>
         <BigValue>{cpuLoad.toFixed(1)}%</BigValue>

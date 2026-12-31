@@ -32,6 +32,7 @@ import type {
   McpPeerInfo,
   MemoryCategory,
   MemoryItem,
+  MonitorWatcher,
   PushEventMeta,
   PushFireMeta,
   ScheduleFireMeta,
@@ -392,6 +393,10 @@ export const cronusApi = {
     onHandsFreeToggle: (cb: () => void): Unsubscribe => subscribe(IPC.HANDSFREE_TOGGLE, cb),
     // renderer tells main hands-free state changed (keeps tray checkbox synced)
     notifyHandsFreeChanged: (): void => ipcRenderer.send(IPC.HANDSFREE_TOGGLE)
+  },
+  // ── CRN-30 monitor — the front-page health card pulls probe results ──
+  monitor: {
+    status: (): Promise<MonitorWatcher[]> => ipcRenderer.invoke(IPC.MONITOR_STATUS)
   },
   // ── CRN-5 phone portal (Settings → Portal row) ──
   portal: {

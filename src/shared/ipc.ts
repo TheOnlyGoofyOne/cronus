@@ -127,6 +127,8 @@ export const IPC = {
   MCP_TEST: 'mcp:test',
   MCP_SET_ENABLED: 'mcp:set-enabled',
   MCP_PEER_STATUS: 'mcp:peer-status', // main→renderer push
+  // ── monitor (CRN-30) ──
+  MONITOR_STATUS: 'monitor:status',
   // ── scheduler ──
   SCHEDULES_LIST: 'schedules:list',
   SCHEDULES_ADD: 'schedules:add',

@@ -55,6 +55,8 @@ interface Services {
   ai: AIService
   /** CRN-22: the clock Cronus keeps — native push events */
   pushEvents: import('./services/PushEventService').PushEventService
+  /** CRN-30: one probe source — monitor card, watchdog, brief health line */
+  healthProbe: import('./services/HealthProbeService').HealthProbeService
   settings: SettingsService
   weather: WeatherService
   commands: CommandService
@@ -395,6 +397,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.MCP_SET_ENABLED, (_e, id: string, enabled: boolean) =>
     services.mcp.setEnabled(id, enabled)
   )
+
+  // ── monitor (CRN-30) — the card pulls the latest probe results ──
+  ipcMain.handle(IPC.MONITOR_STATUS, () => services.healthProbe.status())
 
   // ── scheduler ──
   ipcMain.handle(IPC.SCHEDULES_LIST, () => services.scheduler.list())

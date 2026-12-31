@@ -31,6 +31,7 @@ import { registerCardScheme, handleCardScheme } from './cardScheme'
 import { SchedulerService } from './services/SchedulerService'
 import { pushNtfy, DEFAULT_NTFY_TOPIC } from './services/ntfyPush'
 import { PushEventService } from './services/PushEventService'
+import { HealthProbeService } from './services/HealthProbeService'
 import { BriefService } from './services/BriefService'
 import { SleepJobService } from './services/SleepJobService'
 import { SecretsService } from './services/SecretsService'
@@ -152,6 +153,21 @@ const pushEvents = new PushEventService()
 // CRN-29 M2: the nightly sleep job — distills the day into memory on the
 // same clock. Resident-brain law holds; runs log to sleep-logs\.
 const sleepJob = new SleepJobService({ memory })
+// CRN-30: ONE probe source for the monitor card, the watchdog cron, and the
+// brief's health line. Deps ride as lazy arrows (declaration order here never
+// matters — the closures only run at probe time).
+const healthProbe = new HealthProbeService({
+  mcpPeers: () => mcp.list(),
+  kokoroUrl: () => {
+    const engines = settings.get().voice.customTtsEngines ?? []
+    return engines.find((e) => e.format === 'kokoro')?.baseUrl ?? null
+  },
+  latestMonitorFireIso: () => {
+    const ev = pushEvents.list().find((e) => e.spec === 'monitor')
+    if (!ev) return null
+    return pushEvents.fires(300).find((f) => f.eventId === ev.id)?.firedAt ?? null
+  }
+})
 const briefs = new BriefService({
   eunomia,
   mcp: { list: () => mcp.list() },
@@ -159,7 +175,8 @@ const briefs = new BriefService({
   pushEventsList: () => pushEvents.list(),
   toolCount: () => tools.defs().length,
   sleepMemories: () =>
-    memory.recentSleepMemories(new Date(Date.now() - 24 * 3600 * 1000).toISOString())
+    memory.recentSleepMemories(new Date(Date.now() - 24 * 3600 * 1000).toISOString()),
+  healthProbe
 })
 const cards = new CardService() // CRN-9 M1: show_card file delivery
 const skills = new SkillsService(settings) // SKILLS settings page twin of skillsIndex()
@@ -535,6 +552,7 @@ if (!gotLock) {
       browserPanel,
       eunomia,
       pushEvents,
+      healthProbe,
       cache,
       window: {
         setMode: setWindowMode,
@@ -637,7 +655,15 @@ if (!gotLock) {
               detail: r.detail,
               briefPath: r.logPath
             }))
-          : briefs.generateAndPush(ev),
+          : // CRN-30: the watchdog tick — probe, diff, transition-only alerts.
+            // Receipt rows are pruned right after so 288 fires/day never
+            // drown the log (newest 50 watchdog fires survive).
+            ev.spec === 'monitor'
+            ? healthProbe.watchdogTick().then((detail) => {
+                pushEvents.pruneMonitorFires()
+                return { status: 'clean' as const, detail, briefPath: null }
+              })
+            : briefs.generateAndPush(ev),
       chat: (ev) => {
         const win = mainWindow
         if (!win || win.isDestroyed()) return
@@ -650,6 +676,10 @@ if (!gotLock) {
       }
     })
     void pushEvents.init()
+    // CRN-30: prime the probe at boot so the card has real data immediately
+    // (the first watchdog tick then diffs against this baseline — a boot
+    // with something already down alerts on transition, never on baseline).
+    void healthProbe.run()
 
     // Piper voices are bundled in resources and resolved live from the
     // selected voice id (TtsService.resolvePiper) — nothing to auto-fill.
