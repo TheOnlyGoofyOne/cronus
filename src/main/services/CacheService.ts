@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { cacheHome } from './dataPaths'
 
@@ -69,19 +69,12 @@ export class CacheService {
     if (!existsSync(src)) return true // nothing cached — filing proceeds clean
     try {
       mkdirSync(destDir, { recursive: true })
-      if (readdirSync(destDir).length === 0) {
-        // fast path: rename the whole cache folder into the empty destination
-        rmSync(destDir, { recursive: true, force: true })
-        renameSync(src, destDir)
-      } else {
-        for (const entry of readdirSync(src)) {
-          const from = join(src, entry)
-          const to = join(destDir, entry)
-          if (existsSync(to)) rmSync(to, { recursive: true, force: true })
-          renameSync(from, to)
-        }
-        rmSync(src, { recursive: true, force: true })
-      }
+      // CRN-24 battery G caught the rename trap: renameSync is same-device
+      // only — the cache lives on D: and a project folder can live anywhere
+      // (EXDEV otherwise). cpSync merges into an existing destination and
+      // overwrites name clashes, then the cache folder is removed.
+      cpSync(src, destDir, { recursive: true })
+      rmSync(src, { recursive: true, force: true })
       console.log('[crn-24] cache adopted into project for chat', conversationId, '→', destDir)
       return true
     } catch (err) {
