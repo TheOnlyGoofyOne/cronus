@@ -93,6 +93,15 @@ export class CacheService {
   /** newest mtime across a directory tree (a dir's own mtime misses deep writes) */
   private newestMtime(dir: string): number {
     let newest = 0
+    // CRN-24 battery F caught this: the directory's OWN mtime must ride too,
+    // or an EMPTY cache dir (nothing written yet) measures 0 and gets swept
+    // the moment it is born.
+    try {
+      const st = statSync(dir)
+      if (st.mtimeMs > newest) newest = st.mtimeMs
+    } catch {
+      /* unreadable: ancient, the sweep cleans it */
+    }
     const walk = (d: string): void => {
       for (const entry of readdirSync(d, { withFileTypes: true })) {
         const p = join(d, entry.name)
