@@ -121,7 +121,7 @@ export interface ToolEvent {
  * The tool result is the JSON envelope; the renderer pulls the file through
  * CARDS_LOAD and renders it in a sandboxed iframe bubble.
  */
-export type CardKind = 'html' | 'image' | 'audio' | 'pdf' | 'markdown' | 'sheet' | 'file'
+export type CardKind = 'html' | 'image' | 'video' | 'audio' | 'pdf' | 'markdown' | 'sheet' | 'file'
 
 export interface CardEnvelope {
   type: 'cronus-card'
@@ -132,7 +132,8 @@ export interface CardEnvelope {
 }
 
 /** What CARDS_LOAD returns. html/markdown/csv ride as text; image/audio/pdf
- *  ride as data URLs; sheet(xlsx)/file are metadata-only in M1. */
+ *  ride as data URLs; video streams from cardfile:// (Range-aware, never
+ *  base64); sheet(xlsx)/file are metadata-only in M1. */
 export interface CardLoadResult {
   kind: CardKind
   title: string

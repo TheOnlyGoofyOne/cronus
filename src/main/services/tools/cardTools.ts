@@ -32,6 +32,7 @@ const KIND_BY_EXT: Record<string, CardKind> = {
   '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.gif': 'image',
   '.webp': 'image', '.svg': 'image',
   '.mp3': 'audio', '.wav': 'audio', '.ogg': 'audio', '.m4a': 'audio',
+  '.mp4': 'video', '.mov': 'video', '.mkv': 'video', '.webm': 'video', '.avi': 'video',
   '.pdf': 'pdf',
   '.md': 'markdown',
   '.csv': 'sheet', '.xlsx': 'sheet', '.xls': 'sheet'
@@ -48,7 +49,7 @@ export const cardTools: ToolSpec[] = [
     def: {
       name: 'show_card',
       description:
-        'Display a file (HTML page, image, audio, PDF, markdown, sheet, or any file) as a visual card in the chat — the way to SHOW your work, never paste code into chat. Write the file first (project cards/ folder is a good home for generated visuals), then call this with its path. Optional title names the card.',
+        'Display a file (HTML page, image, video, audio, PDF, markdown, sheet, or any file) as a visual card in the chat — the way to SHOW your work, never paste code into chat. Videos play in-card with controls. Write the file first (project cards/ folder is a good home for generated visuals), then call this with its path. Optional title names the card.',
       inputSchema: {
         type: 'object',
         properties: {

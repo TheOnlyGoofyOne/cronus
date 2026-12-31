@@ -29,6 +29,11 @@ const MIME_BY_EXT: Record<string, string> = {
   '.wav': 'audio/wav',
   '.ogg': 'audio/ogg',
   '.m4a': 'audio/mp4',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.mkv': 'video/x-matroska',
+  '.webm': 'video/webm',
+  '.avi': 'video/x-msvideo',
   '.pdf': 'application/pdf'
 }
 
@@ -62,6 +67,13 @@ export class CardService {
       }
       const buf = await readFile(p)
       return { ...base, text: buf.toString('utf-8') }
+    }
+
+    // ── video: NEVER base64 (the 64 MB cap and the RAM both choke on real
+    // video) — the renderer points a <video> straight at cardfile://, which
+    // serves it Range-aware with seeking. Stat-only here.
+    if (kind === 'video') {
+      return { ...base, mime: MIME_BY_EXT[ext] ?? 'video/mp4' }
     }
 
     // ── binary kinds (data URL) ──

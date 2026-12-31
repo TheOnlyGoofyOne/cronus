@@ -31,7 +31,7 @@ const MAX_CARD_H = 560
 const DEFAULT_CARD_H = 380
 
 const KIND_ICON: Record<string, string> = {
-  html: '◫', image: '▣', audio: '♪', pdf: '▤', markdown: '¶', sheet: '⊞', file: '⎘'
+  html: '◫', image: '▣', video: '▶', audio: '♪', pdf: '▤', markdown: '¶', sheet: '⊞', file: '⎘'
 }
 
 /** what the frame needs: a title (optional) and the file's path */
@@ -239,6 +239,21 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
               fullscreen
                 ? 'mx-auto block h-full max-w-full object-contain'
                 : 'mx-auto block max-h-[70vh] max-w-full object-contain'
+            }
+          />
+        )
+      case 'video':
+        // streams from cardfile:// (Range-aware in main) — never base64, so
+        // real video files ride without the embed cap or the RAM cost
+        return (
+          <video
+            controls
+            preload="metadata"
+            src={cardFileUrl(path)}
+            className={
+              fullscreen
+                ? 'mx-auto block h-full max-w-full object-contain'
+                : 'mx-auto block max-h-[70vh] w-full'
             }
           />
         )
