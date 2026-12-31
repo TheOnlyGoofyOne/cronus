@@ -67,6 +67,8 @@ interface PortalDeps {
   stats: SystemStatsService
   stt: SttService
   tts: TtsService
+  /** CRN-24: the phone door deletes chats too — the cache law follows it */
+  cache?: import('./CacheService').CacheService
 }
 
 interface PendingSocket {
@@ -368,8 +370,12 @@ export class PortalService {
         return memory.switchConversation(Number(p.id))
       case 'sessions.rename':
         return memory.renameConversation(Number(p.id), String(p.title ?? ''))
-      case 'sessions.delete':
+      // CRN-24: a deleted chat takes its cache territory with it — same
+      // moment, on THIS door as well as the desktop ipc door.
+      case 'sessions.delete': {
+        this.deps.cache?.drop(Number(p.id))
         return memory.deleteConversation(Number(p.id))
+      }
       // CRN-4 SPINE 5: the phone top bar groups chats by project folder
       case 'folders.list':
         return memory.listFolders()
