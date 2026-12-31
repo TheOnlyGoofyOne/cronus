@@ -594,6 +594,16 @@ export class MemoryService {
     console.log('[crn-4] conversation', id, folderId === null ? 'unfiled' : `filed → folder ${folderId}`)
   }
 
+  /** CRN-24: the chat ids living in a folder (the folder-delete cache hook
+   *  needs them BEFORE deleteFolder removes the rows) */
+  conversationIdsInFolder(folderId: number): number[] {
+    if (!this.db) return []
+    const rows = this.db
+      .prepare('SELECT id FROM conversations WHERE folder_id = ?')
+      .all(folderId) as { id: number }[]
+    return rows.map((r) => r.id)
+  }
+
   /** which folder a conversation is filed in (null = unfiled) */
   folderOf(conversationId: number): number | null {
     if (!this.db) return null

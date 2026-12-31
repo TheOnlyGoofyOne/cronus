@@ -1670,6 +1670,28 @@ export function SettingsPanel(): React.JSX.Element {
             'bank.com, example.org'
           )
       },
+      // CRN-24 ruling 4: the cache mechanic is noted IN WORDS — no toggle,
+      // cannot be switched off. Ruling 7: silent by design — no UI ever opens
+      // a chat's cache; this row only teaches the law.
+      {
+        id: 'chat-cache',
+        label: 'Chat Cache',
+        group: 'workspace',
+        hint: 'Read-only note — the unfiled-chat cache territory. No toggle exists; it cannot be switched off.',
+        keywords: 'cache unfiled chats territory 30 day ttl ephemeral scratch crn-24 thinking kit',
+        render: () => (
+          <p className="font-ui text-[11px] leading-snug text-dim">
+            Every unfiled chat gets its own cache folder under the Cronus home
+            (cache, then chats, keyed by chat id). An unfiled agent may draft,
+            save work-in-progress, and show work there. The folder is deleted
+            the moment the chat is deleted, and anything untouched for 30 days
+            is swept at startup and daily while running. This is not a setting:
+            there is no toggle — the cache cannot be switched off, and no panel
+            ever opens it. Work that must survive a chat belongs in board-docs
+            or memory; real folder reach means filing the chat into a project.
+          </p>
+        )
+      },
       // CRN-4 SPINE 2 (rulings 5, 6, 9): the Agent Workspace, Notes Folder and
       // Autonomous Builder rows are dead — project folders carry the reach,
       // scoped approval rides the approval card, notes are project-based.

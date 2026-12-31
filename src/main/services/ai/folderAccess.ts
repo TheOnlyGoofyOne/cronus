@@ -55,6 +55,57 @@ export const UNFILED_BLOCKED = new Set<string>([
  */
 export const STANDING_KIT = ['D:\\SashasFolder\\board-docs', userSkillsFolder()]
 
+/**
+ * CRN-24 M1 — the UNFILED-CHAT kit. An unfiled chat is no longer a dead end:
+ * conversation + web search, PLUS the schedule tools (reminders are pure
+ * board operations — no disk) and the ticket allow-list from the project
+ * peers (creating/updating/reading tickets touches the record, not the
+ * machine). Everything else still requires a project folder.
+ */
+export const UNFILED_CHAT_NATIVE = new Set<string>([
+  'web_search',
+  'schedule_add',
+  'schedule_list',
+  'schedule_cancel'
+])
+
+/**
+ * CRN-24 — the ticket verbs an unfiled chat may reach through an MCP peer.
+ * Board-ADMINISTRATION verbs (create_project, delete_project, delete_ticket,
+ * archive_ticket, subtask wipes…) stay filed-gated: an unfiled chat shapes
+ * tickets, it does not administer the board. Bare names — peers advertise
+ * bare names (McpClientService.findOwner accepts qualified too, but the kit
+ * matches what we offer the model).
+ */
+export const UNFILED_MCP_KIT = new Set<string>([
+  'create_ticket',
+  'update_ticket',
+  'get_ticket',
+  'list_ticket_index',
+  'eunomia_ticket',
+  'eunomia_receipt'
+])
+
+/**
+ * CRN-24 ruling 3 — the terminal is NEVER available unfiled, not even to an
+ * unfiled agent with its synthetic cache territory: a shell can reach
+ * anywhere on the machine, and folder access is the grant for system reach.
+ */
+export const TERMINAL_TOOLS = new Set<string>(['run_command', 'terminal_run'])
+
+/**
+ * The reach shape a turn carries (CRN-4 + CRN-24): filed folder reach, an
+ * unfiled agent's SYNTHETIC cache reach (folderId null, synthetic true), or
+ * null = unfiled chat. One type, three states — ToolExecContext and the
+ * prompt layer share it.
+ */
+export interface FolderReach {
+  folderId: number | null
+  territoryPaths: string[]
+  grants: string[]
+  synthetic?: boolean
+}
+
 export function isPathTool(name: string): boolean {
   return name in PATH_ARGS
 }

@@ -35,3 +35,17 @@ export function briefsHome(): string {
   mkdirSync(dir, { recursive: true })
   return dir
 }
+
+/**
+ * cache\ — CRN-24: the per-chat thinking territory for UNFILED chats
+ * (cache/chats/<conversation-id>/). Ephemeral by law: 30-day TTL, deleted
+ * with the chat, no UI, no toggle. Nothing that must survive lives here —
+ * survivors go to board-docs or memory (copy law, ruling 6).
+ *
+ * Deliberately does NOT mkdir: the cache root appears with the first unfiled
+ * agent turn that claims it (CacheService.forChat), so a machine that never
+ * runs an unfiled agent turn never grows the folder.
+ */
+export function cacheHome(): string {
+  return join(app.getAppPath(), 'cache')
+}

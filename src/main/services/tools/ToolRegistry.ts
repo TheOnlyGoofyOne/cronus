@@ -63,11 +63,18 @@ export interface ToolExecContext {
    *  CRN-4: this is the filed folder's first territory path (was the global
    *  workspace root until the folders-carry-abilities build killed it). */
   workspaceRoot?: string
-  /** CRN-4 SPINE 2: this turn's folder reach — null = UNFILED (chat +
-   *  web_search only; path/terminal tools blocked at execution), object =
-   *  FILED (territory enforced; outside = approval card), undefined =
-   *  not yet determined (legacy/internal callers). Sub-agents inherit via spread. */
-  folderReach?: { folderId: number; territoryPaths: string[]; grants: string[] } | null
+  /** CRN-4 SPINE 2: this turn's folder reach — null = UNFILED chat (kit only;
+   *  path/terminal tools blocked at execution), object = reach of some kind:
+   *  FILED (territory enforced; outside = approval card) or CRN-24 SYNTHETIC
+   *  (folderId null + synthetic true = an unfiled agent's cache territory —
+   *  terminal never available, MCP kit-only). undefined = not yet determined
+   *  (legacy/internal callers). Sub-agents inherit via spread. */
+  folderReach?: {
+    folderId: number | null
+    territoryPaths: string[]
+    grants: string[]
+    synthetic?: boolean
+  } | null
   /** per-file fs_edit failure counts — used to nudge weak models to fs_write */
   editFailures?: Map<string, number>
   /** decision layer (BUILD-7 step 1): every call is recorded here; sub-agent

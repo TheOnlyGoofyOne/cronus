@@ -44,6 +44,7 @@ import { MediaService } from './services/MediaService'
 import { WorkspaceService } from './services/WorkspaceService'
 import { PreviewServer } from './services/PreviewServer'
 import { GitService } from './services/GitService'
+import { CacheService } from './services/CacheService'
 import { CleanerService } from './services/CleanerService'
 import { SkillsService } from './services/skills/SkillsService'
 import { ensureSkillsHome } from './services/skills/skillsPaths'
@@ -180,7 +181,11 @@ const tools = new ToolRegistry({
 // USAGE-CARD (Alan 2026-12-30): monthly token ledger — every finished turn
 // rides AIService.finish(), which appends here. Card reads it back over IPC.
 const usageLedger = new UsageLedgerService()
-const ai = new AIService(settings, tools, memory, mcp, usageLedger)
+// CRN-24: the per-chat cache territory for unfiled chats — startup sweep +
+// daily timer; silent by design (ruling 7: no UI, no toggle).
+const cache = new CacheService()
+cache.start()
+const ai = new AIService(settings, tools, memory, mcp, usageLedger, cache)
 // CRN-5: the Phone Portal — token-gated HTTP/WS door into the main chat.
 // OFF by default; Settings → Portal enables it. Additive: the desktop app
 // never routes through it, it only mirrors AI events out to phones.
@@ -524,6 +529,7 @@ if (!gotLock) {
       browserPanel,
       eunomia,
       pushEvents,
+      cache,
       window: {
         setMode: setWindowMode,
         show: showMainWindow,

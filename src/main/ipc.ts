@@ -77,6 +77,8 @@ interface Services {
   browserPanel: BrowserPanelService
   eunomia: import('./services/eunomia/EunomiaService').EunomiaService
   window: WindowController
+  /** CRN-24: the per-chat cache territory for unfiled chats */
+  cache?: import('./services/CacheService').CacheService
 }
 
 /** Binds every service to its IPC channel. Called once at startup. */
@@ -285,16 +287,30 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
 
   ipcMain.handle(IPC.SESSIONS_SWITCH, (_e, id: number) => services.memory.switchConversation(id))
 
-  ipcMain.handle(IPC.SESSIONS_DELETE, (_e, id: number) => services.memory.deleteConversation(id))
+  // CRN-24: a deleted chat takes its cache territory with it — same moment.
+  ipcMain.handle(IPC.SESSIONS_DELETE, (_e, id: number) => {
+    services.cache?.drop(id)
+    return services.memory.deleteConversation(id)
+  })
 
   ipcMain.handle(IPC.SESSIONS_RENAME, (_e, id: number, title: string) =>
     services.memory.renameConversation(id, title)
   )
 
   // ── CRN-4: project folders + filing (folders carry abilities) ──
-  ipcMain.handle(IPC.SESSIONS_MOVE, (_e, id: number, folderId: number | null) =>
+  // CRN-24 ruling 5 (filing bridge): filing a chat pulls its cache contents
+  // into the project as chat-cache-<id>/ — "it now becomes the things we have
+  // in that project". The cache folder itself is then gone (no TTL anymore).
+  ipcMain.handle(IPC.SESSIONS_MOVE, (_e, id: number, folderId: number | null) => {
     services.memory.moveConversation(id, folderId)
-  )
+    if (folderId !== null && services.cache) {
+      const reach = services.memory.folderContextFor(id)
+      const projectRoot = reach?.territoryPaths[0]
+      if (projectRoot) {
+        services.cache.adoptInto(id, join(projectRoot, `chat-cache-${id}`))
+      }
+    }
+  })
 
   ipcMain.handle(IPC.FOLDERS_LIST, () => services.memory.listFolders())
 
@@ -306,7 +322,14 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
     services.memory.renameFolder(id, name)
   )
 
-  ipcMain.handle(IPC.FOLDERS_DELETE, (_e, id: number) => services.memory.deleteFolder(id))
+  // CRN-24: a deleted folder deletes its chats (ruling: destructive by lock)
+  // — their cache territories go with them, same moment.
+  ipcMain.handle(IPC.FOLDERS_DELETE, (_e, id: number) => {
+    if (services.cache) {
+      for (const cid of services.memory.conversationIdsInFolder(id)) services.cache.drop(cid)
+    }
+    return services.memory.deleteFolder(id)
+  })
 
   ipcMain.handle(IPC.FOLDERS_GRANT_REMOVE, (_e, id: number, grant: string) =>
     services.memory.removeFolderGrant(id, grant)

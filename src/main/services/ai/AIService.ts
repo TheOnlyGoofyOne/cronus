@@ -46,10 +46,15 @@ import { isChallenge, CHALLENGE_DIRECTIVE, CHALLENGE_NUDGE } from './decision/ch
 import { parseTriggers, matchSkillTriggers } from '../skills/triggerMatch'
 import {
   UNFILED_BLOCKED,
+  UNFILED_CHAT_NATIVE,
+  UNFILED_MCP_KIT,
+  TERMINAL_TOOLS,
   effectiveRoots,
   isPathTool,
-  pathsOutsideTerritory
+  pathsOutsideTerritory,
+  type FolderReach
 } from './folderAccess'
+import type { CacheService } from '../CacheService'
 
 const MAX_TOOL_ROUNDS = 12
 /** agent can chain many more tool rounds — building a project needs them.
@@ -251,7 +256,8 @@ export class AIService {
     private readonly tools: ToolRegistry,
     private readonly memory: MemoryService,
     private readonly mcp?: McpClientService,
-    private readonly usageLedger?: UsageLedgerService
+    private readonly usageLedger?: UsageLedgerService,
+    private readonly cache?: CacheService
   ) {
     // CRN-4 SPINE 2: the WorkspaceService injection is gone — the global
     // workspace root is dead; a filed chat's reach is its folder territory.
@@ -314,7 +320,19 @@ export class AIService {
     // Autonomous Builder (agentAutoApprove) is dead — "Allow for this folder"
     // (SPINE 3) is the scoped replacement (ruling 6).
     const convId = this.memory.activeConversationId()
-    const folderReach = this.memory.folderContextFor(convId)
+    let folderReach: FolderReach | null = this.memory.folderContextFor(convId)
+    // CRN-24 M2: an UNFILED AGENT turn gets a SYNTHETIC reach — its own
+    // 30-day cache folder as territory (ruling 2: research reach through the
+    // EXISTING approval card; ruling 3: no terminal, ever). MemoryService
+    // stays folder-pure; the kit is constructed here and nowhere else.
+    if (folderReach === null && reqMode === 'agent' && this.cache) {
+      folderReach = {
+        folderId: null,
+        territoryPaths: [this.cache.forChat(convId)],
+        grants: [],
+        synthetic: true
+      }
+    }
     // decision layer (BUILD-7 step 1): receipts for this turn. Sub-agents
     // spread the exec context, so their calls ride the SAME ledger.
     const ledger = new ToolLedger()
@@ -462,21 +480,33 @@ export class AIService {
     // toggles prune further — a group toggled off disappears entirely
     // (missing flag = on, so only explicit `false` hides).
     let toolDefs = provider.supportsTools ? this.tools.defsFor(mode) : undefined
-    // CRN-4 SPINE 2 (ruling 1): an UNFILED chat gets chat + web_search ONLY —
-    // no file tools, no terminal, no MCP, nothing. Filing is the grant moment
-    // (ruling 2): a filed chat gets the full catalog + MCP peers merged in.
-    if (toolDefs && !folderReach) {
-      toolDefs = toolDefs.filter((d) => d.name === 'web_search')
+    // CRN-4 SPINE 2 (ruling 1) + CRN-24: the unfiled kits.
+    // unfiled-CHAT: web_search + schedules + the ticket verbs (MCP merge
+    // below) — reminders and tickets are board operations, no disk.
+    // unfiled-AGENT (synthetic reach): the FULL catalog minus terminal
+    // (ruling 3: real work earns a real folder; a shell reaches anywhere).
+    // A FILED chat is untouched — full catalog + full MCP merge (byte-identical).
+    const synthetic = folderReach?.synthetic === true
+    if (toolDefs && synthetic) {
+      toolDefs = toolDefs.filter((d) => !TERMINAL_TOOLS.has(d.name))
+    } else if (toolDefs && !folderReach) {
+      toolDefs = toolDefs.filter((d) => UNFILED_CHAT_NATIVE.has(d.name))
     }
     // MCP peers' tools merge in under their real names — same "merged, not
     // wrapped" pattern as skillsIndex(): pulled fresh every request so a peer
     // added/removed mid-session is live on the next turn.
-    if (toolDefs && this.mcp && folderReach) {
+    if (toolDefs && this.mcp) {
       const known = new Set(toolDefs.map((d) => d.name))
-      toolDefs = [
-        ...toolDefs,
-        ...this.mcp.mcpToolDefs().filter((d: { name: string }) => !known.has(d.name))
-      ]
+      // CRN-24: a FILED chat merges the FULL peer catalog; an UNFILED chat
+      // (null reach) and a synthetic turn (cache territory) get the ticket
+      // allow-list ONLY — never the full merge. Board-destructive verbs
+      // (delete_project, archive…) stay filed-gated.
+      const all = this.mcp.mcpToolDefs()
+      const pool =
+        folderReach && !synthetic
+          ? all
+          : all.filter((d: { name: string }) => UNFILED_MCP_KIT.has(d.name))
+      toolDefs = [...toolDefs, ...pool.filter((d: { name: string }) => !known.has(d.name))]
     }
     const groupFlags = s.toolGroups
     if (toolDefs && groupFlags) {
@@ -499,6 +529,20 @@ export class AIService {
     if (toolDefs && toolDefs.length > 0) {
       system +=
         '\n\n[TOOL DISCIPLINE: if your reply says you did something (moved, clicked, typed, dragged, scrolled, highlighted, launched, fired a tool), the tool call must have ACTUALLY executed this turn. If you did not call a tool, say exactly: "I did not call the tool." Never describe results you did not receive.]'
+    }
+    // CRN-24 M3 — the thinking-kit copy law, riding EVERY unfiled turn (chat
+    // AND synthetic agent). Ruling 7: restrictions speak BEFORE failing, with
+    // the reason and the project door — never a silent degradation.
+    if (toolDefs && toolDefs.length > 0 && (!folderReach || folderReach.synthetic)) {
+      system +=
+        '\n\n[THINKING KIT — UNFILED CHAT: this chat has no project folder yet. ' +
+        (folderReach?.synthetic
+          ? 'Your cache folder is scratch space with a 30-day life — draft and show work there; anything that must survive goes to board-docs or memory, never the cache. ' +
+            'Before reading or writing OUTSIDE your cache, raise the ask through the approval card — state plainly what you need and why. ' +
+          'When work needs folder reach, SAY SO BEFORE failing: "I can draft this in my cache, but saving it into <place> needs a project folder — want to move this chat into one?" Never degrade quietly, never give a vague "I can\'t". The terminal is never available unfiled — real commands need a project folder.'
+          : 'You can search the web, set schedules and reminders, and work the ticket kit (create/update/get/list tickets, eunomia receipts) — but you have NO file or system reach. ' +
+            'When work needs files or the machine, SAY SO BEFORE failing: "Doing this needs a project folder — want to move this chat into one?" Never degrade quietly, never give a vague "I can\'t".') +
+        ']'
     }
     // Small local models drift to the other language when a tool returns text
     // in it, or when the conversation history is in it. Re-assert the reply
@@ -936,6 +980,47 @@ export class AIService {
       const summary = this.tools.summarize(call)
       this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'running', summary, agent })
 
+      // CRN-24 ruling 3 — THE CRITICAL SEAM: a synthetic reach makes
+      // folderReach non-null, so the UNFILED_BLOCKED gate below stops firing
+      // for unfiled agents. The terminal gets its OWN explicit gate: it is
+      // never available unfiled, cache territory or not (a shell reaches
+      // anywhere; folder access is the grant for system reach).
+      if (ctx.folderReach?.synthetic && TERMINAL_TOOLS.has(call.name)) {
+        const reason = 'terminal is never available to an unfiled chat'
+        this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'denied', summary, agent })
+        this.memory.audit(call.name, reason, 'denied')
+        ctx.ledger?.record({ callId: call.id, tool: call.name, summary, status: 'denied', at: Date.now() })
+        outcomes.push({
+          id: call.id,
+          name: call.name,
+          result:
+            'Error: blocked — this chat is not filed into a project folder, so the terminal is never available here. Folder access IS the grant for system reach. Do NOT retry. Tell the user plainly: to run real commands the chat must be moved into a project folder (right-click the chat in the Session Library on the right, Move to…), then ask again.',
+          isError: true
+        })
+        continue
+      }
+      // CRN-24 ruling 7 — denial flags for out-of-kit MCP verbs: an unfiled
+      // chat (null or synthetic reach) may shape tickets, not administer the
+      // board. A hallucinated board verb gets the reason and the door, never
+      // a silent wall.
+      if (
+        (ctx.folderReach === null || ctx.folderReach?.synthetic === true) &&
+        this.mcp?.hasTool(call.name) &&
+        !UNFILED_MCP_KIT.has(call.name)
+      ) {
+        const reason = `${call.name} is board administration — filed chats only`
+        this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'denied', summary, agent })
+        this.memory.audit(call.name, reason, 'denied')
+        ctx.ledger?.record({ callId: call.id, tool: call.name, summary, status: 'denied', at: Date.now() })
+        outcomes.push({
+          id: call.id,
+          name: call.name,
+          result:
+            'Error: blocked — this chat is unfiled, so project tools are limited to the ticket kit (create/update/get/list tickets, eunomia receipts). Board administration like creating or deleting projects and tickets needs a project folder — folder access is the grant. Do NOT retry. Tell the user: move this chat into a project folder (right-click the chat in the Session Library, Move to…), then ask again.',
+          isError: true
+        })
+        continue
+      }
       // CRN-4 SPINE 2: folder reach enforcement (real, not prompt etiquette).
       // UNFILED: path/terminal tools are blocked outright — the model was never
       // offered them, so any call is a hallucination; answer it with a directive.
@@ -982,7 +1067,11 @@ export class AIService {
       if (needsApproval && !granted) {
         const cardSummary =
           outsideTerritory.length > 0
-            ? `${summary} — OUTSIDE this chat's project folder (${outsideTerritory.join('; ')})`
+            ? ctx.folderReach?.synthetic
+              ? // CRN-24: synthetic turns teach the law on the card itself —
+                // cache is the scratch territory; real reach is a project folder.
+                `${summary} — OUTSIDE this chat's cache territory (${outsideTerritory.join('; ')}). Real folder reach requires filing this chat into a project.`
+              : `${summary} — OUTSIDE this chat's project folder (${outsideTerritory.join('; ')})`
             : summary
         const approved = await this.requestApproval(
           win,
@@ -1001,8 +1090,9 @@ export class AIService {
             name: call.name,
             // ruling 4: the denial is NOT a dead end — it carries the directive
             // to find another way inside the territory.
-            result:
-              'The user denied this action. Do NOT retry this call. Find another way to accomplish the goal INSIDE your project folder territory (or with the tools you do have), and if it truly cannot be done without the grant, tell the user plainly what you cannot do.',
+            result: ctx.folderReach?.synthetic
+              ? 'The user denied this action. Do NOT retry this call. Find another way INSIDE the cache territory of this chat (or with the tools you do have). If it truly cannot be done without folder reach, tell the user plainly what you cannot do and that real reach requires moving this chat into a project folder.'
+              : 'The user denied this action. Do NOT retry this call. Find another way to accomplish the goal INSIDE your project folder territory (or with the tools you do have), and if it truly cannot be done without the grant, tell the user plainly what you cannot do.',
             isError: true
           })
           continue
@@ -1266,13 +1356,17 @@ export class AIService {
 
   private modeDirective(
     mode: AssistantMode,
-    folderReach?: { territoryPaths: string[]; grants: string[] } | null
+    folderReach?: { territoryPaths: string[]; grants: string[]; synthetic?: boolean } | null
   ): string {
     // CRN-4: the reach line is per-folder now — a filed chat learns its
     // territory; an unfiled chat is told plainly it has none (rulings 1-2).
-    const wsLine = folderReach?.territoryPaths?.length
-      ? ` This chat is filed in a project folder. Its territory (where you may work without asking): ${folderReach.territoryPaths.join(', ')}. When the user asks you to build, scaffold, or create files WITHOUT naming a folder, work INSIDE this territory — bare relative paths land there. Reaching OUTSIDE it raises an approval card; the user can grant it for this folder or temporarily.`
-      : ` IMPORTANT — this chat is NOT filed into a project folder. You have conversation and web search ONLY: no file reads/writes, no terminal, no system control. If the user asks you to create, read, open, or change anything on this PC, explain that the chat must first be moved into a project folder (right-click the chat in the Session Library on the right → Move to, or use + Project to make one), and offer to help with what you CAN do — answer, search the web, plan.`
+    // CRN-24: an unfiled AGENT learns its CACHE territory instead — scratch
+    // space with a 30-day life, not a building site (rulings 2-3, copy law 6).
+    const wsLine = folderReach?.synthetic
+      ? ` This chat is NOT filed into a project folder. You have your own private CACHE territory: ${folderReach.territoryPaths.join(', ')} — a scratch folder that lasts 30 days and is deleted with the chat. Draft, save work-in-progress, and show work (show_card) there. THE CACHE IS EPHEMERAL: anything that must survive belongs in board-docs or memory — never in the cache. Saving or editing OUTSIDE the cache raises an approval card: ask the director first, or tell him that real reach requires moving this chat into a project folder (right-click the chat in the Session Library on the right → Move to). The terminal is NOT available here — real commands need a project folder.`
+      : folderReach?.territoryPaths?.length
+        ? ` This chat is filed in a project folder. Its territory (where you may work without asking): ${folderReach.territoryPaths.join(', ')}. When the user asks you to build, scaffold, or create files WITHOUT naming a folder, work INSIDE this territory — bare relative paths land there. Reaching OUTSIDE it raises an approval card; the user can grant it for this folder or temporarily.`
+        : ` IMPORTANT — this chat is NOT filed into a project folder. You have conversation and web search ONLY: no file reads/writes, no terminal, no system control. If the user asks you to create, read, open, or change anything on this PC, explain that the chat must first be moved into a project folder (right-click the chat in the Session Library on the right → Move to, or use + Project to make one), and offer to help with what you CAN do — answer, search the web, plan.`
     switch (mode) {
       case 'agent':
         return `\nMODE: AGENT — you are a world-class autonomous software engineer.${wsLine}
@@ -1390,7 +1484,7 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     hasTools: boolean,
     hindiMode: boolean,
     mode: AssistantMode,
-    folderReach?: { territoryPaths: string[]; grants: string[] } | null,
+    folderReach?: { territoryPaths: string[]; grants: string[]; synthetic?: boolean } | null,
     systemPromptOverride?: string
   ): string {
     // ONE PROMPT (CRN-20, Alan 2026-12-30): the editable system prompt in
