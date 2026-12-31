@@ -284,8 +284,8 @@ export function TelemetryPanel(): React.JSX.Element | null {
     push(b.net.dn, snap.net?.downKbps)
     push(b.net.up, snap.net?.upKbps)
 
-    drawArea(canv.current['tp-cpu'], { buf: b.cpu, color: COLOR.cpu }, 20)
-    drawArea(canv.current['tp-gpu'], { buf: b.gpu, color: COLOR.gpu }, 20)
+    drawArea(canv.current['tp-cpu'], { buf: b.cpu, color: COLOR.cpu }, 20, 100)
+    drawArea(canv.current['tp-gpu'], { buf: b.gpu, color: COLOR.gpu }, 20, 100)
     drawArea(canv.current['tp-vram'], { buf: b.vram, color: COLOR.vram }, 8,
       snap.vram.totalMb != null ? snap.vram.totalMb / 1024 : null)
     drawArea(canv.current['tp-shared'], { buf: b.shared, color: COLOR.shared }, 8,
