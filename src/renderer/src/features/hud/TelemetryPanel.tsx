@@ -82,7 +82,7 @@ function drawLines(cv: HTMLCanvasElement | null, series: Series[], floor: number
 }
 
 /** the big graphs: translucent fill under the curve, ~25% opacity (locked style) */
-function drawArea(cv: HTMLCanvasElement | null, series: Series, floor: number): void {
+function drawArea(cv: HTMLCanvasElement | null, series: Series, floor: number, fixedScale?: number | null): void {
   if (!cv) return
   const dpr = window.devicePixelRatio || 1
   const w = cv.clientWidth
@@ -98,7 +98,7 @@ function drawArea(cv: HTMLCanvasElement | null, series: Series, floor: number): 
   ctx.clearRect(0, 0, w, h)
   let mx = floor
   for (const v of series.buf) if (v != null && v > mx) mx = v
-  const scale = mx * 1.15
+  const scale = fixedScale != null && fixedScale > 0 ? fixedScale : mx * 1.15
   const n = Math.max(1, series.buf.length)
   const px = (i: number): number => (i / (n - 1)) * w
   const py = (v: number): number => h - 1 - (Math.min(v, scale) / scale) * (h - 3)
@@ -286,8 +286,10 @@ export function TelemetryPanel(): React.JSX.Element | null {
 
     drawArea(canv.current['tp-cpu'], { buf: b.cpu, color: COLOR.cpu }, 20)
     drawArea(canv.current['tp-gpu'], { buf: b.gpu, color: COLOR.gpu }, 20)
-    drawArea(canv.current['tp-vram'], { buf: b.vram, color: COLOR.vram }, 8)
-    drawArea(canv.current['tp-shared'], { buf: b.shared, color: COLOR.shared }, 8)
+    drawArea(canv.current['tp-vram'], { buf: b.vram, color: COLOR.vram }, 8,
+      snap.vram.totalMb != null ? snap.vram.totalMb / 1024 : null)
+    drawArea(canv.current['tp-shared'], { buf: b.shared, color: COLOR.shared }, 8,
+      snap.vram.sharedTotalMb != null ? snap.vram.sharedTotalMb / 1024 : null)
     for (let i = 0; i < 2; i++) {
       drawLines(canv.current[`tp-ssd-${i}`], [
         { buf: b.ssd[i].r, color: COLOR.read },
