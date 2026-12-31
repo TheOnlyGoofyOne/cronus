@@ -74,7 +74,7 @@ export class EunomiaService {
       },
       docs: 'six-doc scaffold + ticket docs live in the project folder above',
       tickets: this.q(
-        'SELECT number, title, status, priority, doc_path FROM tickets WHERE project_id = ? ORDER BY number',
+        'SELECT number, title, status, priority, doc_path, created_at, updated_at FROM tickets WHERE project_id = ? ORDER BY number',
         p.id
       ),
       openSubtasks: this.q(

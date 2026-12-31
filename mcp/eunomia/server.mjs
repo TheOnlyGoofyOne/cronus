@@ -37,7 +37,9 @@ function digest(args) {
   }
   for (const p of projects) {
     const tickets = db
-      .prepare('SELECT number, title, status, priority, doc_path FROM tickets WHERE project_id = ? ORDER BY number')
+      .prepare(
+        'SELECT number, title, status, priority, doc_path, created_at, updated_at FROM tickets WHERE project_id = ? ORDER BY number'
+      )
       .all(p.id)
     const receiptCount = db
       .prepare('SELECT COUNT(*) AS n FROM receipts WHERE project_id = ?')
@@ -75,10 +77,20 @@ function bulk(args) {
   const limit = Math.min(Math.max(args.limit ?? 50, 1), 500)
   if (args.table === 'tickets') {
     if (!project) return 'Specify an existing project prefix.'
+    const ORDER_CLAUSES = {
+      number_asc: 'number ASC',
+      number_desc: 'number DESC',
+      created_asc: 'created_at ASC',
+      created_desc: 'created_at DESC'
+    }
+    if (args.order !== undefined && !(args.order in ORDER_CLAUSES)) {
+      return `Bad order "${args.order}" — use number_asc, number_desc, created_asc, or created_desc.`
+    }
+    const order = ORDER_CLAUSES[args.order] ?? ORDER_CLAUSES.number_asc
     const rows = db
       .prepare(
-        `SELECT number, title, status, priority, doc_path, updated_at FROM tickets
-         WHERE project_id = ? AND (? IS NULL OR status = ?) ORDER BY number LIMIT ?`
+        `SELECT number, title, status, priority, doc_path, created_at, updated_at FROM tickets
+         WHERE project_id = ? AND (? IS NULL OR status = ?) ORDER BY ${order} LIMIT ?`
       )
       .all(project.id, args.status ?? null, args.status ?? null, limit)
     return JSON.stringify(rows, null, 1)
@@ -175,7 +187,8 @@ function ticketWrite(args) {
     db.prepare('UPDATE subtasks SET completed = ?, updated_at = ? WHERE id = ?')
       .run(args.subtask_completed === false ? 0 : 1, now, matches[0].id)
   }
-  if (!args.status && !args.subtask_title) return 'Nothing to write — pass status and/or subtask fields.'
+  if (!args.status && !args.subtask_title)
+    return 'eunomia_ticket is the WRITE door — it cannot READ. For state use eunomia_digest; for rows use eunomia_bulk. Never invent rows you did not receive.'
   return `Ticket #${args.ticket_number} updated.`
 }
 
@@ -196,7 +209,7 @@ const TOOLS = [
   {
     name: 'eunomia_bulk',
     description:
-      'Filtered reads over the record: table = tickets | subtasks | receipts, optional project prefix, optional status (tickets) / completed (subtasks) / kind (receipts) filter, optional limit (default 50).',
+      'Filtered reads over the record: table = tickets | subtasks | receipts, optional project prefix, optional status (tickets) / completed (subtasks) / kind (receipts) filter, optional limit (default 50). Tickets carry created_at and updated_at; order by number or date with the order param.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -205,6 +218,11 @@ const TOOLS = [
         status: { type: 'string', description: 'tickets only: todo | in_progress | done' },
         completed: { type: 'boolean', description: 'subtasks only' },
         kind: { type: 'string', description: 'receipts only: event | battery | commit | decision | bug' },
+        order: {
+          type: 'string',
+          enum: ['number_asc', 'number_desc', 'created_asc', 'created_desc'],
+          description: 'tickets only: sort order (default number_asc). created_desc answers "newest first", created_asc "oldest first".'
+        },
         limit: { type: 'number' }
       },
       required: ['table']

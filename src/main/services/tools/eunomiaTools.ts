@@ -101,7 +101,9 @@ export function eunomiaTools(eunomia: EunomiaService): ToolSpec[] {
       summary: (a) =>
         a.title && a.ticket_number === undefined
           ? `eunomia create ticket "${String(a.title).slice(0, 50)}"`
-          : `eunomia ticket #${a.ticket_number}${a.status ? ` -> ${a.status}` : ''}${a.subtask_title ? ` tick "${String(a.subtask_title).slice(0, 40)}"` : ''}`,
+          : typeof a.ticket_number === 'number'
+            ? `eunomia ticket #${a.ticket_number}${a.status ? ` -> ${a.status}` : ''}${a.subtask_title ? ` tick "${String(a.subtask_title).slice(0, 40)}"` : ''}`
+            : 'eunomia ticket (no target given)',
       run: async (args) => {
         const project = String(args.project ?? '')
         if (typeof args.title === 'string' && args.ticket_number === undefined) {
@@ -116,7 +118,7 @@ export function eunomiaTools(eunomia: EunomiaService): ToolSpec[] {
           return `Ticket ${project}-${res.number} created in the record.`
         }
         if (typeof args.ticket_number !== 'number') {
-          return 'Nothing to do — pass title (create) or ticket_number (update).'
+          return 'eunomia_ticket is the WRITE door — it cannot READ. For state use eunomia_digest; for filtered rows use the Eunomia peer bulk door. Never invent rows you did not receive.'
         }
         const res = eunomia.ticketWrite({
           project,

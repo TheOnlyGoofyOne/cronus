@@ -58,30 +58,33 @@ export const STANDING_KIT = ['D:\\SashasFolder\\board-docs', userSkillsFolder()]
 /**
  * CRN-24 M1 — the UNFILED-CHAT kit. An unfiled chat is no longer a dead end:
  * conversation + web search, PLUS the schedule tools (reminders are pure
- * board operations — no disk) and the ticket allow-list from the project
- * peers (creating/updating/reading tickets touches the record, not the
- * machine). Everything else still requires a project folder.
+ * board operations — no disk), the in-process read door (eunomia_digest —
+ * state from rows, no disk), and the ticket allow-list from the project
+ * peers (creating/updating tickets touches the record, not the machine).
+ * Everything else still requires a project folder.
  */
 export const UNFILED_CHAT_NATIVE = new Set<string>([
   'web_search',
   'schedule_add',
   'schedule_list',
-  'schedule_cancel'
+  'schedule_cancel',
+  'eunomia_digest'
 ])
 
 /**
- * CRN-24 — the ticket verbs an unfiled chat may reach through an MCP peer.
- * Board-ADMINISTRATION verbs (create_project, delete_project, delete_ticket,
- * archive_ticket, subtask wipes…) stay filed-gated: an unfiled chat shapes
- * tickets, it does not administer the board. Bare names — peers advertise
- * bare names (McpClientService.findOwner accepts qualified too, but the kit
+ * CRN-24 + CRN-26 — the record verbs an unfiled chat may reach through an
+ * MCP peer. READS ARE OPEN unfiled (digest for state, bulk for rows — the
+ * record is not the machine), and shaping runs through eunomia_ticket /
+ * eunomia_receipt. The dead Taskboard names (create_ticket, update_ticket,
+ * get_ticket, list_ticket_index) were scrubbed 2026-12-31: Cronus has ZERO
+ * Taskboard knowledge (Alan's ruling). Board-ADMINISTRATION (projects,
+ * folders, deletes) stays filed-gated. Bare names — peers advertise bare
+ * names (McpClientService.findOwner accepts qualified too, but the kit
  * matches what we offer the model).
  */
 export const UNFILED_MCP_KIT = new Set<string>([
-  'create_ticket',
-  'update_ticket',
-  'get_ticket',
-  'list_ticket_index',
+  'eunomia_digest',
+  'eunomia_bulk',
   'eunomia_ticket',
   'eunomia_receipt'
 ])

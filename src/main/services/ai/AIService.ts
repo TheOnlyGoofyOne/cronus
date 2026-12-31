@@ -540,7 +540,7 @@ export class AIService {
           ? 'Your cache folder is scratch space with a 30-day life — draft and show work there; anything that must survive goes to board-docs or memory, never the cache. ' +
             'Before reading or writing OUTSIDE your cache, raise the ask through the approval card — state plainly what you need and why. ' +
           'When work needs folder reach, SAY SO BEFORE failing: "I can draft this in my cache, but saving it into <place> needs a project folder — want to move this chat into one?" Never degrade quietly, never give a vague "I can\'t". The terminal is never available unfiled — real commands need a project folder.'
-          : 'You can search the web, set schedules and reminders, and work the ticket kit (create/update/get/list tickets, eunomia receipts) — but you have NO file or system reach. ' +
+          : 'You can search the web, set schedules and reminders, read the build record (eunomia_digest for state, eunomia_bulk for rows), and shape tickets and receipts (eunomia_ticket, eunomia_receipt) — but you have NO file or system reach. ' +
             'When work needs files or the machine, SAY SO BEFORE failing: "Doing this needs a project folder — want to move this chat into one?" Never degrade quietly, never give a vague "I can\'t".') +
         ']'
     }
@@ -1016,7 +1016,7 @@ export class AIService {
           id: call.id,
           name: call.name,
           result:
-            'Error: blocked — this chat is unfiled, so project tools are limited to the ticket kit (create/update/get/list tickets, eunomia receipts). Board administration like creating or deleting projects and tickets needs a project folder — folder access is the grant. Do NOT retry. Tell the user: move this chat into a project folder (right-click the chat in the Session Library, Move to…), then ask again.',
+            'Error: blocked — this chat is unfiled. The build record stays readable and shapeable: reads go through eunomia_digest (state) and eunomia_bulk (rows), shaping through eunomia_ticket and eunomia_receipt. Administration like projects and folders needs a project folder — folder access is the grant. Do NOT retry, and never improvise raw SQL against the record. Tell the user: move this chat into a project folder (right-click the chat in the Session Library, Move to…), then ask again.',
           isError: true
         })
         continue
