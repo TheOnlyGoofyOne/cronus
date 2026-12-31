@@ -42,6 +42,7 @@ type GroupId =
   | 'mcp'
   | 'personal'
   | 'hud'
+  | 'telemetry'
   | 'howto'
   | 'automation'
 
@@ -93,6 +94,12 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     label: 'HUD Cards',
     icon: '▦',
     desc: 'The telemetry rail — which cards show, weather city & units'
+  },
+  {
+    id: 'telemetry',
+    label: 'Floating Hardware Monitor',
+    icon: '▥',
+    desc: 'Powered by Libre Hardware Monitor'
   },
   {
     id: 'howto',
@@ -2554,15 +2561,16 @@ export function SettingsPanel(): React.JSX.Element {
             )
         }
       }),
-      // CRN-31: the floating telemetry panel — NOT a rail card (ruling
-      // 2026-12-31), so it gets its own row here: show/hide only. Position is
-      // wherever the director drags it; that persists on its own.
+      // CRN-31: the floating hardware panel — NOT a rail card (ruling
+      // 2026-12-31) and NOT part of the HUD drag list (ruling 2026-12-31,
+      // director): its own static section under HUD Cards, enable/disable only.
+      // Position is wherever the panel is dragged; that persists on its own.
       {
-        id: 'hud-telemetry',
-        label: 'Telemetry Panel',
-        group: 'hud' as const,
-        hint: 'Floating hardware panel — four live graphs plus CPU, GPU, drives and network at a glance. Retires the Task Manager window. Drag it anywhere; the spot is remembered across restarts.',
-        keywords: 'telemetry panel hardware floating gpu cpu vram ssd disk network task manager graphs retire hud crn-31',
+        id: 'telemetry-panel',
+        label: 'Panel',
+        group: 'telemetry' as const,
+        hint: 'Four live graphs plus CPU, GPU, drives and network at a glance. Retires the Task Manager window. The spot it is dragged to is remembered across restarts.',
+        keywords: 'telemetry panel hardware floating gpu cpu vram ssd disk network task manager graphs retire hud crn-31 libre hardware monitor',
         render: () =>
           toggle(settings.telemetryPanel?.visible !== false, (v) =>
             void update({ telemetryPanel: { ...settings.telemetryPanel, visible: v } })
