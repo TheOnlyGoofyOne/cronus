@@ -304,7 +304,8 @@ export function TelemetryPanel(): React.JSX.Element | null {
 
   if (settings.telemetryPanel?.visible === false) return null
 
-  const unit = settings.tempUnit ?? 'C'
+  // ruling 2026-12-31: the monitor owns its own unit, unlinked from weather
+  const unit = settings.monitorTempUnit ?? 'C'
   const gb = (mb: number | null | undefined): string => (mb == null ? dash : (mb / 1024).toFixed(1))
   const cpu = snap?.cpu
   const gpu = snap?.gpu
@@ -374,12 +375,12 @@ export function TelemetryPanel(): React.JSX.Element | null {
         {/* chips + stack */}
         <div className="grid min-h-0 flex-1 grid-cols-[1fr_148px] gap-[5px]">
           <div className="grid grid-cols-4 grid-rows-3 gap-1">
-            <Chip k="CPU temp" v={cpu?.temp != null ? formatTemp(cpu.temp, unit) : dash} u="C" />
+            <Chip k="CPU temp" v={cpu?.temp != null ? formatTemp(cpu.temp, unit) : dash} />
             <Chip k="CPU clock" v={f0(cpu?.clock)} u="MHz" />
             <Chip k="CPU volts" v={f2(cpu?.volts)} u="V" />
             <Chip k="CPU watts" v={f0(cpu?.watts)} u="W" />
-            <Chip k="GPU temp" v={gpu?.temp != null ? formatTemp(gpu.temp, unit) : dash} u="C" />
-            <Chip k="GPU junc" v={gpu?.junction != null ? formatTemp(gpu.junction, unit) : dash} u="C" />
+            <Chip k="GPU temp" v={gpu?.temp != null ? formatTemp(gpu.temp, unit) : dash} />
+            <Chip k="GPU junc" v={gpu?.junction != null ? formatTemp(gpu.junction, unit) : dash} />
             <Chip k="GPU clock" v={f0(gpu?.clock)} u="MHz" />
             <Chip k="GPU volts" v={f2(gpu?.volts)} u="V" />
             <Chip

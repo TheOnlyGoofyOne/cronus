@@ -721,9 +721,14 @@ export interface Settings {
    * anchor, persisted across restarts (ruling 2026-12-31).
    */
   telemetryPanel?: { visible?: boolean; x?: number; y?: number }
-  /** temperature unit for the HUD (weather + hardware temps); the services
+  /** temperature unit for the HUD weather + stat cards; the services
    *  always report Celsius — conversion happens at display time */
   tempUnit?: 'C' | 'F'
+  /** temperature unit for the Floating Hardware Monitor panel — its OWN
+   *  setting, deliberately unlinked from the weather toggle (ruling
+   *  2026-12-31, director): one small C/F button rides the monitor's
+   *  settings row next to Enabled */
+  monitorTempUnit?: 'C' | 'F'
   /** show the telemetry receipt line under each assistant reply (default on) */
   showUsageReceipts?: boolean
   /** the Phone Portal (CRN-5) — see PortalSettings */
@@ -943,6 +948,7 @@ export const DEFAULT_SETTINGS: Settings = {
   toolGroups: {},
   hudCards: {},
   tempUnit: 'C',
+  monitorTempUnit: 'C',
   showUsageReceipts: true,
   portal: DEFAULT_PORTAL_SETTINGS,
   bootGreeting: ''

@@ -2565,10 +2565,27 @@ export function SettingsPanel(): React.JSX.Element {
         group: 'hud' as const,
         hint: 'Powered by Libre Hardware Monitor — four live graphs plus CPU, GPU, drives and network at a glance. Retires the Task Manager window. The spot it is dragged to is remembered across restarts.',
         keywords: 'telemetry panel hardware floating gpu cpu vram ssd disk network task manager graphs retire hud crn-31 libre hardware monitor',
-        render: () =>
-          toggle(settings.telemetryPanel?.visible !== false, (v) =>
-            void update({ telemetryPanel: { ...settings.telemetryPanel, visible: v } })
-          )
+        // ruling 2026-12-31 (director): the monitor's temp unit is its OWN
+        // setting, unlinked from the weather toggle — one small button next
+        // to Enabled showing the active unit (C or F), click to flip.
+        render: () => (
+          <div className="flex items-center gap-2" onPointerDown={(e) => e.stopPropagation()}>
+            <button
+              onClick={() =>
+                void update({
+                  monitorTempUnit: (settings.monitorTempUnit ?? 'C') === 'C' ? 'F' : 'C',
+                })
+              }
+              title="Hardware monitor temperature unit — click to flip C/F"
+              className="rounded-lg border border-white/10 px-3 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+            >
+              {settings.monitorTempUnit ?? 'C'}
+            </button>
+            {toggle(settings.telemetryPanel?.visible !== false, (v) =>
+              void update({ telemetryPanel: { ...settings.telemetryPanel, visible: v } })
+            )}
+          </div>
+        )
       },
     ]
     // EVERY value a row's closure reads must be a dep. This memo is a closure
