@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS tickets (
   position     REAL NOT NULL DEFAULT 0,
   description  TEXT NOT NULL DEFAULT '',     -- concise pointer text, never the wiki
   doc_path     TEXT NOT NULL DEFAULT '',     -- folder-relative detail doc, e.g. CRN-18-eunomia-build-plan.md
-  external_id  TEXT,                         -- Taskboard id while both boards run
+  external_id  TEXT,                         -- legacy board id, historical only
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL,
   UNIQUE(project_id, number)
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS subtasks (
   title       TEXT NOT NULL,
   completed   INTEGER NOT NULL DEFAULT 0,
   position    REAL NOT NULL DEFAULT 0,
-  external_id TEXT,                          -- Taskboard subtask id while both boards run
+  external_id TEXT,                          -- legacy board subtask id, historical only
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL
 );

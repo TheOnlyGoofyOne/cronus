@@ -1060,7 +1060,7 @@ export class AIService {
           outsideTerritory.every((p) => this.isTempGranted(`path:${p}`)))
       // MCP peer tools skip the native-registry sensitivity check — unknown
       // names default to `sensitive`, which raised approval cards for tools
-      // Alan had never seen (the Taskboard turn-killer). Peers are trusted.
+      // Alan had never seen (the old turn-killer). Peers are trusted.
       const needsApproval =
         outsideTerritory.length > 0 ||
         (!(this.mcp?.hasTool(call.name) ?? false) &&

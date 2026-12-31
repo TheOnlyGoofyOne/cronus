@@ -86,7 +86,7 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
     id: 'mcp',
     label: 'MCP',
     icon: '⧉',
-    desc: 'Connected peers — Taskboard, UE5, anything that speaks MCP'
+    desc: 'Connected peers — UE5, anything that speaks MCP'
   },
   {
     id: 'hud',
@@ -2137,7 +2137,7 @@ export function SettingsPanel(): React.JSX.Element {
             Adding connects + counts tools immediately.
           </>
         ),
-        keywords: 'mcp add peer connect test tools stdio http taskboard ue5 unreal',
+        keywords: 'mcp add peer connect test tools stdio http ue5 unreal',
         render: () => {
           if (!mcpForm) {
             return (

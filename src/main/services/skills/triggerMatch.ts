@@ -1,9 +1,9 @@
 /**
  * TRIGGER-BASED SKILL INJECTION — decision layer (BUILD-7 spine step 7).
  *
- * The 2026-12-28 root cause: the taskboard skill EXISTED and said "read me
- * first", but the model skipped the read and hallucinated the work. Prompt-
- * side rules are advisory. This module makes loading structural: each
+ * The 2026-12-28 root cause: a skill EXISTED and said "read me first", but
+ * the model skipped the read and hallucinated the work. Prompt-side rules
+ * are advisory. This module makes loading structural: each
  * SKILL.md carries a `triggers:` list (comma-separated, case-insensitive
  * substring match — the format the skill-builder skill already documents);
  * AIService scans the incoming user message and AUTO-INJECTS the matched

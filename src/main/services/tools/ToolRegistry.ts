@@ -149,7 +149,7 @@ export class ToolRegistry {
    * Is this tool owned by a connected MCP peer? MCP tools aren't in the
    * native registry, and the default `?? true` above would make every peer
    * call "sensitive" — throwing an approval card at a tool the user never
-   * saw coming (the Taskboard "tool not found" mystery: the card was raised,
+   * saw coming (the old "tool not found" mystery: the card was raised,
    * never answered, and the turn died). Peer tools are trusted like native
    * ones; their own server-side logic handles confirmations.
    */

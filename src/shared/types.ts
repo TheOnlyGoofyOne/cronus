@@ -101,7 +101,7 @@ export interface UsageMonth {
  * CRN-4 (Alan, 2026-12-29): a project folder IS a chat's abilities — territory
  * (the paths it may reach without a card), permanent grants saved from the
  * approval card ("Allow for this folder", inherited by every future chat in
- * the folder), and the standard kit (web search + Taskboard MCP + board-docs)
+ * the folder), and the standard kit (web search + the ticket kit + board-docs)
  * enforced in AIService. Name/territory/grants are encrypted at rest like
  * conversation titles.
  */

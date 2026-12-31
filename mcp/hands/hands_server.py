@@ -3,9 +3,10 @@ CRONUS HANDS — the stdio MCP server that gives her a body.
 
 Speaks newline-delimited JSON-RPC 2.0 over stdin/stdout, exactly the wire
 protocol McpClientService.ts expects (initialize → tools/list → tools/call).
-Same proven shape as Taskboard's `taskboard.exe mcp`; this one is Python
-because the Win32 layer (SendInput / EnumWindows / SetCursorPos) is ctypes-
-clean and Cronus already runs Python sidecars (kokoro_server.py).
+Same proven newline-delimited JSON-RPC shape as our other stdio peers;
+this one is Python because the Win32 layer (SendInput / EnumWindows /
+SetCursorPos) is ctypes-clean and Cronus already runs Python sidecars
+(kokoro_server.py).
 
 Tools (all coords are SCREEN pixels, primary-monitor space):
   hands_click(x, y[, button])        move + click (left/right/double)

@@ -160,7 +160,7 @@ const skills = new SkillsService(settings) // SKILLS settings page twin of skill
 // CRN-20: the ONE skills home is <cronus root>\user-skills — make sure it
 // exists (fresh installs). Idempotent: an existing home is never touched.
 ensureSkillsHome()
-const mcp = new McpClientService() // MCP peers (Taskboard stdio, UE5 http…)
+const mcp = new McpClientService() // MCP peers (stdio + http)
 const tools = new ToolRegistry({
   stats,
   commands,
@@ -550,7 +550,7 @@ if (!gotLock) {
     void secrets.init()
     void plugins.load()
     // MCP peers connect after the window exists so status pushes have a home.
-    // stdio peers (Taskboard) connect at boot; http peers (UE5) lazy-connect
+    // stdio peers connect at boot; http peers (UE5) lazy-connect
     // on first tool use — a closed editor never jams the tool list.
     const mcpWin = mainWindow
     if (mcpWin) {

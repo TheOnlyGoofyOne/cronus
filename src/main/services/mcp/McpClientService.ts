@@ -10,7 +10,7 @@ import { dataHome, cronusRoot } from '../dataPaths'
  * The MCP layer — Cronus speaks MCP to every other tool on the machine.
  * Two transports, one peer registry:
  *  - stdio: spawn the peer executable, newline-delimited JSON-RPC 2.0 over
- *    stdin/stdout (Taskboard's `taskboard.exe mcp`, Bionic's REA server…).
+ *    stdin/stdout (our homegrown servers, external MCP servers…).
  *    Connected at boot — cheap, local, always there.
  *  - http: streamable-HTTP JSON-RPC POST (UE5's unreal-mcp on :8000).
  *    LAZY-connected — a closed editor must never jam the tool list, so the
@@ -27,9 +27,9 @@ export interface McpPeer {
   id: string
   name: string
   transport: 'stdio' | 'http'
-  /** stdio: the command line to spawn (e.g. "D:\\Running_Tools\\taskboard\\taskboard.exe mcp") */
+  /** stdio: the command line to spawn (e.g. "node <server>.mjs") */
   command?: string
-  /** stdio: working directory for the child — Taskboard needs ./migrations relative to its exe */
+  /** stdio: working directory for the child — some peers need files relative to their exe */
   cwd?: string
   /** http: the endpoint URL (e.g. "http://127.0.0.1:8000/mcp") */
   url?: string
@@ -103,13 +103,6 @@ export class McpClientService {
       core: true,
       command: 'C:\\Users\\TGO\\AppData\\Local\\Programs\\Python\\Python313\\python.exe ' + join(handsDir, 'hands_server.py'),
       cwd: handsDir
-    },
-    {
-      id: 'taskboard',
-      name: 'Taskboard',
-      transport: 'stdio',
-      command: 'D:\\Running_Tools\\taskboard\\taskboard.exe mcp',
-      cwd: 'D:\\Running_Tools\\taskboard'
     },
     {
       id: 'unreal-mcp',
@@ -494,7 +487,7 @@ export class McpClientService {
     const [cmd, ...args] = (peer.command ?? '').trim().split(/\s+/).filter(Boolean)
     if (!cmd) throw new Error('stdio peer has no command')
     // NO shell: true — with a shell, proc.kill() SIGTERMs cmd.exe and the real
-    // taskboard.exe child SURVIVES as an orphan. Spawn bare: kill() then
+    // peer child SURVIVES as an orphan. Spawn bare: kill() then
     // actually kills the peer.
     const proc = spawn(cmd, args, {
       windowsHide: true,
@@ -594,8 +587,8 @@ export class McpClientService {
   /**
    * Resolve a call name to its owning peer + bare tool name. Models use BOTH
    * conventions: the bare name (`list_projects`, what we advertise) AND the
-   * fully-qualified MCP convention (`mcp__taskboard__list_projects`, which
-   * Qwen4 invented on its own — the "No tool named mcp__taskboard__…" bug).
+   * fully-qualified MCP convention (`mcp__<peer>__<tool>`, which
+   * Qwen4 invented on its own — the "No tool named mcp__…" bug).
    * Accept both; strip the prefix on match.
    */
   findOwner(
@@ -667,9 +660,9 @@ export class McpClientService {
 /**
  * Kill OS-level orphans of a stdio peer's script (left by a previous Cronus
  * life). ONLY touches python/node processes whose command line names the
- * peer's script — exes that double as shared services (taskboard.exe serves
- * the board UI too) are never swept. Best-effort: fires and forgets, never
- * blocks boot. Only called at init(), before this instance spawns anything.
+ * peer's script — exes that double as shared services are never swept.
+ * Best-effort: fires and forgets, never blocks boot. Only called at init(),
+ * before this instance spawns anything.
  */
 function sweepOrphans(peer: McpPeer): Promise<void> {
   const script = /([\w.-]+\.(?:py|js|cjs|mjs))\b/i.exec(peer.command ?? '')?.[1]
