@@ -55,6 +55,7 @@ import { ensureSkillsHome } from './services/skills/skillsPaths'
 import { McpClientService } from './services/mcp/McpClientService'
 import { PortalService } from './services/PortalService'
 import { BrowserPanelService } from './services/browser/BrowserPanelService'
+import { installTextContextMenu } from './services/TextContextMenuService'
 
 // CRN-9 M1.1: the cardfile:// scheme must be declared BEFORE app ready
 registerCardScheme()
@@ -299,6 +300,11 @@ function createWindow(): void {
     void shell.openExternal(url)
     return { action: 'deny' }
   })
+
+  // right-click text menu: spell suggestions + edit actions in every text
+  // field (Alan, 2026-12-31 — Electron never pops its own context menu;
+  // the app must build one from the 'context-menu' event)
+  installTextContextMenu(mainWindow)
 
   // closing the window hides CRONUS to the tray — it keeps running in the
   // background until the user explicitly quits from the tray menu. X hides in
