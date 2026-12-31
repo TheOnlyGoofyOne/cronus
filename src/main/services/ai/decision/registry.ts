@@ -34,14 +34,17 @@ export interface ProtectedVerb {
 }
 
 export const PROTECTED_REGISTRY: ProtectedVerb[] = [
-  { verb: 'ticket.create', label: 'created a ticket', tools: ['create_ticket'] },
-  { verb: 'ticket.update', label: 'updated a ticket', tools: ['update_ticket'] },
+  // eunomia_ticket is the consolidated door (create | update | subtask by
+  // arguments), so it satisfies all three ticket verbs — the old split names
+  // produced false CLAIM FLAGS after the Eunomia build (found live on FAMS-1).
+  { verb: 'ticket.create', label: 'created a ticket', tools: ['create_ticket', 'eunomia_ticket'] },
+  { verb: 'ticket.update', label: 'updated a ticket', tools: ['update_ticket', 'eunomia_ticket'] },
   {
     // the MCP result IS the board echo — a successful toggle_subtask call
     // carries its own confirmation, so no separate probe is needed
     verb: 'subtask.toggle',
     label: 'toggled a subtask',
-    tools: ['toggle_subtask']
+    tools: ['toggle_subtask', 'eunomia_ticket']
   },
   { verb: 'file.write', label: 'wrote a file', tools: ['fs_write'] },
   { verb: 'file.edit', label: 'edited a file', tools: ['fs_edit'] },
