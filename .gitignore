@@ -32,6 +32,7 @@ pnpm-debug.log*
 !/eunomia/templates/
 /user-skills/
 /compaction-handoffs/
+/sleep-logs/
 cronus-browser-tabs.json
 
 # editor / OS
