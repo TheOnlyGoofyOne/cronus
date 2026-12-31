@@ -2554,6 +2554,20 @@ export function SettingsPanel(): React.JSX.Element {
             )
         }
       }),
+      // CRN-31: the floating telemetry panel — NOT a rail card (ruling
+      // 2026-12-31), so it gets its own row here: show/hide only. Position is
+      // wherever the director drags it; that persists on its own.
+      {
+        id: 'hud-telemetry',
+        label: 'Telemetry Panel',
+        group: 'hud' as const,
+        hint: 'Floating hardware panel — four live graphs plus CPU, GPU, drives and network at a glance. Retires the Task Manager window. Drag it anywhere; the spot is remembered across restarts.',
+        keywords: 'telemetry panel hardware floating gpu cpu vram ssd disk network task manager graphs retire hud crn-31',
+        render: () =>
+          toggle(settings.telemetryPanel?.visible !== false, (v) =>
+            void update({ telemetryPanel: { ...settings.telemetryPanel, visible: v } })
+          )
+      },
     ]
     // EVERY value a row's closure reads must be a dep. This memo is a closure
     // factory — a missing dep freezes that row's captured state forever (the

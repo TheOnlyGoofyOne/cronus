@@ -221,6 +221,67 @@ export interface SystemStats {
   uptime: number
 }
 
+/**
+ * CRN-31: live hardware telemetry for the floating telemetry panel, sourced
+ * from the LibreHardwareMonitor sidecar (:8085) on a 1 s cadence. Every field
+ * is null-safe — a sensor that does not report stays null and the panel shows
+ * a dash rather than inventing a number. Drives are matched by SENSOR
+ * SIGNATURE, never by name: LHM names unnamed NVMe nodes with 40 NUL
+ * characters (CRN-31 probe bug, 2026-12-31).
+ */
+export interface TelemetrySnapshot {
+  at: number
+  /** false when the LHM feed did not answer — the panel degrades visibly */
+  ok: boolean
+  cpu: {
+    load: number | null
+    temp: number | null
+    clock: number | null
+    volts: number | null
+    watts: number | null
+  }
+  gpu: {
+    load: number | null
+    /** D3D 3D engine load — the number Task Manager shows */
+    d3d: number | null
+    temp: number | null
+    junction: number | null
+    clock: number | null
+    volts: number | null
+    watts: number | null
+    /** driver-enforced power cap in W (nvidia-smi power.limit, 60 s refresh) */
+    powerCap: number | null
+    fanRpm: number | null
+    fanDuty: number | null
+    pcieRx: number | null
+    pcieTx: number | null
+  }
+  vram: {
+    usedMb: number | null
+    totalMb: number | null
+    sharedUsedMb: number | null
+    sharedTotalMb: number | null
+  }
+  mem: {
+    usedGb: number | null
+    availGb: number | null
+    commitGb: number | null
+    dimmTemp: number | null
+  }
+  /** least-free-first; the C:/D: letters are a display heuristic, the data
+   *  belongs to the node regardless of which letter it wears */
+  drives: {
+    usedPct: number | null
+    freeGb: number | null
+    totalGb: number | null
+    readMbps: number | null
+    writeMbps: number | null
+    activityPct: number | null
+  }[]
+  /** busiest adapter by cumulative download */
+  net: { label: string; downKbps: number | null; upKbps: number | null } | null
+}
+
 export interface WeatherInfo {
   location: string
   tempC: number
@@ -654,6 +715,12 @@ export interface Settings {
    *  HUD switch. Alan 2026-12-29: "if not I dont want it at all" — hence the
    *  toggle exists rather than a silent filter. */
   hudShowIntegratedGpu?: boolean
+  /**
+   * CRN-31: the floating telemetry panel (Settings → HUD Cards row).
+   * Missing = visible. x/y are the drag offsets from the bottom-left default
+   * anchor, persisted across restarts (ruling 2026-12-31).
+   */
+  telemetryPanel?: { visible?: boolean; x?: number; y?: number }
   /** temperature unit for the HUD (weather + hardware temps); the services
    *  always report Celsius — conversion happens at display time */
   tempUnit?: 'C' | 'F'

@@ -47,6 +47,7 @@ import type {
   SynthesisResult,
   SystemCommandId,
   SystemStats,
+  TelemetrySnapshot,
   TerminalChunk,
   TerminalInfo,
   UsageMonth,
@@ -69,7 +70,10 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): Unsubscribe {
 export const cronusApi = {
   system: {
     onStats: (cb: (stats: SystemStats) => void): Unsubscribe =>
-      subscribe(IPC.SYSTEM_STATS, cb)
+      subscribe(IPC.SYSTEM_STATS, cb),
+    /** CRN-31: 1 s LHM telemetry push for the floating telemetry panel */
+    onTelemetry: (cb: (snap: TelemetrySnapshot) => void): Unsubscribe =>
+      subscribe(IPC.TELEMETRY, cb)
   },
   weather: {
     get: (): Promise<WeatherInfo | null> => ipcRenderer.invoke(IPC.WEATHER_GET),

@@ -13,6 +13,7 @@ import { BootSequence } from '@/features/boot/BootSequence'
 import { CoreStage } from '@/features/avatar/CoreStage'
 import { useStageStore } from '@/features/avatar/stage/bridge'
 import { HudLayer } from '@/features/hud/HudLayer'
+import { TelemetryPanel } from '@/features/hud/TelemetryPanel'
 import { StatusBar } from '@/features/hud/StatusBar'
 import { SchedulePopup } from '@/features/hud/SchedulePopup'
 import { CalendarModal } from '@/features/hud/CalendarModal'
@@ -153,6 +154,9 @@ export default function App(): React.JSX.Element {
           <StatusBar />
           <AgentRing />
           <HudLayer />
+          {/* CRN-31: the floating telemetry panel — not a rail card, its own
+              floating window, bottom-left by default, drag-persisted */}
+          <TelemetryPanel />
           {/* CRN-4 SPINE 4: the right-rail session library — folders + sessions,
               present at all times in the full desktop view (ruling 10) */}
           <SessionLibrary />

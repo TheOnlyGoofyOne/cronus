@@ -17,6 +17,7 @@ import { TRAY_ICON_PNG_BASE64 } from './trayIcon'
 import { registerIpc } from './ipc'
 import { SettingsService } from './services/SettingsService'
 import { SystemStatsService } from './services/SystemStatsService'
+import { LhmTelemetryService } from './services/LhmTelemetryService'
 import { WeatherService } from './services/WeatherService'
 import { CommandService } from './services/CommandService'
 import { AIService, CRONUS_SYSTEM_PROMPT } from './services/ai/AIService'
@@ -125,6 +126,8 @@ if (settings.get().systemPromptOverride === undefined) {
 }
 
 const stats = new SystemStatsService()
+// CRN-31: the floating telemetry panel's 1 s feed (LHM sidecar on :8085)
+const telemetry = new LhmTelemetryService()
 const weather = new WeatherService(settings)
 const commands = new CommandService()
 const embeddings = new EmbeddingService(settings)
@@ -270,6 +273,7 @@ function createWindow(): void {
   const notifyShown = (): void => {
     if (!mainWindow?.isDestroyed()) mainWindow?.webContents.send(IPC.WINDOW_SHOWN)
     stats.resume()
+    telemetry.resume() // CRN-31: the panel's feed wakes with the HUD
     refreshTrayMenu() // tray label flips with visibility (Hide/Open)
   }
   mainWindow.on('restore', notifyShown)
@@ -283,6 +287,7 @@ function createWindow(): void {
   const notifyHidden = (): void => {
     if (!mainWindow?.isDestroyed()) mainWindow?.webContents.send(IPC.WINDOW_HIDDEN)
     stats.pause()
+    telemetry.pause() // CRN-31: a hidden panel polls nobody
     refreshTrayMenu() // tray label flips with visibility (Hide/Open)
   }
   mainWindow.on('hide', notifyHidden)
@@ -567,6 +572,7 @@ if (!gotLock) {
       }
     })
     void stats.start(() => mainWindow)
+    void telemetry.start(() => mainWindow) // CRN-31
     void memory.init()
     void eunomia.init()
     // bring the portal up if settings say it's on (idempotent; no-op when off)
@@ -705,6 +711,7 @@ if (!gotLock) {
   app.on('before-quit', () => {
     isQuitting = true
     stats.stop()
+    telemetry.stop() // CRN-31
     workspace.dispose() // kills the persistent terminal + file watcher
     preview.dispose() // stops the static preview server
     mcp.shutdown() // kills every stdio MCP child — zero orphans on clean quit

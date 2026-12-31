@@ -3,6 +3,8 @@
 export const IPC = {
   // main -> renderer (push)
   SYSTEM_STATS: 'system:stats',
+  /** CRN-31: 1 s LHM telemetry push for the floating telemetry panel */
+  TELEMETRY: 'telemetry:snapshot',
   /** USAGE-CARD: monthly token ledger totals (renderer pull) */
   USAGE_MONTHS: 'usage:months',
   AI_TOKEN: 'ai:token',
