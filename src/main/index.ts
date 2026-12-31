@@ -32,6 +32,7 @@ import { SchedulerService } from './services/SchedulerService'
 import { pushNtfy, DEFAULT_NTFY_TOPIC } from './services/ntfyPush'
 import { PushEventService } from './services/PushEventService'
 import { BriefService } from './services/BriefService'
+import { SleepJobService } from './services/SleepJobService'
 import { SecretsService } from './services/SecretsService'
 import { EmbeddingService } from './services/EmbeddingService'
 import { BrowserService } from './services/BrowserService'
@@ -148,12 +149,17 @@ const eunomia = new EunomiaService()
 // generator. Deps ride as lazy arrows so declaration order here never
 // matters; the closures only run at fire time.
 const pushEvents = new PushEventService()
+// CRN-29 M2: the nightly sleep job — distills the day into memory on the
+// same clock. Resident-brain law holds; runs log to sleep-logs\.
+const sleepJob = new SleepJobService({ memory })
 const briefs = new BriefService({
   eunomia,
   mcp: { list: () => mcp.list() },
   scheduler: { list: () => scheduler.list() },
   pushEventsList: () => pushEvents.list(),
-  toolCount: () => tools.defs().length
+  toolCount: () => tools.defs().length,
+  sleepMemories: () =>
+    memory.recentSleepMemories(new Date(Date.now() - 24 * 3600 * 1000).toISOString())
 })
 const cards = new CardService() // CRN-9 M1: show_card file delivery
 const skills = new SkillsService(settings) // SKILLS settings page twin of skillsIndex()
@@ -621,7 +627,17 @@ if (!gotLock) {
     // BriefService (generate, disk-log, ntfy push, receipt); chat events join
     // the schedule path above — chat card, streaming tokens, voice — for free.
     pushEvents.wire({
-      background: (ev) => briefs.generateAndPush(ev),
+      background: (ev) =>
+        // CRN-29: the sleep job rides its own spec on the same clock — a
+        // skipped night (no material, no resident brain) is a clean receipt
+        // with the honest reason, never a fake error.
+        ev.spec === 'memorysleep'
+          ? sleepJob.run().then((r) => ({
+              status: r.status === 'error' ? ('error' as const) : ('clean' as const),
+              detail: r.detail,
+              briefPath: r.logPath
+            }))
+          : briefs.generateAndPush(ev),
       chat: (ev) => {
         const win = mainWindow
         if (!win || win.isDestroyed()) return

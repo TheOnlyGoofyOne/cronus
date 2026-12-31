@@ -2,7 +2,9 @@ import type { MemoryCategory } from '@shared/types'
 import type { ToolSpec } from './ToolRegistry'
 import type { MemoryService } from '../MemoryService'
 
-const CATEGORIES: MemoryCategory[] = ['preference', 'project', 'fact', 'goal']
+// CRN-29: the three live categories. Legacy values (preference/project/fact/
+// goal) migrated to semantic; new writes only use these three.
+const CATEGORIES: MemoryCategory[] = ['semantic', 'episodic', 'procedural']
 
 export function memoryTools(memory: MemoryService): ToolSpec[] {
   return [
@@ -10,12 +12,13 @@ export function memoryTools(memory: MemoryService): ToolSpec[] {
       def: {
         name: 'memory_save',
         description:
-          'Save a durable fact about the user to long-term memory (preferences, projects, goals, personal facts). Use when the user shares something worth remembering across conversations. Keep each memory one self-contained sentence.',
+          'Save a durable memory to long-term memory. Categories: semantic (facts about the person — preferences, projects, goals), episodic (what happened), procedural (how things are done around here). One self-contained sentence each. CORRECTION LAW: when a stored fact is now wrong, pass supersedes_id with the old row id — the new fact replaces it and the old row is end-dated for history, never deleted.',
         inputSchema: {
           type: 'object',
           properties: {
             content: { type: 'string', description: 'One self-contained sentence' },
-            category: { type: 'string', enum: CATEGORIES }
+            category: { type: 'string', enum: CATEGORIES },
+            supersedes_id: { type: 'number', description: 'Optional: id of the memory this one corrects' }
           },
           required: ['content', 'category']
         },
@@ -25,8 +28,11 @@ export function memoryTools(memory: MemoryService): ToolSpec[] {
       run: async (a) => {
         const category = CATEGORIES.includes(a.category as MemoryCategory)
           ? (a.category as MemoryCategory)
-          : 'fact'
-        const id = await memory.saveMemory(String(a.content), category)
+          : 'semantic'
+        const id = await memory.saveMemory(String(a.content), category, {
+          supersedesId: typeof a.supersedes_id === 'number' ? a.supersedes_id : undefined
+        })
+        if (id === -1) return `Supersedes target #${a.supersedes_id} does not exist — nothing written.`
         return `Remembered (#${id}).`
       }
     },

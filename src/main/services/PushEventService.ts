@@ -244,6 +244,7 @@ export class PushEventService {
         );
       `)
       this.seedMb1()
+      this.seedSleep()
       this.recomputeAll()
       this.timer = setInterval(() => this.heartbeat(), HEARTBEAT_MS)
       console.log('[push] node:sqlite active — the clock is native')
@@ -283,6 +284,27 @@ export class PushEventService {
         toIso(new Date())
       )
     console.log('[push] seeded MB-1 morning brief (07:00 daily)')
+  }
+
+  /**
+   * CRN-29 seed: the nightly memory sleep job (05:00, Alan's locked hour).
+   * Idempotent by spec — a second seed never lands, and the row is editable
+   * like any other on the Settings automation page. No ntfy topic: the job
+   * is silent until the morning brief carries its learnings line.
+   */
+  private seedSleep(): void {
+    if (!this.db) return
+    const row = this.db
+      .prepare(`SELECT COUNT(*) AS n FROM push_events WHERE spec = 'memorysleep'`)
+      .get() as { n: number | bigint }
+    if (Number(row.n) > 0) return
+    this.db
+      .prepare(
+        `INSERT INTO push_events (name, cron, tz, enabled, mode, ntfy_topic, title, priority, spec, prompt, created_at)
+         VALUES (?, ?, ?, 1, 'background', '', ?, 'low', 'memorysleep', '', ?)`
+      )
+      .run('Memory sleep job', '0 5 * * *', 'America/New_York', 'Nightly memory digest', toIso(new Date()))
+    console.log('[push] seeded memory sleep job (05:00 daily)')
   }
 
   /**

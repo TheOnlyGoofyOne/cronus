@@ -98,6 +98,23 @@ export class MemoryService {
       this.addColumnIfMissing('conversations', 'summary', 'TEXT')
       // telemetry receipts (added on upgrade — JSON blob, nullable)
       this.addColumnIfMissing('messages', 'usage_json', 'TEXT')
+      // CRN-29 M1 — provenance + validity windows on memories. A corrected
+      // fact gets END-DATED, never deleted (the Zep lesson from LEARN-28):
+      // the assistant must know current truth AND history.
+      this.addColumnIfMissing('memories', 'source', 'TEXT')
+      this.addColumnIfMissing('memories', 'valid_from', 'TEXT')
+      this.addColumnIfMissing('memories', 'valid_until', 'TEXT')
+      this.addColumnIfMissing('memories', 'tags', 'TEXT')
+      // one-time migration (idempotent): legacy categories fold into
+      // semantic — they were all facts about the person; episodic and
+      // procedural are born with the sleep job.
+      this.db.exec(
+        `UPDATE memories SET category = 'semantic' WHERE category IN ('preference','project','fact','goal')`
+      )
+      this.db.exec(`UPDATE memories SET source = 'chat' WHERE source IS NULL`)
+      this.db.exec(
+        `UPDATE memories SET valid_from = created_at WHERE valid_from IS NULL AND created_at IS NOT NULL`
+      )
       // CRN-4 (2026-12-29): project folders — a folder IS a chat's abilities.
       // territoryPaths + grants are encrypted JSON arrays (same safeStorage as
       // titles/content); folder_id on conversations is NULL = unfiled.
@@ -729,17 +746,35 @@ export class MemoryService {
 
   // ── long-term memories ─────────────────────────────────────────
 
-  async saveMemory(content: string, category: MemoryCategory): Promise<number> {
+  /** CRN-29: provenance-stamped write. supersedesId end-dates an older fact
+   *  (correction law: the old row survives with an end date, never deleted).
+   *  Returns the new row id, or -1 when the supersedes target is missing. */
+  async saveMemory(
+    content: string,
+    category: MemoryCategory,
+    opts?: { source?: string; tags?: string; supersedesId?: number }
+  ): Promise<number> {
     const embedding = await this.embeddings.embed(content)
     const createdAt = new Date().toISOString()
+    const source = opts?.source ?? 'chat'
+    if (opts?.supersedesId !== undefined) {
+      const ok = this.revokeMemory(opts.supersedesId)
+      if (!ok) return -1
+    }
     if (this.db) {
       const result = this.db
         .prepare(
-          'INSERT INTO memories (content, category, embedding, created_at) VALUES (?, ?, ?, ?)'
+          'INSERT INTO memories (content, category, embedding, created_at, source, valid_from, tags) VALUES (?, ?, ?, ?, ?, ?, ?)'
         )
-        .run(encryptText(content), category, embedding ? JSON.stringify(embedding) : null, createdAt) as {
-        lastInsertRowid: number | bigint
-      }
+        .run(
+          encryptText(content),
+          category,
+          embedding ? JSON.stringify(embedding) : null,
+          createdAt,
+          source,
+          createdAt,
+          opts?.tags ?? null
+        ) as { lastInsertRowid: number | bigint }
       return Number(result.lastInsertRowid)
     }
     const id = (this.json.memories.at(-1)?.id ?? 0) + 1
@@ -748,14 +783,64 @@ export class MemoryService {
     return id
   }
 
+  /** CRN-29 correction law: end-date a fact instead of deleting it. The row
+   *  stays for history; recall filters it out. True deletion is memory_delete
+   *  (the user asking to be forgotten) and nothing else. */
+  revokeMemory(id: number): boolean {
+    if (!this.db) return false
+    const now = new Date().toISOString()
+    const info = this.db
+      .prepare('UPDATE memories SET valid_until = ? WHERE id = ? AND valid_until IS NULL')
+      .run(now, id) as { changes: number }
+    return info.changes > 0
+  }
+
+  /** every row including end-dated ones — the audit view is honest about
+   *  history; recall() is the view that respects validity. */
   listMemories(): MemoryItem[] {
     return this.rawMemories().map((m) => ({
       id: m.id,
       content: m.content,
       category: m.category,
       createdAt: m.createdAt,
-      hasEmbedding: m.embedding != null
+      hasEmbedding: m.embedding != null,
+      source: m.source ?? undefined,
+      validUntil: m.validUntil ?? null
     }))
+  }
+
+  /** CRN-29 M2: the sleep job's raw material — decrypted messages across
+   *  EVERY conversation since the given ISO instant, oldest first, capped
+   *  by character budget (newest kept when the cap bites). */
+  sleepMaterial(sinceIso: string, charBudget = 60000): string {
+    if (!this.db) return ''
+    const rows = this.db
+      .prepare(
+        `SELECT m.role, m.content, m.created_at FROM messages m
+         WHERE m.created_at >= ? ORDER BY m.id`
+      )
+      .all(sinceIso) as { role: string; content: string; created_at: string }[]
+    const lines = rows.map((r) => `[${r.created_at}] ${r.role}: ${decryptText(r.content)}`)
+    let joined = lines.join('\n')
+    if (joined.length > charBudget) {
+      // keep the newest slice — the tail of the day matters most
+      joined = joined.slice(-charBudget)
+    }
+    return joined
+  }
+
+  /** CRN-29: the sleep job's morning contribution — valid rows the job
+   *  distilled since the given ISO instant, newest first, decrypted. */
+  recentSleepMemories(sinceIso: string): string[] {
+    return this.rawMemories()
+      .filter(
+        (m) =>
+          (m.source ?? 'chat') === 'sleep-job' &&
+          m.createdAt >= sinceIso &&
+          !m.validUntil
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((m) => m.content)
   }
 
   deleteMemory(id: number): void {
@@ -767,9 +852,11 @@ export class MemoryService {
     this.persistJson()
   }
 
-  /** top-k memories relevant to a query: cosine when possible, keyword fallback */
+  /** top-k memories relevant to a query: cosine when possible, keyword fallback.
+   *  CRN-29: end-dated rows never ride the injection — current truth only. */
   async recall(query: string, k: number): Promise<MemoryItem[]> {
-    const all = this.rawMemories()
+    const now = new Date().toISOString()
+    const all = this.rawMemories().filter((m) => !m.validUntil || m.validUntil > now)
     if (all.length === 0) return []
 
     const qvec = await this.embeddings.embed(query)
@@ -789,7 +876,9 @@ export class MemoryService {
         content: m.content,
         category: m.category,
         createdAt: m.createdAt,
-        hasEmbedding: m.embedding != null
+        hasEmbedding: m.embedding != null,
+        source: m.source ?? undefined,
+        validUntil: m.validUntil ?? null
       }))
   }
 
@@ -837,17 +926,31 @@ export class MemoryService {
     category: MemoryCategory
     embedding: number[] | null
     createdAt: string
+    source?: string
+    validUntil?: string | null
   }[] {
     if (this.db) {
       const rows = this.db
-        .prepare('SELECT id, content, category, embedding, created_at FROM memories ORDER BY id')
-        .all() as { id: number; content: string; category: MemoryCategory; embedding: string | null; created_at: string }[]
+        .prepare(
+          'SELECT id, content, category, embedding, created_at, source, valid_until FROM memories ORDER BY id'
+        )
+        .all() as {
+        id: number
+        content: string
+        category: MemoryCategory
+        embedding: string | null
+        created_at: string
+        source: string | null
+        valid_until: string | null
+      }[]
       return rows.map((r) => ({
         id: r.id,
         content: decryptText(r.content),
         category: r.category,
         embedding: r.embedding ? (JSON.parse(r.embedding) as number[]) : null,
-        createdAt: r.created_at
+        createdAt: r.created_at,
+        source: r.source ?? undefined,
+        validUntil: r.valid_until
       }))
     }
     return this.json.memories

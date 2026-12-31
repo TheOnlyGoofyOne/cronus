@@ -7,6 +7,12 @@ import { Glass } from '@/shared/ui/Glass'
 type Tab = 'memories' | 'permissions' | 'audit'
 
 const CATEGORY_COLORS: Record<MemoryCategory, string> = {
+  // CRN-29: the three live categories
+  semantic: 'var(--accent)',
+  episodic: 'var(--success)',
+  procedural: 'var(--accent-bright)',
+  // legacy values — migrated rows fold into semantic; kept so pre-migration
+  // rows (if any surface) still paint
   preference: 'var(--accent)',
   project: 'var(--success)',
   fact: 'var(--text-dim)',

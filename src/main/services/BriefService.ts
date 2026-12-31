@@ -47,6 +47,7 @@ export interface BriefDeps {
   scheduler: SchedulerLike
   pushEventsList: () => PushEventMeta[]
   toolCount: () => number
+  sleepMemories: () => string[]
 }
 
 const EMPTY_LEGS: BriefLegs = {
@@ -164,16 +165,30 @@ export class BriefService {
   /** gather every leg honestly — one dead leg degrades that leg only */
   private async buildSnapshot(): Promise<string> {
     const sinceIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
-    const [legs, weather, health, today] = await Promise.all([
+    const [legs, weather, health, today, sleep] = await Promise.all([
       Promise.resolve<BriefLegs>(this.deps.eunomia.briefLegs(sinceIso)).catch(() => {
         console.warn('[brief] eunomia leg failed — degrading that leg only')
         return EMPTY_LEGS
       }),
       weatherLeg(),
       this.healthLeg().catch(() => 'health check failed — unknown'),
-      Promise.resolve(this.todayLeg())
+      Promise.resolve(this.todayLeg()),
+      Promise.resolve(this.deps.sleepMemories()).catch(() => {
+        console.warn('[brief] sleep leg failed — degrading that leg only')
+        return [] as string[]
+      })
     ])
     const blocks: string[] = []
+    // CRN-29: the overnight-learnings line — what the sleep job dreamed,
+    // or an honest silence when it distilled nothing.
+    if (sleep.length) {
+      blocks.push(
+        'OVERNIGHT LEARNINGS (what the memory sleep job distilled in the last 24 hours):\n' +
+          sleep.map((m) => `- ${m}`).join('\n')
+      )
+    } else {
+      blocks.push('OVERNIGHT LEARNINGS: the sleep job distilled nothing new — say so honestly in a few words.')
+    }
     if (legs.overnight.length) {
       blocks.push(
         'OVERNIGHT (last 24 hours, newest first):\n' +

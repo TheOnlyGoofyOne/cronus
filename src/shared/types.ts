@@ -685,7 +685,11 @@ export interface TerminalInfo {
   cwd: string
 }
 
-export type MemoryCategory = 'preference' | 'project' | 'fact' | 'goal'
+/** CRN-29: the three live categories (semantic facts, episodic digests,
+ *  procedural lessons — L0 identity lives in the prompt, never here). The
+ *  legacy values stay in the union so pre-migration rows still typecheck;
+ *  new writes only ever use the first three. */
+export type MemoryCategory = 'semantic' | 'episodic' | 'procedural' | 'preference' | 'project' | 'fact' | 'goal'
 
 export interface MemoryItem {
   id: number
@@ -693,6 +697,10 @@ export interface MemoryItem {
   category: MemoryCategory
   createdAt: string
   hasEmbedding: boolean
+  /** CRN-29 provenance: chat | sleep-job | sleep-job-rollup | manual */
+  source?: string
+  /** CRN-29: set when the fact was end-dated (corrected or rolled up) */
+  validUntil?: string | null
 }
 
 export interface AuditEntry {
