@@ -1063,7 +1063,14 @@ export class AIService {
       // Alan had never seen (the Taskboard turn-killer). Peers are trusted.
       const needsApproval =
         outsideTerritory.length > 0 ||
-        (!(this.mcp?.hasTool(call.name) ?? false) && this.tools.isSensitive(call.name))
+        (!(this.mcp?.hasTool(call.name) ?? false) &&
+          this.tools.isSensitive(call.name) &&
+          // CRN-24: the cache is the unfiled agent's OWN ephemeral scratch
+          // space — a path tool staying entirely inside it is not "real
+          // work", so the sensitivity card (which guards PROJECT writes)
+          // does not ride it. Anything outside the cache still raises the
+          // card (first clause); filed chats are untouched by this clause.
+          !(ctx.folderReach?.synthetic && isPathTool(call.name)))
       if (needsApproval && !granted) {
         const cardSummary =
           outsideTerritory.length > 0
