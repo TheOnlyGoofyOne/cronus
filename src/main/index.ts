@@ -29,6 +29,7 @@ import { UsageLedgerService } from './services/UsageLedgerService'
 import { EunomiaService } from './services/eunomia/EunomiaService'
 import { CardService } from './services/CardService'
 import { registerCardScheme, handleCardScheme } from './cardScheme'
+import { startCardMediaServer } from './services/CardMediaServer'
 import { SchedulerService } from './services/SchedulerService'
 import { pushNtfy, DEFAULT_NTFY_TOPIC } from './services/ntfyPush'
 import { PushEventService } from './services/PushEventService'
@@ -527,6 +528,9 @@ if (!gotLock) {
 
     // CRN-9 M1.1: serve show_card files from their own scheme (no inherited CSP)
     handleCardScheme()
+    // CRN-31: video cards ride a localhost HTTP Range server — Chromium's
+    // media loader cannot be trusted with big files on a custom scheme
+    startCardMediaServer()
 
     createWindow()
     createTray()

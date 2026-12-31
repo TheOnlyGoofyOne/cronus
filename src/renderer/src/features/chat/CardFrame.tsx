@@ -243,13 +243,15 @@ export function CardFrame({ card }: { card: CardRef }): React.JSX.Element {
           />
         )
       case 'video':
-        // streams from cardfile:// (Range-aware in main) — never base64, so
-        // real video files ride without the embed cap or the RAM cost
+        // localhost HTTP Range server (CardMediaServer in main) — the one
+        // delivery pattern that has never lost a video fight; custom-scheme
+        // streams, file:// direct, and 302-to-file all died on the 3.35 GB
+        // FPV file with a trailing moov atom
         return (
           <video
             controls
             preload="metadata"
-            src={cardFileUrl(path)}
+            src={`http://127.0.0.1:8879/media?path=${encodeURIComponent(path)}`}
             className={
               fullscreen
                 ? 'mx-auto block h-full max-w-full object-contain'
