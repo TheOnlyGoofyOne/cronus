@@ -65,6 +65,9 @@ export interface UIMessage extends ChatMessage {
     /** prompt tokens of the LAST round only — the context TANK (📐 gauge).
      *  promptTokens stays the cumulative bill (⬆︎). Absent on pre-fix rows. */
     lastRoundPromptTokens?: number
+    /** prompt tokens of the FIRST round only — system + tools + history, the
+     *  climbing context (composer gauge). Absent on pre-fix rows. */
+    firstRoundPromptTokens?: number
     completionTokens: number
     /** generation wall-clock, ns */
     durationNs: number

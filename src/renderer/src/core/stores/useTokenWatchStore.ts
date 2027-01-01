@@ -15,6 +15,7 @@ import { create, type StoreApi, type UseBoundStore } from 'zustand'
 export interface WatchedTurn {
   promptTokens: number
   lastRoundPromptTokens?: number
+  firstRoundPromptTokens?: number
   completionTokens: number
   durationNs: number
   genDurationNs?: number
@@ -42,6 +43,10 @@ interface TokenWatchState {
   lastTtftMs: number | null
   /** the newest turn's context TANK (last round's request size) */
   lastTank: number
+  /** the CLIMBING context: the newest turn's FIRST-round wire size
+   *  (system + tools + history) — what the composer Context gauge shows;
+   *  grows every turn, never bounced by in-turn tool exhaust */
+  lastContext: number
   /** the newest turn's reported context window (0 = unknown) */
   lastContextWindow: number
   recordTurn: (u: WatchedTurn) => void
@@ -65,6 +70,7 @@ export const useTokenWatchStore: UseBoundStore<StoreApi<TokenWatchState>> = (sha
     compactions: 0,
     lastTtftMs: null,
     lastTank: 0,
+    lastContext: 0,
     lastContextWindow: 0,
 
     recordTurn: (u) => {
@@ -81,6 +87,7 @@ export const useTokenWatchStore: UseBoundStore<StoreApi<TokenWatchState>> = (sha
         longestTurn: Math.max(s.longestTurn, u.promptTokens + u.completionTokens),
         lastTtftMs: u.ttftMs != null ? u.ttftMs : s.lastTtftMs,
         lastTank: u.lastRoundPromptTokens ?? u.promptTokens,
+        lastContext: u.firstRoundPromptTokens ?? u.lastRoundPromptTokens ?? u.promptTokens,
         lastContextWindow: u.contextWindow > 0 ? u.contextWindow : s.lastContextWindow
       }))
     },

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import type { Attachment } from '@shared/types'
+import type { Attachment, Settings } from '@shared/types'
 import type { UIMessage } from '@/core/stores/useAssistantStore'
 import { useAssistantStore } from '@/core/stores/useAssistantStore'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
+import { useTokenWatchStore } from '@/core/stores/useTokenWatchStore'
+import { fmtTokens } from '@/features/hud/UsageCard'
 import { useUIStore } from '@/core/stores/useUIStore'
 import { useVoiceStore } from '@/features/voice/useVoiceStore'
 import { useNotificationStore } from '@/core/stores/useNotificationStore'
@@ -23,6 +25,31 @@ import { BrainSwitcher, activeBrain } from './BrainSwitcher'
 /** 5090-amortized local cost math (ported from the AncientWisdomChatbot): */
 const COST_IN_PER_M = 0.5
 const COST_OUT_PER_M = 0.85
+
+/** CONTEXT GAUGE (director 2027-01-01, Bionic reference): ONE simple number,
+ *  always visible, bottom-right of the composer — the CLIMBING context: the
+ *  newest turn's FIRST-round wire size (system + tools + history — the number
+ *  the watchdog logs as round-1 promptTokens). It grows every turn as the
+ *  conversation grows and drops when compaction fires; in-turn tool exhaust
+ *  never bounces it. (The first cut read the last-round TANK and only ever
+ *  echoed the per-message receipt — the director caught it by eye the same
+ *  day: "it was 20 the message before." Receipts keep the TANK; the gauge
+ *  shows the climb.) Red at 85% of the window. */
+function CtxGauge({ settings }: { settings: Settings }): React.JSX.Element {
+  const tw = useTokenWatchStore()
+  const brain = activeBrain(settings)
+  const win = tw.lastContextWindow > 0 ? tw.lastContextWindow : (brain.contextWindow ?? 0)
+  const ctx = tw.lastContext
+  const danger = win > 0 && ctx / win >= 0.85
+  return (
+    <span
+      title="Climbing context — the newest turn's first-round request size (system + tools + history), engine-reported. Grows every turn; drops after compaction. Red at 85% of the window."
+      className={danger ? 'text-red-300' : undefined}
+    >
+      {win > 0 ? `Context: ${fmtTokens(ctx)} / ${fmtTokens(win)}` : 'Context: --'}
+    </span>
+  )
+}
 
 /** Muted stats receipt under an assistant bubble: tokens, speed, context,
  *  time, and 5090-amortized cost. Only shown when the provider reported
@@ -722,9 +749,12 @@ export function ChatPanel(): React.JSX.Element {
               </button>
             )}
           </div>
-          <p className="mt-1.5 px-1 font-mono text-[10px] text-dim">
-            {activeBrain(settings).label} · Enter to send · Shift+Enter for newline · 📎 to attach
-          </p>
+          <div className="mt-1.5 flex items-center justify-between gap-2 px-1 font-mono text-[10px] text-dim">
+            <span>
+              {activeBrain(settings).label} · Enter to send · Shift+Enter for newline · 📎 to attach
+            </span>
+            <CtxGauge settings={settings} />
+          </div>
         </div>
         {expanded && (
           /* resize handle — bottom-right corner, BrowserPanel's recipe

@@ -610,8 +610,14 @@ export class AIService {
     // receipt telemetry — promptTokens/completionTokens are the BILL (summed
     // across all tool rounds of this turn). lastRoundPromptTokens is the TANK:
     // the newest round's request size — what 📐 must show as context fill.
+    // firstRoundPromptTokens is the CLIMB: the FIRST round's request size
+    // (system + tools + history, no in-turn tool exhaust) — the context number
+    // that grows with the conversation. Director 2027-01-01: the composer
+    // gauge must show a number that climbs (Bionic-style), not the bouncing
+    // per-message TANK that only ever echoed the last receipt.
     let promptTokens = 0
     let lastRoundPromptTokens = 0
+    let firstRoundPromptTokens = 0
     let completionTokens = 0
     let durationNs = 0
     let genDurationNs = 0
@@ -656,6 +662,7 @@ export class AIService {
           usageSeen = true
           promptTokens += usage.promptTokens
           lastRoundPromptTokens = usage.promptTokens
+          if (firstRoundPromptTokens === 0) firstRoundPromptTokens = usage.promptTokens
           completionTokens += usage.completionTokens
           durationNs += usage.durationNs
           if (usage.genDurationNs) genDurationNs += usage.genDurationNs
@@ -790,7 +797,7 @@ export class AIService {
       this.memory.append(
         'assistant',
         replyText,
-        usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
+        usageSeen ? { promptTokens, lastRoundPromptTokens, firstRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
       )
       // 2026-12-29 (Alan): Research/Ultra modes removed. The detailed-report
       // behavior rides on when the research tool was used —
@@ -800,16 +807,16 @@ export class AIService {
         // project folder; an unfiled chat saves nothing to files.
         void this.saveResearchReport(win, lastUser?.content ?? '', replyText, folderReach)
       }
-      this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
+      this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, firstRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
     } catch (err) {
       if (controller.signal.aborted) {
         operation.abort()
         this.memory.append(
           'assistant',
           fullText,
-          usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
+          usageSeen ? { promptTokens, lastRoundPromptTokens, firstRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
         )
-        this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
+        this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, firstRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
       } else {
         this.emit(
           IPC.AI_ERROR,

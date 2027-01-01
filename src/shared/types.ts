@@ -36,6 +36,12 @@ export interface UsageInfo {
    *  context TANK. 📐 shows this ÷ contextWindow. Absent on rows written
    *  before this field existed (fall back to promptTokens). */
   lastRoundPromptTokens?: number
+  /** prompt tokens of the FIRST round only — system + tools + history, the
+   *  pure context of the turn (no in-turn tool exhaust). The number that
+   *  CLIMBS as the conversation grows: the composer Context gauge shows it.
+   *  Absent on rows written before this field existed (fall back to
+   *  lastRoundPromptTokens, then promptTokens). */
+  firstRoundPromptTokens?: number
   /** tokens generated (output) */
   completionTokens: number
   /** generation wall-clock, in nanoseconds */

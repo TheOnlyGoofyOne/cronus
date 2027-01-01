@@ -272,6 +272,9 @@ export interface AIDoneEvent {
     /** prompt tokens of the LAST round only — the context TANK (📐). The
      *  promptTokens above stays the cumulative bill (⬆︎). */
     lastRoundPromptTokens?: number
+    /** prompt tokens of the FIRST round only — system + tools + history, the
+     *  CLIMBING context (composer gauge); in-turn tool exhaust never moves it. */
+    firstRoundPromptTokens?: number
     completionTokens: number
     /** generation wall-clock, ns (Ollama units) */
     durationNs: number
