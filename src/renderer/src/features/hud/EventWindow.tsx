@@ -61,7 +61,7 @@ export const emptyFields = (): EventFields => ({
   repeat: 'once',
   days: [],
   dayOfMonth: new Date().getDate(),
-  mode: 'chat',
+  mode: 'notify',
   alsoNotify: false,
   topic: ''
 })
