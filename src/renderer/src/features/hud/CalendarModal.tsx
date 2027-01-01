@@ -323,23 +323,35 @@ export function CalendarModal(): React.JSX.Element {
                                 </span>
                               </div>
                             ))}
-                            {dayFires(selected).map((f) => (
-                              <div
-                                key={f.id}
-                                className="flex items-baseline justify-between gap-2"
-                                title={f.prompt}
-                              >
-                                <span className="truncate font-ui text-xs text-body">
-                                  <span
-                                    className={`mr-1.5 inline-block h-1.5 w-1.5 rounded-full ${OUTCOME_DOT[f.status]}`}
-                                  />
-                                  {f.label}
-                                </span>
-                                <span className="tabular shrink-0 font-mono text-[10px] text-dim">
-                                  {timeOf(f.firedAt)} · {f.status}
-                                </span>
-                              </div>
-                            ))}
+                            {/* fired receipts are CARDS (director ruling
+                                2027-01-01): when their schedule still lives,
+                                the card opens the event window; a dead
+                                schedule leaves a plain receipt row */}
+                            {dayFires(selected).map((f) => {
+                              const live = items.some((s) => s.id === f.scheduleId)
+                              return (
+                                <div
+                                  key={f.id}
+                                  onClick={live ? () => setEditId(f.scheduleId) : undefined}
+                                  className={`-mx-1 flex items-baseline justify-between gap-2 rounded-lg border px-2 py-1.5 ${
+                                    live
+                                      ? 'cursor-pointer border-white/5 bg-white/[0.03] transition-colors hover:border-white/15 hover:bg-white/[0.06]'
+                                      : 'border-transparent'
+                                  }`}
+                                  title={live ? `${f.prompt} — opens the event` : f.prompt}
+                                >
+                                  <span className="truncate font-ui text-xs text-body">
+                                    <span
+                                      className={`mr-1.5 inline-block h-1.5 w-1.5 rounded-full ${OUTCOME_DOT[f.status]}`}
+                                    />
+                                    {f.label}
+                                  </span>
+                                  <span className="tabular shrink-0 font-mono text-[10px] text-dim">
+                                    {timeOf(f.firedAt)} · {f.status}
+                                  </span>
+                                </div>
+                              )
+                            })}
                           </div>
                         )}
                       </div>
