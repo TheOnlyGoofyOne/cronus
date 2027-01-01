@@ -385,10 +385,13 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
         }
         let landedIn: string
         if (originChatId != null) {
-          const alive = (await window.cronus.sessions.list()).some(
+          // CRN-44: the origin law holds for FILED births only. An alive but
+          // UNFILED origin (or a dead one) means nobody is home to approve
+          // cards — the fire routes to the lane, never to an unfiled void.
+          const origin = (await window.cronus.sessions.list()).find(
             (s) => s.id === originChatId
           )
-          if (alive) {
+          if (origin && origin.folderId != null) {
             await get().switchSession(originChatId)
             landedIn = 'its origin chat'
           } else {
