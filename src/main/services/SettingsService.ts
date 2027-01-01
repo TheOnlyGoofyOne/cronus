@@ -190,16 +190,13 @@ export class SettingsService {
       // CRN-20: the personality preset engine is retired — personality lives
       // in the ONE editable prompt; the greeting line migrated to bootGreeting
       // above. Strip the old object so it never rides a persist again.
+      // CRN-34 (2026-12-31): chat mode is retired — assistantMode is dead.
+      // Older settings files may still carry 'chat'/'agent'/'research'/'ultra';
+      // strip so it never rides a persist again and old profiles load clean.
+      'assistantMode',
       'personality'
     ])
       delete (merged as unknown as Record<string, unknown>)[k]
-    // migrate (2026-12-29, Alan): Research and Ultra modes are gone —
-    // 'research' rides on in Agent (the research tool lives in its catalog),
-    // 'ultra' (the auto-picker) folds to the safe default, Chat. Anything
-    // else unrecognized also lands on Chat rather than crashing a turn.
-    if (merged.assistantMode === ('research' as string)) merged.assistantMode = 'agent'
-    else if (merged.assistantMode !== 'chat' && merged.assistantMode !== 'agent')
-      merged.assistantMode = 'chat'
     // migrate: seed the new unified conversation language from the previously
     // selected voice (a Hindi Piper voice → 'hi') so existing users keep it
     if (raw.voice?.language === undefined) {

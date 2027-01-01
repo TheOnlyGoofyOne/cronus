@@ -11,7 +11,7 @@ import {
   type ApprovalDecision
 } from '@shared/ipc'
 import type {
-  AssistantMode,
+  Attachment,
   ChatRequest,
   CompactMessage,
   CompactResult,
@@ -56,11 +56,13 @@ import {
 } from './folderAccess'
 import type { CacheService } from '../CacheService'
 
-const MAX_TOOL_ROUNDS = 12
-/** agent can chain many more tool rounds — building a project needs them.
- *  2026-12-24: 8/24 → 12/32 on Alan's call — one Bionic-style investigation alone
- *  ran 20+ rounds; watch the context cap as the real ceiling. */
-const MAX_AGENT_ROUNDS = 32
+/** CRN-34 (Alan, 2026-12-31): the round cap is DEAD — every turn runs to
+ *  natural completion (the model answers in plain text; that is the exit).
+ *  The 12-round chat cap guillotined the 4 AM slideshow turn (CRN-17 §0).
+ *  Runaway-guard fallback knob: if battery E shows loop risk, a VERY high
+ *  guard — measure first, never tune blind. */
+/** sub-agents keep their own cap — a SEPARATE runaway guard, not the turn
+ *  cap the director removed (flagged for his ruling in the build log). */
 const MAX_SUBAGENT_ROUNDS = 10
 /** how many times the loop will push a stalling agent to keep fixing a failure */
 const KEEP_GOING_CAP = 3
@@ -314,18 +316,20 @@ export class AIService {
 
     const s = this.settings.get()
     const ctx = route.ctx
-    const reqMode = req.mode ?? 'chat'
+    // CRN-34: req.mode is VESTIGIAL — old clients (phone tabs) may still send
+    // it; it is ignored gracefully. There is one mode: full agent abilities.
     // CRN-4 SPINE 2: the folder IS the reach. This turn's project folder (or
     // null = unfiled: chat + web_search only, zero file/terminal/system reach).
     // Autonomous Builder (agentAutoApprove) is dead — "Allow for this folder"
     // (SPINE 3) is the scoped replacement (ruling 6).
     const convId = this.memory.activeConversationId()
     let folderReach: FolderReach | null = this.memory.folderContextFor(convId)
-    // CRN-24 M2: an UNFILED AGENT turn gets a SYNTHETIC reach — its own
+    // CRN-24 M2 + CRN-34: an UNFILED turn gets a SYNTHETIC reach — its own
     // 30-day cache folder as territory (ruling 2: research reach through the
-    // EXISTING approval card; ruling 3: no terminal, ever). MemoryService
-    // stays folder-pure; the kit is constructed here and nowhere else.
-    if (folderReach === null && reqMode === 'agent' && this.cache) {
+    // EXISTING approval card; ruling 3: no terminal, ever). With every turn
+    // agent-capable (CRN-34), EVERY unfiled turn activates the kit.
+    // MemoryService stays folder-pure; the kit is constructed here and nowhere else.
+    if (folderReach === null && this.cache) {
       folderReach = {
         folderId: null,
         territoryPaths: [this.cache.forChat(convId)],
@@ -340,7 +344,7 @@ export class AIService {
     // here, the ONE place a TurnOperation is constructed. Caller identity
     // (DL3): win=null means a portal-initiated turn (PortalService), otherwise
     // the desktop. Every call under this turn carries it through its grant.
-    const operation = new TurnOperation(req.requestId, reqMode, win ? 'desktop' : 'portal')
+    const operation = new TurnOperation(req.requestId, 'agent', win ? 'desktop' : 'portal')
     const execCtx: ToolExecContext = {
       win,
       requestId: req.requestId,
@@ -408,13 +412,11 @@ export class AIService {
     // gets an English reply (even mid-conversation after Hindi turns, and
     // regardless of the voice-language setting), and a Hindi query gets Hindi.
     const hindiMode = /[ऀ-ॿ]/.test(lastUser?.content ?? '')
-    const mode: AssistantMode = req.mode ?? 'chat'
     let system =
       this.buildSystemPrompt(
         s.userName,
         provider.supportsTools,
         hindiMode,
-        mode,
         folderReach,
         s.systemPromptOverride
       ) + recalled + summarySection
@@ -473,18 +475,17 @@ export class AIService {
         console.error('[skills] trigger injection failed (turn continues clean):', err)
       }
     }
-    const maxRounds = mode === 'agent' ? MAX_AGENT_ROUNDS : MAX_TOOL_ROUNDS
     // NUKE: every model gets the full tool catalog — the Ollama-curated local
     // toolsets died with the legacy stack (small local models may want a
     // curated set again: v2 concern). The user's Settings → Tools group
     // toggles prune further — a group toggled off disappears entirely
     // (missing flag = on, so only explicit `false` hides).
-    let toolDefs = provider.supportsTools ? this.tools.defsFor(mode) : undefined
-    // CRN-4 SPINE 2 (ruling 1) + CRN-24: the unfiled kits.
-    // unfiled-CHAT: web_search + schedules + the ticket verbs (MCP merge
-    // below) — reminders and tickets are board operations, no disk.
-    // unfiled-AGENT (synthetic reach): the FULL catalog minus terminal
+    let toolDefs = provider.supportsTools ? this.tools.defsFor() : undefined
+    // CRN-4 SPINE 2 (ruling 1) + CRN-24 + CRN-34: the unfiled kits.
+    // Synthetic reach (cache territory): the FULL catalog minus terminal
     // (ruling 3: real work earns a real folder; a shell reaches anywhere).
+    // The UNFILED_CHAT_NATIVE branch below is now a FALLBACK — it only fires
+    // when the cache is unavailable (no CacheService / no chat id).
     // A FILED chat is untouched — full catalog + full MCP merge (byte-identical).
     const synthetic = folderReach?.synthetic === true
     if (toolDefs && synthetic) {
@@ -530,9 +531,11 @@ export class AIService {
       system +=
         '\n\n[TOOL DISCIPLINE: if your reply says you did something (moved, clicked, typed, dragged, scrolled, highlighted, launched, fired a tool), the tool call must have ACTUALLY executed this turn. If you did not call a tool, say exactly: "I did not call the tool." Never describe results you did not receive.]'
     }
-    // CRN-24 M3 — the thinking-kit copy law, riding EVERY unfiled turn (chat
-    // AND synthetic agent). Ruling 7: restrictions speak BEFORE failing, with
-    // the reason and the project door — never a silent degradation.
+    // CRN-24 M3 — the thinking-kit copy law, riding EVERY unfiled turn. With
+    // CRN-34 every unfiled turn carries the synthetic cache kit; the plain-
+    // unfiled wording below is the FALLBACK when the cache is unavailable.
+    // Ruling 7: restrictions speak BEFORE failing, with the reason and the
+    // project door — never a silent degradation.
     if (toolDefs && toolDefs.length > 0 && (!folderReach || folderReach.synthetic)) {
       system +=
         '\n\n[THINKING KIT — UNFILED CHAT: this chat has no project folder yet. ' +
@@ -564,12 +567,12 @@ export class AIService {
       )
     }
 
-    // Production agent loop (agent mode): make errors a step, not a stop.
-    // Every failed tool result carries a directive to self-recover, and if the
-    // model tries to end its turn right after a failure (e.g. "here's how YOU
-    // can fix it") we push it to keep going — bounded — so it iterates like a
-    // real coding agent instead of punting the fix back to the user.
-    const agentic = mode === 'agent'
+    // Production agent loop (CRN-34: EVERY turn is the agent loop): make
+    // errors a step, not a stop. Every failed tool result carries a directive
+    // to self-recover, and if the model tries to end its turn right after a
+    // failure (e.g. "here's how YOU can fix it") we push it to keep going —
+    // bounded — so it iterates like a real coding agent instead of punting
+    // the fix back to the user.
     const errorNudge =
       '\n\n[This step FAILED. You are an autonomous agent — do NOT stop here, do NOT tell the user how to fix it, and do NOT ask them to run or install anything. Read the error above, then try a DIFFERENT approach YOURSELF (alternate command/flags, a prebuilt binary or wheel, a different version, package or library, another path/tool) and keep going until the goal actually works. e.g. if a package fails to build from source, retry with a prebuilt binary or a different version.]'
     const keepGoingNudge =
@@ -600,7 +603,7 @@ export class AIService {
     let contextWindow = 0
     let usageSeen = false
     try {
-      for (let round = 0; round < maxRounds; round++) {
+      while (true) { // CRN-34: no round cap — the loop exits on a plain-text reply (calls.length === 0 break)
         const textBefore = fullText
         const { calls, usage } = await provider.streamChat(
           { model: activeModel, system, messages, tools: toolDefs, reasoning: req.reasoning },
@@ -654,7 +657,7 @@ export class AIService {
             messages.push({ role: 'user', content: CHALLENGE_NUDGE })
             continue
           }
-          if (agentic && lastRoundFailed && keepGoing < KEEP_GOING_CAP && !controller.signal.aborted) {
+          if (lastRoundFailed && keepGoing < KEEP_GOING_CAP && !controller.signal.aborted) {
             keepGoing++
             messages.push({ role: 'user', content: keepGoingNudge })
             emit('\n\n') // visual break before the model resumes
@@ -679,13 +682,11 @@ export class AIService {
         const isFail = (r: ToolOutcome): boolean =>
           r.isError || /\[exit (?:code [1-9]\d*|error)/i.test(r.result)
         lastRoundFailed = results.some(isFail)
-        if (agentic) {
-          for (const r of results) if (isFail(r)) r.result += errorNudge
-        }
+        for (const r of results) if (isFail(r)) r.result += errorNudge
         if (results.length > 0) {
           results[results.length - 1].result += langReminder
         }
-        messages.push({ role: 'tool-results', results })
+        this.pushResultsWithImages(messages, results)
       }
       // DECISION LAYER (BUILD-7 step 5): the turn's operation is finished —
       // grants minted after this point are refused (operation-not-running).
@@ -708,9 +709,9 @@ export class AIService {
         usageSeen ? { promptTokens, lastRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
       )
       // 2026-12-29 (Alan): Research/Ultra modes removed. The detailed-report
-      // behavior rides on in Agent mode when the research tool was used —
+      // behavior rides on when the research tool was used —
       // the report lands in the project folder (ruling 9: Notes are dead).
-      if (replyText.trim() && mode === 'agent' && researchUsed) {
+      if (replyText.trim() && researchUsed) {
         // ruling 9: Notes are dead — a FILED chat saves its report into its
         // project folder; an unfiled chat saves nothing to files.
         void this.saveResearchReport(win, lastUser?.content ?? '', replyText, folderReach)
@@ -958,6 +959,10 @@ export class AIService {
   ): Promise<ToolOutcome[]> {
     const { win, requestId, signal } = ctx
     const outcomes: ToolOutcome[] = []
+    // CRN-1 eyes: image blocks from MCP peers ride out-of-band (a tool
+    // result is a string on the wire); executeWithTimeout stamps them here
+    // keyed by call.id, and the success push below attaches them.
+    const imgOut = new Map<string, Attachment[]>()
     for (const call of calls) {
       if (signal.aborted) {
         ctx.ledger?.record({ callId: call.id, tool: call.name, summary: '', status: 'interrupted', at: Date.now() })
@@ -1107,7 +1112,7 @@ export class AIService {
       }
 
       try {
-        const result = await this.executeWithTimeout(call, ctx)
+        const result = await this.executeWithTimeout(call, ctx, imgOut)
         this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'ok', summary, agent })
         this.memory.audit(call.name, summary, 'ok')
         ctx.ledger?.record({ callId: call.id, tool: call.name, summary, status: 'ok', at: Date.now() })
@@ -1124,7 +1129,8 @@ export class AIService {
             console.warn('[crn-9] show_card envelope not persistable:', err)
           }
         }
-        outcomes.push({ id: call.id, name: call.name, result })
+        const images = imgOut.get(call.id)
+        outcomes.push({ id: call.id, name: call.name, result, ...(images ? { images } : {}) })
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
         this.sendToolEvent(win, { requestId, callId: call.id, tool: call.name, status: 'error', summary, agent })
@@ -1136,12 +1142,29 @@ export class AIService {
     return outcomes
   }
 
+  /** CRN-1 eyes: push tool results, and any images they carried ride as a
+   *  user-message attachment right after. The OpenAI dialect's tool messages
+   *  are string-only; user-message attachments render as image_url parts
+   *  (openai.ts splitAttachments) — the proven path, no new wire shape. */
+  private pushResultsWithImages(messages: AgentMessage[], results: ToolOutcome[]): void {
+    messages.push({ role: 'tool-results', results })
+    for (const r of results) {
+      if (r.images?.length) {
+        messages.push({
+          role: 'user',
+          content: `(image attached from the ${r.name} tool result above)`,
+          attachments: r.images
+        })
+      }
+    }
+  }
+
   /**
    * Runs a tool but never lets it hang the agent loop: if it neither
    * resolves nor rejects within the cap, we reject with a timeout so the
    * conversation stays alive. `signal` aborting also unblocks the wait.
    */
-  private executeWithTimeout(call: ToolCall, ctx: ToolExecContext): Promise<string> {
+  private executeWithTimeout(call: ToolCall, ctx: ToolExecContext, imgOut?: Map<string, Attachment[]>): Promise<string> {
     const CAP_MS = 90_000
     return new Promise<string>((resolve, reject) => {
       let settled = false
@@ -1161,8 +1184,13 @@ export class AIService {
 
       // MCP peer tools route through the peer's own transport; native tools
       // through the ToolRegistry. A peer failure rejects like any tool error.
+      // CRN-1 eyes: the rich call keeps image blocks; they ride out via
+      // imgOut (keyed by call.id) instead of being flattened away.
       const exec: Promise<string> = this.mcp?.hasTool(call.name)
-        ? this.mcp.callTool(call.name, call.args)
+        ? this.mcp.callToolRich(call.name, call.args).then((r) => {
+            if (r.images.length && imgOut) imgOut.set(call.id, r.images)
+            return r.text
+          })
         : this.tools.execute(call, ctx)
       exec.then(
         (r) => done(() => resolve(r)),
@@ -1208,7 +1236,7 @@ export class AIService {
         const results = await this.executeCalls(calls, execCtx, role)
         // COMPACT-6: same per-turn cost cap inside the sub-agent loop
         for (const r of results) r.result = capToolResult(r.result)
-        messages.push({ role: 'tool-results', results })
+        this.pushResultsWithImages(messages, results)
       }
       this.sendAgentEvent(win, { requestId, agentId, role, status: 'done', task })
       return report.trim() || '(the agent produced no report)'
@@ -1362,7 +1390,6 @@ export class AIService {
   }
 
   private modeDirective(
-    mode: AssistantMode,
     folderReach?: { territoryPaths: string[]; grants: string[]; synthetic?: boolean } | null
   ): string {
     // CRN-4: the reach line is per-folder now — a filed chat learns its
@@ -1374,24 +1401,18 @@ export class AIService {
       : folderReach?.territoryPaths?.length
         ? ` This chat is filed in a project folder. Its territory (where you may work without asking): ${folderReach.territoryPaths.join(', ')}. When the user asks you to build, scaffold, or create files WITHOUT naming a folder, work INSIDE this territory — bare relative paths land there. Reaching OUTSIDE it raises an approval card; the user can grant it for this folder or temporarily.`
         : ` IMPORTANT — this chat is NOT filed into a project folder. You have conversation and web search ONLY: no file reads/writes, no terminal, no system control. If the user asks you to create, read, open, or change anything on this PC, explain that the chat must first be moved into a project folder (right-click the chat in the Session Library on the right → Move to, or use + Project to make one), and offer to help with what you CAN do — answer, search the web, plan.`
-    switch (mode) {
-      case 'agent':
-        return `\nMODE: AGENT — you are a world-class autonomous software engineer.${wsLine}
+    // CRN-34 (Alan): one mode — every turn runs the agent directive. The CHAT
+    // branch's tone guidance folds in at the end (succinct for simple
+    // questions, one lookup for quick facts); the mode switch is dead.
+    return `\nMODE: AGENT — you are a world-class autonomous software engineer.${wsLine}
 Work like a senior developer building or fixing real software:
 1. ORIENT: for an existing project, call project_tree first, then read_file the relevant files before changing anything. Never edit code you have not read.
 2. PLAN: decide the concrete steps. Delegate a focused sub-task to a specialist (delegate tool: planner/coder/debugger/reviewer) when it sharpens the work.
 3. IMPLEMENT incrementally: use fs_write for NEW files and fs_edit for surgical changes to existing files (match the project's existing style, imports and conventions). Scaffold and install with run_command — you have a real PowerShell in the workspace: create the project (npm/npx/vite/create-*, git init, python -m venv, dotnet new, cargo new…), and install ANY packages/dependencies it needs (npm i <pkg>, pnpm/yarn, pip install, cargo add, dotnet add package, winget). Long installs are fine — the terminal waits as long as they're producing output. Start dev servers with background:true so they don't block you.
 4. VERIFY: actually run it — install deps, build, run tests or the app with run_command — and READ the output. Use search_code to locate symbols/usages across the project. If it fails, diagnose the real root cause and fix it, then re-run. Iterate until it genuinely works; do not claim success you have not verified.
 5. REPORT: when done, give a short summary — what you built/changed, how you verified it, and how to run it. The user can watch and edit everything live in the CRONUS Studio (editor + terminal).
-ERROR RECOVERY — this is what makes you an agent: treat every failed command or tool as a STEP, never a stop. When something fails, do NOT stop to explain the fix to the user, and NEVER tell the user to run or install something themselves — YOU do it. Read the actual error, form a hypothesis, and try a DIFFERENT approach yourself: alternate command or flags, a prebuilt binary/wheel instead of building from source (e.g. a Python package that won't compile → retry with a prebuilt binary, a pinned version, \`--only-binary\`, or an equivalent library), a different tool, or a different path. Keep looping fix→re-run→verify until the goal is actually achieved. Only pause to ask the user as a genuine last resort — when you truly cannot proceed without a credential or a decision from them — and then say exactly what you need and why. Be decisive and thorough; prefer run_command over describing commands for the user; never fabricate file contents or command output.`
-      // 2026-12-29 (Alan): Research and Ultra modes removed — deep research
-      // lives in the research TOOL (Agent's catalog), not in a mode.
-      case 'chat':
-      default:
-        return `\nMODE: CHAT. Be conversational and direct — answer succinctly and naturally, and don't over-plan or delegate.${wsLine}
-But you are NOT a chatbot that only talks: you have real tools, so when the user asks you to DO something, actually do it by calling the right tool, then report the result in one line. "Open/close an app", "play a song", "set the volume/brightness", "turn wifi on" → call the tool (app_open, app_close, play_youtube, sound, brightness, wifi…), never just say you did it. "Make/build/create a <game/app/script/page>" → actually BUILD it now: write the file(s) with fs_write (and run_command if it needs installing/running), then open_path the result so the user sees it working — do NOT just print the code or instructions in chat and stop.
-For a quick current fact, use web_search (one lookup, then answer). Do not launch a deep multi-source research pass for simple questions or to perform an action — depth belongs in Agent mode or when the user explicitly asks for it.`
-    }
+ERROR RECOVERY — this is what makes you an agent: treat every failed command or tool as a STEP, never a stop. When something fails, do NOT stop to explain the fix to the user, and NEVER tell the user to run or install something themselves — YOU do it. Read the actual error, form a hypothesis, and try a DIFFERENT approach yourself: alternate command or flags, a prebuilt binary/wheel instead of building from source (e.g. a Python package that won't compile → retry with a prebuilt binary, a pinned version, \`--only-binary\`, or an equivalent library), a different tool, or a different path. Keep looping fix→re-run→verify until the goal is actually achieved. Only pause to ask the user as a genuine last resort — when you truly cannot proceed without a credential or a decision from them — and then say exactly what you need and why. Be decisive and thorough; prefer run_command over describing commands for the user; never fabricate file contents or command output.
+TONE — folded in from the retired Chat mode (CRN-34): be conversational and direct; answer succinctly and naturally, and don't over-plan or delegate for small talk. You are NOT a chatbot that only talks — when the user asks you to DO something, actually call the tool and report the result in one line. For a quick current fact, use web_search (one lookup, then answer); no deep multi-source research pass unless the user explicitly asks for it.`
   }
 
   /**
@@ -1490,7 +1511,6 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     userName: string,
     hasTools: boolean,
     hindiMode: boolean,
-    mode: AssistantMode,
     folderReach?: { territoryPaths: string[]; grants: string[]; synthetic?: boolean } | null,
     systemPromptOverride?: string
   ): string {
@@ -1525,7 +1545,7 @@ For a quick current fact, use web_search (one lookup, then answer). Do not launc
     const langDirective = hindiMode
       ? `\nThis is a HINDI conversation. Respond ONLY in natural, fluent Hindi (Devanagari script) for EVERY reply — greetings, explanations, and especially summaries of web-search results, news, and tool outputs: translate any English source material into Hindi rather than quoting it. Keep only tool names, code, URLs, file paths, and untranslatable proper nouns in their original form. Never reply in English or romanized Hindi unless the user explicitly asks you to switch to English.`
       : `\nThe user's latest message is in English, so reply in English. Do NOT reply in Hindi or Devanagari script — even if earlier messages in this conversation, tool outputs, or recalled memories are in Hindi. Always match the language of the user's latest message.`
-    return `${base}${name}${toolNote}${clock}${langDirective}${this.modeDirective(mode, folderReach)}${this.skillsIndex()}`
+    return `${base}${name}${toolNote}${clock}${langDirective}${this.modeDirective(folderReach)}${this.skillsIndex()}`
   }
 
   /**

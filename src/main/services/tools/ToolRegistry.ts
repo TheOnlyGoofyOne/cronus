@@ -1,5 +1,4 @@
 import type { BrowserWindow } from 'electron'
-import type { AssistantMode } from '@shared/types'
 import type { ToolCall, ToolDef } from '@shared/tools'
 import { fileTools } from './fileTools'
 import { cardTools } from './cardTools'
@@ -131,13 +130,14 @@ export class ToolRegistry {
   }
 
   /**
-   * The tool set to expose for a mode. NUKE (2026-12-28): every model gets the
-   * FULL catalog — the Ollama-curated local toolsets died with the legacy
+   * The tool set to expose. CRN-34 (2026-12-31): the mode argument is dead —
+   * every turn is an agent turn, every model gets the FULL catalog.
+   * NUKE (2026-12-28): the Ollama-curated local toolsets died with the legacy
    * provider stack. v2 concern: small local models may want a curated set back
    * (79 defs ≈ 4–5k tokens overflowed 7–8B contexts; today's library models are
    * added per-endpoint and can be tested before anyone leans on them).
    */
-  defsFor(mode: AssistantMode): ToolDef[] {
+  defsFor(): ToolDef[] {
     return this.defs()
   }
 

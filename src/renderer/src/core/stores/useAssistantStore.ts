@@ -324,8 +324,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
         const startFreshAgenticChat = async (): Promise<void> => {
           const id = await window.cronus.history.new()
           set({ currentSessionId: id, messages: [], compactFailures: 0, sessionReasoning: null })
-          // a fired task is work, not small talk — agentic control from turn one
-          void useSettingsStore.getState().update({ assistantMode: 'agent' })
+          // CRN-34: no mode to set — every turn is full agent from turn one.
           void get().loadSessions()
         }
         if (originChatId != null) {
@@ -655,7 +654,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     await window.cronus.ai.chat({
       requestId,
       messages: history,
-      mode: settings.assistantMode,
+      // CRN-34: no mode on the wire anymore — every turn is full agent.
       // MODEL-1e: the session's reasoning override rides every request
       reasoning: get().sessionReasoning ?? undefined
     })
@@ -680,9 +679,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
   clear: () => {
     get().interrupt()
     set({ messages: [], compactFailures: 0, sessionReasoning: null })
-    // 2026-12-29 (Alan): a new chat starts in Chat mode — Agent is a choice
-    // you make for the work, not a state a new conversation inherits.
-    void useSettingsStore.getState().update({ assistantMode: 'chat' })
+    // CRN-34: no mode reset — a new chat is a new chat, full agent abilities.
     void window.cronus.history.new().then((id) => {
       set({ currentSessionId: id })
       void get().loadSessions()
@@ -823,7 +820,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       compactFailures: 0,
       sessionReasoning: null
     })
-    void useSettingsStore.getState().update({ assistantMode: 'chat' })
+    // CRN-34: no mode reset — newChatInFolder keeps the same law.
     if (folder) {
       const brief =
         `Working on the "${folder.name}" project. ` +

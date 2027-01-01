@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ASSISTANT_MODES, type Attachment } from '@shared/types'
+import type { Attachment } from '@shared/types'
 import type { UIMessage } from '@/core/stores/useAssistantStore'
 import { useAssistantStore } from '@/core/stores/useAssistantStore'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
@@ -151,7 +151,7 @@ export function ChatPanel(): React.JSX.Element {
   } | null>(null)
   /** floating "↓ Latest" pill — shown when the user scrolls away from the bottom */
   const [showLatest, setShowLatest] = useState(false)
-  const { settings, update } = useSettingsStore()
+  const { settings } = useSettingsStore()
   const voiceError = useVoiceStore((s) => s.error)
   const micMode = useVoiceStore((s) => s.micMode)
   const stopSpeech = useVoiceStore((s) => s.stopSpeech)
@@ -165,6 +165,24 @@ export function ChatPanel(): React.JSX.Element {
   /** stay pinned to the bottom only while the user hasn't scrolled up */
   const stickToBottom = useRef(true)
   const notify = useNotificationStore((s) => s.push)
+
+  /* Expanded chat panel: drag-to-move + corner-resize. Same recipe as
+     BrowserPanel (Alan 2026-12-31: "our chrome window already resizable,
+     look there") — pointer capture, 5px click-vs-drag threshold, offset via
+     transform, size via explicit width/height. No persistence (chrome
+     precedent: resets on restart); settings-persist if ever wanted. */
+  const [chatOffset, setChatOffset] = useState({ x: 0, y: 0 })
+  const [chatSize, setChatSize] = useState<{ w: number; h: number } | null>(null)
+  const chatPanelRef = useRef<HTMLDivElement>(null)
+  const chatDragRef = useRef<{
+    sx: number
+    sy: number
+    ox: number
+    oy: number
+    pointerId: number
+    started: boolean
+  } | null>(null)
+  const chatResizeRef = useRef<{ sx: number; sy: number; ow: number; oh: number } | null>(null)
 
   /** Auto-grow the composer: fit all typed text up to the 192px (max-h-48)
    *  ceiling, then scroll internally. Alan, 2026-12-23: 'chat window expands
@@ -267,6 +285,65 @@ export function ChatPanel(): React.JSX.Element {
   const removeAttachment = (id: string): void =>
     setAttachments((prev) => prev.filter((a) => a.id !== id))
 
+  /* drag: the title bar moves the expanded panel. Buttons are excluded (the
+     bar carries +New and the expand/shrink arrows) — BrowserPanel's guard. */
+  const onChatDragStart = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (!expanded) return
+    const t = e.target as HTMLElement
+    if (t.closest('button')) return
+    chatDragRef.current = {
+      sx: e.clientX,
+      sy: e.clientY,
+      ox: chatOffset.x,
+      oy: chatOffset.y,
+      pointerId: e.pointerId,
+      started: false
+    }
+  }
+  const onChatDragMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const d = chatDragRef.current
+    if (!d) return
+    const dx = e.clientX - d.sx
+    const dy = e.clientY - d.sy
+    if (!d.started) {
+      if (Math.hypot(dx, dy) < 5) return // below threshold — a click, not a drag
+      d.started = true
+      e.currentTarget.setPointerCapture(d.pointerId)
+    }
+    setChatOffset({ x: d.ox + dx, y: d.oy + dy })
+  }
+  const onChatDragEnd = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const d = chatDragRef.current
+    chatDragRef.current = null
+    if (d?.started) {
+      try {
+        e.currentTarget.releasePointerCapture(d.pointerId)
+      } catch {
+        /* capture already gone */
+      }
+    }
+  }
+
+  /* resize: bottom-right corner handle, BrowserPanel's exact recipe. Min
+     480x320 (the transcript needs room), max window-48 (the expanded stage
+     pads px-10/py-12, so the panel never punches past the viewport edge). */
+  const onChatResizeStart = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const r = chatPanelRef.current?.getBoundingClientRect()
+    if (!r) return
+    chatResizeRef.current = { sx: e.clientX, sy: e.clientY, ow: r.width, oh: r.height }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const onChatResizeMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const d = chatResizeRef.current
+    if (!d) return
+    const w = Math.max(480, Math.min(d.ow + (e.clientX - d.sx), window.innerWidth - 48))
+    const h = Math.max(320, Math.min(d.oh + (e.clientY - d.sy), window.innerHeight - 48))
+    setChatSize({ w, h })
+  }
+  const onChatResizeEnd = (): void => {
+    chatResizeRef.current = null
+  }
+
   // Esc shrinks the center-stage chat back to the side dock
   useEffect(() => {
     if (!expanded) return
@@ -306,11 +383,21 @@ export function ChatPanel(): React.JSX.Element {
       <Glass
         className={
           expanded
-            ? // glass-thin: 22% tint + light 8px blur so the orb behind reads
-              // clearly (Alan 2026-12-30 — 24px blur smeared it too much) +
-              // the signature corner-bracket frame like every other panel
+            ? // glass-thin: 10% house-dark tint + 8px blur — the orb behind
+              // reads as soft ambient glow, not a distraction (Alan 2026-12-31
+              // settled dial, reversing his 12-30 fully-clear ruling) + the
+              // signature corner-bracket frame like every other panel
               'pointer-events-auto relative flex h-full w-[min(1080px,92vw)] flex-col overflow-hidden brackets glass-thin'
             : 'relative flex h-full flex-col overflow-hidden brackets'
+        }
+        ref={chatPanelRef}
+        style={
+          expanded
+            ? {
+                transform: `translate(${chatOffset.x}px, ${chatOffset.y}px)`,
+                ...(chatSize ? { width: chatSize.w, height: chatSize.h } : {})
+              }
+            : undefined
         }
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes('Files')) {
@@ -336,8 +423,15 @@ export function ChatPanel(): React.JSX.Element {
             the title bar doesn't float bare over the orb. */}
         <div
           className={`relative flex items-center gap-2 border-b border-white/5 px-4 py-2 ${
-            expanded ? 'glass-strip' : ''
+            expanded ? 'glass-strip cursor-grab active:cursor-grabbing' : ''
           }`}
+          onPointerDown={onChatDragStart}
+          onPointerMove={onChatDragMove}
+          onPointerUp={onChatDragEnd}
+          onDoubleClick={() => {
+            if (expanded) setChatOffset({ x: 0, y: 0 })
+          }}
+          title={expanded ? 'Drag to move — double-click to re-center' : undefined}
         >
           {/* expand/shrink arrow — Alan 2026-12-30: CONTEXT-AWARE. Docked (side)
               view keeps it top-LEFT (home base); expanded view moves it to the
@@ -548,23 +642,8 @@ export function ChatPanel(): React.JSX.Element {
 
         {/* composer — expanded mode gets the glass-strip floor too (Alan) */}
         <div className={`border-t border-white/5 p-3 ${expanded ? 'glass-strip' : ''}`}>
-          {/* mode selector: Chat / Agent (2026-12-29: Research/Ultra removed) */}
-          <div className="mb-2 flex items-center gap-1">
-            {ASSISTANT_MODES.map((m) => (
-              <button
-                key={m.id}
-                onClick={() => void update({ assistantMode: m.id })}
-                title={m.hint}
-                className={`flex-1 rounded-md px-1.5 py-1 font-ui text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                  settings.assistantMode === m.id
-                    ? 'border border-[var(--accent-dim)] bg-white/5 text-[var(--accent-bright)]'
-                    : 'border border-transparent text-dim hover:bg-white/5 hover:text-body'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+          {/* CRN-34: the Chat/Agent toggle is dead — no types of chats. The
+              composer moves up and the chat area consumes the freed space. */}
           {(voiceError || micMode === 'handsfree') && (
             <p
               className={`mb-2 px-1 font-mono text-[10px] uppercase tracking-widest ${
@@ -647,6 +726,22 @@ export function ChatPanel(): React.JSX.Element {
             {activeBrain(settings).label} · Enter to send · Shift+Enter for newline · 📎 to attach
           </p>
         </div>
+        {expanded && (
+          /* resize handle — bottom-right corner, BrowserPanel's recipe
+             (Alan 2026-12-31: the expanded chat must resize AND move) */
+          <div
+            onPointerDown={onChatResizeStart}
+            onPointerMove={onChatResizeMove}
+            onPointerUp={onChatResizeEnd}
+            onDoubleClick={() => setChatSize(null)}
+            title="Drag to resize — double-click to reset"
+            className="absolute bottom-0 right-0 z-10 flex h-4 w-4 cursor-nwse-resize items-end justify-end"
+          >
+            <svg width="8" height="8" viewBox="0 0 8 8" className="mb-0.5 mr-0.5 text-dim">
+              <path d="M7 1 L1 7 M7 4.5 L4.5 7" stroke="currentColor" strokeWidth="1" fill="none" />
+            </svg>
+          </div>
+        )}
       </Glass>
     </motion.div>
   )

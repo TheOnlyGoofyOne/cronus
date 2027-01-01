@@ -6,7 +6,7 @@ import { app } from 'electron'
 import type { AddressInfo } from 'net'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { IPC, type ApprovalDecision } from '@shared/ipc'
-import type { ChatRequest, AssistantMode, PortalStatus } from '@shared/types'
+import type { ChatRequest, PortalStatus } from '@shared/types'
 import type { SettingsService } from './SettingsService'
 import type { AIService } from './ai/AIService'
 import type { MemoryService } from './MemoryService'
@@ -38,14 +38,14 @@ import { PORTAL_ASSETS } from './portal/portalAssets'
  *    Settings → Portal. The token is required on every socket before any
  *    route answers, and compared in constant time.
  *  - settings.public strips every secret (API keys, voice keys, GitHub
- *    token) — the phone only ever sees provider/model/name/mode.
+ *    token) — the phone only ever sees the brain label and name.
  *  - The route table is closed: unknown methods get an error, period.
  */
 
 // NUKE (2026-12-28): PROVIDER_IDS died with the legacy stack — the brain is
 // whatever the Model Library says is active, resolved inside AIService.
-// 2026-12-29 (Alan): Research/Ultra removed — Chat + Agent only.
-const MODE_IDS: AssistantMode[] = ['chat', 'agent']
+// CRN-34 (2026-12-31): MODE_IDS died too — no types of chats; every turn is
+// full agent. An old phone tab may still send req.mode — ignored gracefully.
 
 /** AI channels mirrored from AIService to authenticated portal sockets. */
 const MIRRORED_CHANNELS = new Set<string>([
@@ -391,10 +391,11 @@ export class PortalService {
         const req = p as unknown as Partial<ChatRequest>
         if (!req.requestId || typeof req.requestId !== 'string') throw new Error('requestId required')
         if (!Array.isArray(req.messages)) throw new Error('messages must be an array')
-        const mode = (MODE_IDS.includes(req.mode as AssistantMode) ? req.mode : settings.get().assistantMode) as AssistantMode
+        // CRN-34 tolerance: req.mode (if an old tab still sends it) is ignored
+        // — the harness runs every turn at full agent ability, no crash.
         // win = null: portal-initiated turns have no desktop window; the
         // mirror delivers every event to the socket instead.
-        void ai.chat(null, req as ChatRequest & { mode: AssistantMode })
+        void ai.chat(null, req as ChatRequest)
         return req.requestId
       }
       case 'ai.abort':
@@ -425,7 +426,6 @@ export class PortalService {
               : undefined
             return m?.label ?? ''
           })(),
-          mode: s.assistantMode,
           userName: s.userName,
           locationLabel: s.location?.label ?? ''
         }

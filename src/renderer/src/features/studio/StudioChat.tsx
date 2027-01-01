@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ASSISTANT_MODES, type Attachment } from '@shared/types'
+import type { Attachment } from '@shared/types'
 import { useAssistantStore } from '@/core/stores/useAssistantStore'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
 import { useVoiceStore } from '@/features/voice/useVoiceStore'
 import { useNotificationStore } from '@/core/stores/useNotificationStore'
 import { MicButton } from '@/features/voice/MicButton'
 import { ToolCard } from '@/features/chat/ToolCard'
-import { CardFrame } from '@/features/chat/CardFrame'
+import { CardFrame, parseCardSummary } from '@/features/chat/CardFrame'
 import { ApprovalCard } from '@/features/chat/ApprovalCard'
 import { SessionList } from '@/features/chat/SessionList'
 import { AttachmentChips } from '@/features/chat/AttachmentChips'
@@ -28,7 +28,7 @@ export function StudioChat(): React.JSX.Element {
   const sessions = useAssistantStore((s) => s.sessions)
   const currentSessionId = useAssistantStore((s) => s.currentSessionId)
   const [sessionsOpen, setSessionsOpen] = useState(false)
-  const { settings, update } = useSettingsStore()
+  const { settings } = useSettingsStore()
   const micMode = useVoiceStore((s) => s.micMode)
   const stopSpeech = useVoiceStore((s) => s.stopSpeech)
   const togglePanel = useStudioStore((s) => s.togglePanel)
@@ -149,8 +149,8 @@ export function StudioChat(): React.JSX.Element {
           <div className="flex h-full flex-col items-center justify-center gap-2 px-2 text-center">
             <p className="neon font-display text-sm uppercase tracking-[0.3em]">CRONUS</p>
             <p className="max-w-[240px] font-ui text-sm text-dim">
-              Ask me to build, edit, or debug the project. In Agent mode I can run the terminal and
-              write files directly in this workspace.
+              Ask me to build, edit, or debug the project. I can run the terminal and write files
+              directly in this workspace.
             </p>
           </div>
         )}
@@ -173,6 +173,12 @@ export function StudioChat(): React.JSX.Element {
                   transition={{ duration: 0.25 }}
                 >
                   <ToolCard tool={m.tool} />
+                  {/* show_card expansion — same branch as ChatPanel (fork-drift
+                      fix 2026-12-31: Studio's copy never got CRN-9's card paint,
+                      so cards vanished in Studio while the tool row showed) */}
+                  {m.tool.name === 'show_card' && m.tool.status === 'ok' && (
+                    <CardFrame card={parseCardSummary(m.tool.summary)} />
+                  )}
                 </motion.div>
               ) : m.card ? (
                 <motion.div
@@ -240,22 +246,7 @@ export function StudioChat(): React.JSX.Element {
 
       {/* composer */}
       <div className="border-t border-white/5 p-3">
-        <div className="mb-2 flex items-center gap-1">
-          {ASSISTANT_MODES.map((m) => (
-            <button
-              key={m.id}
-              onClick={() => void update({ assistantMode: m.id })}
-              title={m.hint}
-              className={`flex-1 rounded-md px-1.5 py-1 font-ui text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                settings.assistantMode === m.id
-                  ? 'border border-[var(--accent-dim)] bg-white/5 text-[var(--accent-bright)]'
-                  : 'border border-transparent text-dim hover:bg-white/5 hover:text-body'
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
+        {/* CRN-34: the Chat/Agent toggle is dead — no types of chats. */}
         {micMode === 'handsfree' && (
           <p className="neon mb-2 px-1 font-mono text-[10px] uppercase tracking-widest">
             Hands-free active — say &quot;Sasha…&quot;

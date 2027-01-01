@@ -116,27 +116,18 @@ export interface ProjectFolderMeta {
   chatCount: number
 }
 
-/**
- * How the assistant approaches a turn:
- *  - chat     — conversational, direct answers (still looks up current facts)
- *  - agent    — task execution: plans, uses tools, delegates to sub-agents
- *
- *  2026-12-29 (Alan): Research and Ultra modes REMOVED — the decision layer +
- *  the blueprint skill carry the discipline; deep research lives in Agent's
- *  tool catalog (the research tool), not in a mode of its own.
- */
-export type AssistantMode = 'chat' | 'agent'
-
-export const ASSISTANT_MODES: { id: AssistantMode; label: string; hint: string }[] = [
-  { id: 'chat', label: 'Chat', hint: 'Conversational, quick answers' },
-  { id: 'agent', label: 'Agent', hint: 'Plans & executes multi-step tasks with tools' }
-]
+// CRN-34 (Alan, 2026-12-31): AssistantMode and ASSISTANT_MODES are DEAD —
+// there are no types of chats. Every turn runs with full agent abilities;
+// the conversational tone lives folded into the agent directive. Old clients
+// (phone tabs) may still send a mode field on the wire — ChatRequest keeps
+// `mode?: string` purely as wire tolerance; the harness ignores it.
 
 export interface ChatRequest {
   requestId: string
   messages: ChatMessage[]
   system?: string
-  mode?: AssistantMode
+  /** VESTIGIAL (CRN-34): ignored — old clients may still send it. */
+  mode?: string
   /** MODEL-1e: per-session reasoning override (the one switch, Bionic-style).
    *  Absent = follow the active model's default level. */
   reasoning?: ReasoningLevel
@@ -683,8 +674,8 @@ export interface Settings {
   location: { lat: number | null; lon: number | null; label: string }
   voice: VoiceSettings
   mediaPlayer: MediaPlayerMode
-  /** how the assistant approaches each turn (chat/agent — 2026-12-29: research/ultra removed) */
-  assistantMode: AssistantMode
+  // CRN-34: assistantMode is RETIRED — old settings files may still carry the
+  // key; SettingsService strips it so it never rides a persist again.
   // CRN-4 SPINE 2 (rulings 5, 6, 9): workspaceRoot, notesFolder and
   // agentAutoApprove are YANKED. A filed chat's reach is its project folder
   // territory; scoped approval is "Allow for this folder" (SPINE 3); notes
@@ -942,7 +933,6 @@ export const DEFAULT_SETTINGS: Settings = {
   location: { lat: null, lon: null, label: '' },
   voice: DEFAULT_VOICE_SETTINGS,
   mediaPlayer: 'dedicated',
-  assistantMode: 'chat',
   browser: { enabled: true, home: 'https://www.google.com', blockList: [] },
   github: DEFAULT_GITHUB_SETTINGS,
   toolGroups: {},
