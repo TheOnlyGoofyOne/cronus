@@ -199,8 +199,20 @@
   .appr .grn{border:1px solid color-mix(in srgb,var(--success, #4ade80) 40%,transparent);background:color-mix(in srgb,var(--success, #4ade80) 12%,transparent);color:var(--success, #4ade80)}
   .appr .mid,.appr .no{border:1px solid var(--line);background:transparent;color:var(--dim)}
   /* ── composer ── */
-  footer{display:flex;gap:8px;align-items:flex-end;padding:10px 12px;position:relative;z-index:2;
+  footer{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;padding:10px 12px;position:relative;z-index:2;
     padding-bottom:calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+  /* ── photo attach (2027-01-01 receipts lane, Alan: "give the model an image from my phone") ── */
+  #attBtn{flex:none;width:46px;height:42px;border-radius:12px;font-size:18px;line-height:1;
+    border:1px solid var(--line);background:var(--panel);color:var(--accent-bright)}
+  #attStrip{display:none;flex-basis:100%;gap:8px;overflow-x:auto;padding:2px 0}
+  #attStrip.on{display:flex}
+  #attStrip .thumb{position:relative;flex:none}
+  #attStrip .thumb img{width:64px;height:64px;object-fit:cover;border-radius:10px;
+    border:1px solid var(--line);display:block}
+  #attStrip .thumb b{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;
+    background:rgba(13,13,22,.95);border:1px solid var(--line);color:#ffb3be;font-size:12px;
+    line-height:18px;text-align:center}
+  .msg.user img.photo{max-width:100%;border-radius:10px;display:block;margin-bottom:6px}
   /* 16px = iOS zoom threshold (see #login input note) — the composer was 15px
      and tapping it zoomed the whole page in on the iPhone */
   footer textarea{flex:1;resize:none;max-height:120px;min-height:42px;padding:10px 12px;
@@ -261,7 +273,10 @@
   <div id="approvals"></div>
   <div id="toast"></div>
   <footer>
+    <div id="attStrip"></div>
     <textarea id="input" rows="1" placeholder="Talk to Cronus…"></textarea>
+    <button id="attBtn" title="add a photo">📎</button>
+    <input type="file" id="attInput" accept="image/*" multiple hidden>
     <button id="micBtn" title="tap to talk, tap again to send">🎙</button>
     <button id="sendBtn">Send</button>
     <button id="stopBtn">Stop</button>
@@ -995,20 +1010,87 @@
     if(document.visibilityState==='visible'){ requestWakeLock(); voiceTruthCheck(); }
   });
 
+  /* ── photo attach (2027-01-01 receipts lane) — the desktop attachment
+     lane's shape on the phone door: max 6 per message, 16 MB each, long
+     edge 1568 px (provider sweet spot; keeps tailnet payloads small).
+     Bytes ride ONCE on the new user message — replayed history stays
+     text-only because bytes are not persisted (the persisted truth). */
+  var MAX_ATT=6, MAX_ATT_BYTES=16*1024*1024, MAX_EDGE=1568;
+  var pendingAtts=[];
+  var attInput=$('attInput'), attStrip=$('attStrip');
+  $('attBtn').onclick=function(){ if(streamReqId) return; attInput.value=''; attInput.click(); };
+  attInput.onchange=function(){
+    Array.prototype.slice.call(attInput.files||[]).forEach(function(f){
+      if(pendingAtts.length>=MAX_ATT){ toast('Max '+MAX_ATT+' photos per message.'); return; }
+      if(!/^image\//i.test(f.type)){ toast('"'+f.name+'" is not an image.'); return; }
+      if(f.size>MAX_ATT_BYTES){ toast('"'+f.name+'" too large (16 MB max).'); return; }
+      var fr=new FileReader();
+      fr.onload=function(){
+        var url=String(fr.result);
+        var img=new Image();
+        img.onload=function(){
+          var mime=f.type, data=url.split(',')[1]||'';
+          var edge=Math.max(img.width,img.height);
+          if(edge>MAX_EDGE){
+            var sc=MAX_EDGE/edge, cv=document.createElement('canvas');
+            cv.width=Math.round(img.width*sc); cv.height=Math.round(img.height*sc);
+            var ctx=cv.getContext('2d');
+            if(ctx){
+              ctx.drawImage(img,0,0,cv.width,cv.height);
+              mime=f.type==='image/png'?'image/png':'image/jpeg';
+              data=cv.toDataURL(mime,0.9).split(',')[1]||data;
+            }
+          }
+          pendingAtts.push({id:'att-'+Date.now()+'-'+Math.floor(Math.random()*1e6),
+            name:f.name||'photo.jpg', mime:mime, kind:'image', data:data,
+            size:Math.floor(data.length*3/4)});
+          renderAttStrip();
+        };
+        img.onerror=function(){ toast('Could not read "'+f.name+'".'); };
+        img.src=url;
+      };
+      fr.onerror=function(){ toast('Could not read "'+f.name+'".'); };
+      fr.readAsDataURL(f);
+    });
+  };
+  function renderAttStrip(){
+    attStrip.innerHTML='';
+    attStrip.classList.toggle('on',pendingAtts.length>0);
+    pendingAtts.forEach(function(a,i){
+      var d=document.createElement('div'); d.className='thumb';
+      var im=document.createElement('img');
+      im.src='data:'+a.mime+';base64,'+a.data; im.alt=a.name;
+      var x=document.createElement('b'); x.textContent='✕'; x.dataset.x=String(i);
+      d.appendChild(im); d.appendChild(x); attStrip.appendChild(d);
+    });
+    attStrip.querySelectorAll('b').forEach(function(b){
+      b.onclick=function(){ pendingAtts.splice(Number(b.dataset.x),1); renderAttStrip(); };
+    });
+  }
+
   /* ── composer ── */
   function send(){
     var text=inputEl.value.trim();
-    if(!text||streamReqId) return;
+    if((!text&&!pendingAtts.length)||streamReqId) return;
     wakeSpeaker(); /* real tap → hold the iOS audio session open for her reply */
     requestWakeLock(); /* real tap → keep the screen from dozing while she talks */
     stopSpeaking(); /* a new question interrupts her mid-sentence, like the desktop */
     var rid='phone-'+Date.now()+'-'+Math.floor(Math.random()*1e6);
-    var u=addMsg('user'); u.textContent=text;
+    var u=addMsg('user');
+    pendingAtts.forEach(function(a){
+      var im=document.createElement('img'); im.className='photo';
+      im.src='data:'+a.mime+';base64,'+a.data; u.appendChild(im);
+    });
+    if(text){ var t=document.createElement('span'); t.textContent=text; u.appendChild(t); }
+    var sentAtts=pendingAtts; pendingAtts=[]; renderAttStrip();
     streamReqId=rid; streamText=''; streamBubble=addMsg('bot');
     inputEl.value=''; autosize(); setStreaming(true);
     PortalOrb.setState('thinking');
     // canonical history WITHOUT the live turn, plus the new user message
-    var payload=historyMsgs.concat([{role:'user',content:text}]);
+    // (photos ride once on the wire message; the replayed history stays text-only)
+    var umsg={role:'user',content:text};
+    if(sentAtts.length) umsg.attachments=sentAtts;
+    var payload=historyMsgs.concat([umsg]);
     historyMsgs.push({role:'user',content:text});
     req('ai.chat',{
       requestId:rid,
