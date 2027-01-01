@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import { randomBytes, randomUUID, timingSafeEqual } from 'crypto'
-import { appendFileSync, statSync, renameSync } from 'fs'
-import { join } from 'path'
+import { appendFileSync, statSync, renameSync, createReadStream } from 'fs'
+import { extname, join } from 'path'
 import { app } from 'electron'
 import type { AddressInfo } from 'net'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -46,6 +46,17 @@ import { PORTAL_ASSETS } from './portal/portalAssets'
 // whatever the Model Library says is active, resolved inside AIService.
 // CRN-34 (2026-12-31): MODE_IDS died too — no types of chats; every turn is
 // full agent. An old phone tab may still send req.mode — ignored gracefully.
+
+/** CRN-38: portal card-media MIME map — images added on top of the
+ *  CardMediaServer (CRN-31) video/audio set; unknown ext = octet-stream
+ *  (the portal's file-card renders it as a download link). */
+const PORTAL_MEDIA_MIME: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',
+  '.webm': 'video/webm', '.avi': 'video/x-msvideo',
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4'
+}
 
 /** AI channels mirrored from AIService to authenticated portal sockets. */
 const MIRRORED_CHANNELS = new Set<string>([
@@ -280,8 +291,91 @@ export class PortalService {
       res.end(asset.body)
       return
     }
+    // CRN-38: card media over the SAME auth'd door — see handleCardMedia.
+    if (req.method === 'GET' && url.pathname === '/card-media') {
+      this.handleCardMedia(req, res, url)
+      return
+    }
     res.writeHead(404, { 'content-type': 'text/plain' })
     res.end('not found')
+  }
+
+  /** CRN-38: card bytes over the token-auth'd portal door. Cards are absolute
+   *  paths anywhere on disk (show_card's trust model: the file on disk is the
+   *  truth) — the token is the boundary, not a root folder. Range-aware
+   *  streaming borrowed verbatim from CardMediaServer (CRN-31): plain HTTP
+   *  Range is the one pattern that has never lost a video fight. */
+  private handleCardMedia(req: IncomingMessage, res: ServerResponse, url: URL): void {
+    try {
+      const want = this.want()
+      const tok = url.searchParams.get('t') ?? ''
+      if (!want.token || !tok || !safeEqual(tok, want.token)) {
+        res.writeHead(401, { 'content-type': 'text/plain' })
+        res.end('unauthorized')
+        return
+      }
+      const p = url.searchParams.get('path') ?? ''
+      // absolute-or-reject: a portal path is a full disk path (drive letter or
+      // UNC), never relative — relative = 400, not a traversal surface.
+      if (!p || !/^([A-Za-z]:[\\/]|\\\\)/.test(p)) {
+        res.writeHead(400, { 'content-type': 'text/plain' })
+        res.end('absolute path required')
+        return
+      }
+      let st
+      try {
+        st = statSync(p)
+      } catch {
+        st = null
+      }
+      if (!st) {
+        res.writeHead(404, { 'content-type': 'text/plain' })
+        res.end('card file missing')
+        return
+      }
+      if (st.isDirectory()) {
+        res.writeHead(400, { 'content-type': 'text/plain' })
+        res.end('not a file')
+        return
+      }
+      const ext = extname(p).toLowerCase()
+      const type = PORTAL_MEDIA_MIME[ext] ?? 'application/octet-stream'
+      const baseHeaders: Record<string, string> = {
+        'content-type': type,
+        'accept-ranges': 'bytes',
+        'cache-control': 'no-store'
+      }
+      const m = req.headers.range ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range) : null
+      if (m && (m[1] || m[2])) {
+        let start = m[1] ? parseInt(m[1], 10) : Math.max(0, st.size - parseInt(m[2], 10))
+        let end = m[2] && m[1] ? parseInt(m[2], 10) : st.size - 1
+        if (!Number.isFinite(start) || start < 0) start = 0
+        end = Math.min(end, st.size - 1)
+        if (start > end || start >= st.size) {
+          res.writeHead(416, { 'content-range': `bytes */${st.size}` })
+          res.end()
+          return
+        }
+        res.writeHead(206, {
+          ...baseHeaders,
+          'content-range': `bytes ${start}-${end}/${st.size}`,
+          'content-length': String(end - start + 1)
+        })
+        const stream = createReadStream(p, { start, end })
+        stream.on('error', () => res.end())
+        req.on('close', () => stream.destroy())
+        stream.pipe(res)
+        return
+      }
+      res.writeHead(200, { ...baseHeaders, 'content-length': String(st.size) })
+      const stream = createReadStream(p)
+      stream.on('error', () => res.end())
+      req.on('close', () => stream.destroy())
+      stream.pipe(res)
+    } catch (err) {
+      res.writeHead(500, { 'content-type': 'text/plain' })
+      res.end(err instanceof Error ? err.message : String(err))
+    }
   }
 
   private async handleMessage(entry: PendingSocket, raw: string): Promise<void> {
