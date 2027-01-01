@@ -174,7 +174,10 @@ export const cronusApi = {
       ipcRenderer.invoke(IPC.FOLDERS_DELETE, id),
     /** CRN-4 SPINE 3: revoke one saved grant ("tool:x" / "path:x") */
     removeGrant: (id: number, grant: string): Promise<void> =>
-      ipcRenderer.invoke(IPC.FOLDERS_GRANT_REMOVE, id, grant)
+      ipcRenderer.invoke(IPC.FOLDERS_GRANT_REMOVE, id, grant),
+    /** CRN-42: human-issued elevation flag (tools card-free in this folder) */
+    setElevation: (id: number, elevated: boolean): Promise<void> =>
+      ipcRenderer.invoke(IPC.FOLDERS_SET_ELEVATION, id, elevated)
   },
   vault: {
     listMemories: (): Promise<MemoryItem[]> => ipcRenderer.invoke(IPC.MEMORY_LIST),

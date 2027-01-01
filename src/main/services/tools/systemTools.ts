@@ -100,7 +100,7 @@ export function systemTools(
           properties: { text: { type: 'string' } },
           required: ['text']
         },
-        sensitive: false
+        sensitive: true
       },
       summary: (a) => `${String(a.text ?? '').slice(0, 60)}…`,
       run: async (a) => {

@@ -59,6 +59,7 @@ import {
   UNFILED_CHAT_NATIVE,
   UNFILED_MCP_KIT,
   TERMINAL_TOOLS,
+  commandOutsideTerritory,
   effectiveRoots,
   isPathTool,
   pathsOutsideTerritory,
@@ -1317,18 +1318,37 @@ export class AIService {
       // (inside territory or standing kit = no card). Temp/folder grants ride
       // through effectiveRoots (SPINE 3 writes them).
       let outsideTerritory: string[] = []
-      if (ctx.folderReach && isPathTool(call.name)) {
-        outsideTerritory = pathsOutsideTerritory(
-          call,
-          ctx.workspaceRoot,
-          effectiveRoots(ctx.folderReach.territoryPaths, ctx.folderReach.grants)
-        )
+      if (ctx.folderReach) {
+        const roots = effectiveRoots(ctx.folderReach.territoryPaths, ctx.folderReach.grants)
+        if (isPathTool(call.name)) {
+          outsideTerritory = pathsOutsideTerritory(call, ctx.workspaceRoot, roots)
+        } else if (TERMINAL_TOOLS.has(call.name)) {
+          // CRN-42: a shell can reach anywhere — the command TEXT (and any
+          // cwd) is scanned for absolute paths outside the territory, so an
+          // ELEVATED folder can never hand out a card-free path around the
+          // walls (Alan ruling: elevation opens the toolbox, never the walls).
+          outsideTerritory = commandOutsideTerritory(
+            typeof call.args.command === 'string' ? call.args.command : '',
+            typeof call.args.cwd === 'string' ? call.args.cwd : undefined,
+            ctx.workspaceRoot,
+            roots
+          )
+        }
       }
       // CRN-4 SPINE 3: standing-grant checks BEFORE the card. A folder grant
       // ("tool:x" for non-path sensitive tools — path grants are already folded
       // into outsideTerritory via effectiveRoots) or a live temp grant skips it.
+      // CRN-42: ELEVATION (the human-issued folder flag) covers the
+      // sensitive-tool card ONLY — and only when there is no outside-
+      // territory component in the call (Alan ruling 2027-01-01: elevation
+      // opens the toolbox, never the walls; outside-path cards ride on
+      // temp/path grants exactly as before). Note elevation is deliberately
+      // NARROWER than an explicit "tool:x" folder grant, which keeps its
+      // original SPINE-3 semantics.
       const folderGrants = ctx.folderReach?.grants ?? []
+      const elevatedToolGrant = outsideTerritory.length === 0 && ctx.folderReach?.elevated === true
       const granted =
+        elevatedToolGrant ||
         folderGrants.includes(`tool:${call.name}`) ||
         this.isTempGranted(`tool:${call.name}`) ||
         (outsideTerritory.length > 0 &&

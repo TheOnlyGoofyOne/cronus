@@ -337,6 +337,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
     services.memory.removeFolderGrant(id, grant)
   )
 
+  // CRN-42: the human-issued elevation flag — desktop door ONLY (no tool,
+  // no portal route, no MCP: the agent never sets it)
+  ipcMain.handle(IPC.FOLDERS_SET_ELEVATION, (_e, id: number, elevated: boolean) =>
+    services.memory.setFolderElevation(id, elevated === true)
+  )
+
   ipcMain.handle(IPC.MEMORY_LIST, () => services.memory.listMemories())
 
   ipcMain.handle(IPC.MEMORY_ADD, (_e, content: string, category: MemoryCategory) =>

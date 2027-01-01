@@ -127,6 +127,9 @@ export interface ProjectFolderMeta {
   territoryPaths: string[]
   /** permanent tool/path grants saved to the folder via the approval card */
   grants: string[]
+  /** CRN-42: human-issued flag — the folder's chats run sensitive tools
+   *  card-free (outside-territory path cards never ride on it) */
+  elevated: boolean
   createdAt: string
   chatCount: number
 }

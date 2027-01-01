@@ -52,6 +52,9 @@ export function SessionLibrary(): React.JSX.Element {
   const [renamingId, setRenamingId] = useState<number | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [confirmFolderId, setConfirmFolderId] = useState<number | null>(null)
+  // CRN-42: the Folder rights modal — elevate toggle + rights list + remove
+  const [rightsFolderId, setRightsFolderId] = useState<number | null>(null)
+  const [elevateConfirm, setElevateConfirm] = useState<'elevate' | 'revoke' | null>(null)
   const [projectOpen, setProjectOpen] = useState(false)
   const [projectName, setProjectName] = useState('')
   const [projectPath, setProjectPath] = useState('')
@@ -278,6 +281,14 @@ export function SessionLibrary(): React.JSX.Element {
                       {f.name}
                     </span>
                   )}
+                  {f.elevated && (
+                    <span
+                      className="shrink-0 rounded border border-[var(--accent-dim)] px-1 font-mono text-[8px] uppercase tracking-widest text-[var(--accent)]"
+                      title="Elevated — this folder's chats run sensitive tools card-free"
+                    >
+                      elevated
+                    </span>
+                  )}
                   <span className="shrink-0 font-mono text-[11px] text-dim">
                     {f.chatCount || inside.length}
                   </span>
@@ -428,6 +439,15 @@ export function SessionLibrary(): React.JSX.Element {
                   if (f) startRename(f.id, f.name)
                 }}
               />
+              {/* CRN-42: the human-issued elevation door */}
+              <MenuItem
+                label="Folder rights…"
+                onClick={() => {
+                  setRightsFolderId(menu.id)
+                  setElevateConfirm(null)
+                  setMenu(null)
+                }}
+              />
               <MenuItem
                 label="Delete (takes its chats)"
                 danger
@@ -440,6 +460,128 @@ export function SessionLibrary(): React.JSX.Element {
           )}
         </div>
       )}
+
+      {/* CRN-42: Folder rights — elevate toggle (confirm both ways) + the
+          folder's standing grants with remove buttons. The agent never
+          reaches this door; it is Alan's hand and only. */}
+      {rightsFolderId !== null &&
+        (() => {
+          const f = folders.find((x) => x.id === rightsFolderId)
+          if (!f) return null
+          return (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+              onClick={() => {
+                setRightsFolderId(null)
+                setElevateConfirm(null)
+              }}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-80 rounded-lg border border-white/10 bg-[color-mix(in_srgb,var(--bg)_94%,black)] p-3 shadow-2xl backdrop-blur-xl"
+              >
+                <p className="font-display text-xs font-bold uppercase tracking-[0.15em] text-body">
+                  {f.name} — rights
+                </p>
+
+                {/* the elevate flag */}
+                <div className="mt-2 rounded-md border border-white/10 bg-white/[0.03] px-2 py-1.5">
+                  <p className="font-ui text-[10px] leading-snug text-dim">
+                    {f.elevated
+                      ? 'ELEVATED — chats in this folder run sensitive tools card-free. Work outside the folder still asks, per path.'
+                      : 'Not elevated. Elevating lets this folder\u2019s chats run sensitive tools (terminal, file writes, git) without approval cards. Outside-folder paths still ask, per path.'}
+                  </p>
+                  {elevateConfirm === null ? (
+                    <button
+                      onClick={() => setElevateConfirm(f.elevated ? 'revoke' : 'elevate')}
+                      className={`mt-1.5 rounded border px-2 py-0.5 font-ui text-[10px] font-bold uppercase tracking-widest ${
+                        f.elevated
+                          ? 'border-red-400/40 text-red-300 hover:bg-red-500/10'
+                          : 'border-[var(--accent-dim)] text-[var(--accent)] hover:bg-white/5'
+                      }`}
+                    >
+                      {f.elevated ? 'Revoke elevation' : 'Elevate this folder'}
+                    </button>
+                  ) : (
+                    <div className="mt-1.5">
+                      <p className="font-ui text-[10px] leading-snug text-body">
+                        {elevateConfirm === 'elevate'
+                          ? 'This folder\u2019s chats will run without asking. Elevate?' 
+                          : 'Remove elevation — sensitive tools will ask for approval again. Revoke?'}
+                      </p>
+                      <div className="mt-1 flex gap-1.5">
+                        <button
+                          onClick={async () => {
+                            await window.cronus.folders.setElevation(f.id, elevateConfirm === 'elevate')
+                            setElevateConfirm(null)
+                            await loadFolders()
+                          }}
+                          className={`rounded border px-1.5 py-0.5 font-ui text-[10px] font-bold uppercase tracking-widest ${
+                            elevateConfirm === 'elevate'
+                              ? 'border-[var(--accent-dim)] text-[var(--accent)] hover:bg-white/5'
+                              : 'border-red-400/40 text-red-300 hover:bg-red-500/10'
+                          }`}
+                        >
+                          {elevateConfirm === 'elevate' ? 'Elevate' : 'Revoke'}
+                        </button>
+                        <button
+                          onClick={() => setElevateConfirm(null)}
+                          className="rounded px-1.5 py-0.5 font-ui text-[10px] uppercase tracking-widest text-dim hover:text-body"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* the standing grants */}
+                <p className="mt-2 font-display text-[9px] uppercase tracking-[0.2em] text-dim">
+                  Standing grants
+                </p>
+                {f.grants.length === 0 ? (
+                  <p className="mt-1 font-ui text-[10px] italic text-dim">
+                    none — every sensitive action asks for approval
+                  </p>
+                ) : (
+                  <div className="mt-1 space-y-1">
+                    {f.grants.map((g) => (
+                      <div
+                        key={g}
+                        className="flex items-center justify-between gap-1.5 rounded border border-white/5 bg-white/[0.02] px-1.5 py-0.5"
+                      >
+                        <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-body" title={g}>
+                          {g}
+                        </span>
+                        <button
+                          onClick={async () => {
+                            await window.cronus.folders.removeGrant(f.id, g)
+                            await loadFolders()
+                          }}
+                          className="shrink-0 rounded px-1 font-ui text-[10px] uppercase tracking-widest text-red-300 hover:bg-red-500/10"
+                        >
+                          remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="mt-2 flex justify-end">
+                  <button
+                    onClick={() => {
+                      setRightsFolderId(null)
+                      setElevateConfirm(null)
+                    }}
+                    className="rounded px-2 py-0.5 font-ui text-[10px] uppercase tracking-widest text-dim hover:text-body"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </div>
+          )
+        })()}
     </>
   )
 }

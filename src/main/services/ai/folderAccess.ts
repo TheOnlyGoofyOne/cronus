@@ -109,10 +109,49 @@ export interface FolderReach {
   territoryPaths: string[]
   grants: string[]
   synthetic?: boolean
+  /** CRN-42: human-issued elevation — sensitive-tool cards skip in this
+   *  folder; outside-territory path cards NEVER ride on it */
+  elevated?: boolean
 }
 
 export function isPathTool(name: string): boolean {
   return name in PATH_ARGS
+}
+
+/**
+ * CRN-42: absolute Windows paths (drive-letter or UNC) found INSIDE a shell
+ * command string. A command is not a path arg, so this is a heuristic — but
+ * its failure mode is safe: a false positive raises an approval card, never
+ * a silent grant. Quoted paths with spaces are only caught up to the quote
+ * (e.g. "C:\Program Files\..." scans as C:\Program) — again, card-not-grant.
+ */
+const CMD_PATH_RE = /(?:[A-Za-z]:[\\/]|\\\\)[^\s"'`|;<>()]+/g
+
+/**
+ * The absolute paths in a shell command (plus an optional cwd) that fall
+ * OUTSIDE every territory root. Used at the chokepoint so terminal tools —
+ * the path-blind backdoor — still raise walls inside an ELEVATED folder:
+ * elevation opens the toolbox, never the (Alan ruling 2027-01-01).
+ */
+export function commandOutsideTerritory(
+  command: string,
+  cwd: string | undefined,
+  base: string | undefined,
+  roots: string[]
+): string[] {
+  const outside: string[] = []
+  const push = (raw: string): void => {
+    const cleaned = raw.replace(/[.,;:!?)\]'"}]+$/, '')
+    if (!cleaned) return
+    const abs =
+      /^[A-Za-z]:/.test(cleaned) || cleaned.startsWith('\\\\')
+        ? normalize(cleaned)
+        : resolveUserPath(cleaned, base)
+    if (!roots.some((r) => isInside(abs, r))) outside.push(abs)
+  }
+  for (const m of command.matchAll(CMD_PATH_RE)) push(m[0])
+  if (cwd) push(cwd)
+  return [...new Set(outside)]
 }
 
 /** Windows case-insensitive prefix check with a real path-separator boundary */

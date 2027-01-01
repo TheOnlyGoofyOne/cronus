@@ -129,6 +129,12 @@ export class MemoryService {
         );
       `)
       this.addColumnIfMissing('conversations', 'folder_id', 'INTEGER')
+      // CRN-42: folder elevation — a HUMAN-issued flag that lets the folder's
+      // chats run sensitive tools card-free (Alan ruling 2027-01-01: tools
+      // only; outside-territory path cards never ride on it). Plaintext
+      // boolean on purpose: it is not personal data (grants/territory stay
+      // encrypted). The agent can never set it — desktop IPC door only.
+      this.addColumnIfMissing('project_folders', 'elevated', 'INTEGER NOT NULL DEFAULT 0')
       const last = this.db
         .prepare('SELECT id FROM conversations ORDER BY id DESC LIMIT 1')
         .get() as { id: number } | undefined
@@ -521,17 +527,19 @@ export class MemoryService {
     territory: string
     grants: string
     created_at: string
+    elevated: number
   } | null {
     if (!this.db) return null
     return (
       (this.db
-        .prepare('SELECT id, name, territory, grants, created_at FROM project_folders WHERE id = ?')
+        .prepare('SELECT id, name, territory, grants, created_at, elevated FROM project_folders WHERE id = ?')
         .get(id) as {
         id: number
         name: string
         territory: string
         grants: string
         created_at: string
+        elevated: number
       }
         | undefined) ?? null
     )
@@ -543,6 +551,7 @@ export class MemoryService {
     territory: string
     grants: string
     created_at: string
+    elevated: number
   }): ProjectFolderMeta {
     let paths: string[] = []
     let grants: string[] = []
@@ -568,6 +577,7 @@ export class MemoryService {
       name: decryptText(row.name) || 'Project',
       territoryPaths: paths,
       grants,
+      elevated: row.elevated === 1,
       createdAt: row.created_at,
       chatCount
     }
@@ -577,13 +587,14 @@ export class MemoryService {
   listFolders(): ProjectFolderMeta[] {
     if (!this.db) return []
     const rows = this.db
-      .prepare('SELECT id, name, territory, grants, created_at FROM project_folders ORDER BY id')
+      .prepare('SELECT id, name, territory, grants, created_at, elevated FROM project_folders ORDER BY id')
       .all() as {
       id: number
       name: string
       territory: string
       grants: string
       created_at: string
+      elevated: number
     }[]
     return rows.map((r) => this.folderMeta(r))
   }
@@ -688,7 +699,7 @@ export class MemoryService {
    * this). Kept separate from the meta list so the hot path never builds
    * titles/counts it does not need.
    */
-  folderContextFor(conversationId: number): { folderId: number; territoryPaths: string[]; grants: string[] } | null {
+  folderContextFor(conversationId: number): { folderId: number; territoryPaths: string[]; grants: string[]; elevated: boolean } | null {
     const folderId = this.folderOf(conversationId)
     if (folderId === null) return null
     const row = this.folderRow(folderId)
@@ -705,7 +716,23 @@ export class MemoryService {
     } catch {
       /* same */
     }
-    return { folderId, territoryPaths: paths, grants }
+    return { folderId, territoryPaths: paths, grants, elevated: row.elevated === 1 }
+  }
+
+  /**
+   * CRN-42: the human-issued elevation flag (desktop door only — the agent
+   * never sets it). Audit line both ways: the trail shows WHY a card was or
+   * was not raised.
+   */
+  setFolderElevation(folderId: number, elevated: boolean): void {
+    if (!this.db) return
+    const row = this.folderRow(folderId)
+    if (!row) return
+    this.db
+      .prepare('UPDATE project_folders SET elevated = ? WHERE id = ?')
+      .run(elevated ? 1 : 0, folderId)
+    const name = decryptText(row.name) || `folder ${folderId}`
+    this.audit('folder-elevation', `${name}: ${elevated ? 'elevated (tools card-free)' : 'elevation revoked'}`, 'ok')
   }
 
   /** SPINE 3: persist an "Allow for this folder" grant onto the folder record */

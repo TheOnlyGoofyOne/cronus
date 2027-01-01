@@ -100,6 +100,8 @@ export const IPC = {
   FOLDERS_DELETE: 'folders:delete',
   /** CRN-4 SPINE 3: revoke one saved grant ("tool:x" / "path:x") from a folder */
   FOLDERS_GRANT_REMOVE: 'folders:grant-remove',
+  /** CRN-42: the human-issued elevation flag — desktop door only */
+  FOLDERS_SET_ELEVATION: 'folders:set-elevation',
   MEMORY_LIST: 'vault:memory-list',
   MEMORY_ADD: 'vault:memory-add',
   MEMORY_DELETE: 'vault:memory-delete',

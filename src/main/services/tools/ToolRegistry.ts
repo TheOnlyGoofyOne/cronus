@@ -79,6 +79,8 @@ export interface ToolExecContext {
     territoryPaths: string[]
     grants: string[]
     synthetic?: boolean
+    /** CRN-42: human-issued elevation flag — see FolderReach.elevated */
+    elevated?: boolean
   } | null
   /** per-file fs_edit failure counts — used to nudge weak models to fs_write */
   editFailures?: Map<string, number>
