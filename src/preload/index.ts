@@ -230,15 +230,24 @@ export const cronusApi = {
       when: string,
       daily?: boolean,
       mode?: string,
-      topic?: string
+      topic?: string,
+      kind?: string,
+      repeatSpec?: string
     ): Promise<number> =>
-      ipcRenderer.invoke(IPC.SCHEDULES_ADD, label, prompt, when, daily, mode, topic),
+      ipcRenderer.invoke(IPC.SCHEDULES_ADD, label, prompt, when, daily, mode, topic, kind, repeatSpec),
     cancel: (id: number): Promise<boolean> => ipcRenderer.invoke(IPC.SCHEDULES_CANCEL, id),
     /** calendar view: every fired receipt, oldest first */
     fires: (): Promise<ScheduleFireMeta[]> => ipcRenderer.invoke(IPC.SCHEDULES_FIRES),
     /** close a dispatched receipt with the fired turn's outcome */
     receipt: (scheduleId: number, status: 'clean' | 'error' | 'interrupted', detail?: string): Promise<void> =>
-      ipcRenderer.invoke(IPC.SCHEDULES_RECEIPT, scheduleId, status, detail)
+      ipcRenderer.invoke(IPC.SCHEDULES_RECEIPT, scheduleId, status, detail),
+    /** CRN-43: the event window verbs */
+    update: (id: number, patch: Record<string, unknown>): Promise<boolean> =>
+      ipcRenderer.invoke(IPC.SCHEDULES_UPDATE, id, patch),
+    setEnabled: (id: number, enabled: boolean): Promise<boolean> =>
+      ipcRenderer.invoke(IPC.SCHEDULES_SET_ENABLED, id, enabled),
+    snooze: (id: number, minutes: number): Promise<boolean> =>
+      ipcRenderer.invoke(IPC.SCHEDULES_SNOOZE, id, minutes)
   },
   /** CRN-22: the clock Cronus keeps — native push events */
   pushEvents: {

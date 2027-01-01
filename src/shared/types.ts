@@ -178,7 +178,10 @@ export interface ScheduleMeta {
   id: number
   label: string
   prompt: string
-  kind: 'oneshot' | 'daily'
+  kind: 'oneshot' | 'daily' | 'weekly' | 'monthly'
+  /** CRN-43: repeat spec — weekly weekdays (0=Sun..6=Sat, comma-separated)
+   *  or a monthly day-of-month (1-31); empty for daily/oneshot */
+  repeatSpec?: string
   nextFireAt: string
   lastFiredAt: string | null
   createdAt: string

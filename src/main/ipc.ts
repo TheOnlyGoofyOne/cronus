@@ -418,18 +418,28 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
       when: string,
       daily?: boolean,
       mode?: string,
-      topic?: string
+      topic?: string,
+      kind?: string,
+      repeatSpec?: string
     ) => {
       // the popup feeds the same natural language as voice ("in 2 minutes",
       // "7am", "tomorrow 07:00") — parse it identically, not with raw Date()
       const at = parseWhen(when)
       if (!at) throw new Error(`Could not understand "${when}" as a time.`)
+      // CRN-43: the screen's repeat row rides through as kind + spec
+      const k =
+        kind === 'weekly' || kind === 'monthly'
+          ? kind
+          : daily === true
+            ? 'daily'
+            : 'oneshot'
       // CRN-23: popup events carry no origin chat — they fire in a fresh
       // agentic chat (origin decides, surface never does)
-      return services.scheduler.add(label, prompt, daily === true ? 'daily' : 'oneshot', at, {
+      return services.scheduler.add(label, prompt, k, at, {
         origin: 'alan',
         mode: mode === 'notify' || mode === 'both' ? mode : 'chat',
-        ntfyTopic: topic
+        ntfyTopic: topic,
+        repeatSpec: repeatSpec ?? ''
       })
     }
   )
@@ -445,6 +455,26 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
         status === 'error' ? 'error' : status === 'interrupted' ? 'interrupted' : 'clean',
         detail
       )
+  )
+  // CRN-43: the event window verbs — edit in place, pause/resume, snooze
+  ipcMain.handle(IPC.SCHEDULES_UPDATE, (_e, id: number, patch: Record<string, unknown>) => {
+    const p = { ...patch }
+    if (typeof p.when === 'string' && p.when.trim()) {
+      const at = parseWhen(p.when)
+      if (!at) throw new Error(`Could not understand "${p.when}" as a time.`)
+      p.nextFireAt = at.toISOString()
+      delete p.when
+    }
+    return services.scheduler.update(
+      Number(id),
+      p as Parameters<typeof services.scheduler.update>[1]
+    )
+  })
+  ipcMain.handle(IPC.SCHEDULES_SET_ENABLED, (_e, id: number, enabled: boolean) =>
+    services.scheduler.setEnabled(Number(id), enabled === true)
+  )
+  ipcMain.handle(IPC.SCHEDULES_SNOOZE, (_e, id: number, minutes: number) =>
+    services.scheduler.snooze(Number(id), Number(minutes))
   )
 
   // ── CRN-22 push events — the clock Cronus keeps ──

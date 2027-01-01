@@ -142,6 +142,10 @@ export const IPC = {
   SCHEDULES_FIRES: 'schedules:fires',
   /** renderer reports how a fired schedule's chat turn ended — the receipt */
   SCHEDULES_RECEIPT: 'schedules:receipt',
+  /** CRN-43: the event window verbs — edit in place, pause/resume, snooze */
+  SCHEDULES_UPDATE: 'schedules:update',
+  SCHEDULES_SET_ENABLED: 'schedules:set-enabled',
+  SCHEDULES_SNOOZE: 'schedules:snooze',
   // ── eunomia (CRN-18 M4: the build-ledger kanban view) ──
   EUNOMIA_PROJECTS: 'eunomia:projects',
   EUNOMIA_BOARD: 'eunomia:board',

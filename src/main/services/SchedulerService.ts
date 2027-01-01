@@ -13,7 +13,7 @@ interface SqliteDatabase {
 }
 
 /** How a schedule fires once its time arrives. */
-export type ScheduleKind = 'oneshot' | 'daily'
+export type ScheduleKind = 'oneshot' | 'daily' | 'weekly' | 'monthly'
 
 /** CRN-23: what a schedule DOES when it fires — the event is one of three
  * creatures at birth. notify = a dated tell that buzzes the phone and stops
@@ -28,6 +28,10 @@ export interface Schedule {
   /** the prepared prompt routed through the agent loop when it fires */
   prompt: string
   kind: ScheduleKind
+  /** CRN-43: repeat spec — weekly: comma-separated weekday numbers
+   *  (0=Sun..6=Sat); monthly: day-of-month 1-31 (short months clamp to the
+   *  last day); daily/oneshot: empty string */
+  repeatSpec: string
   /** ISO datetime — first fire for oneshot, next occurrence for daily */
   nextFireAt: string
   /** ISO datetime of the last actual fire (audit trail) */
@@ -71,6 +75,46 @@ function toIso(d: Date): string {
 }
 
 /**
+ * CRN-43: the next occurrence after a fire, per kind. daily keeps the old
+ * plus-24-hours; oneshot parks (null). weekly advances to the next chosen
+ * weekday at the fired hour:minute; monthly advances month by month and
+ * CLAMPS short months to their last day (a 31st event fires on the 30th
+ * rather than vanishing — Alan's ruling, 2027-01-01). The heartbeat never
+ * changes: it only ever asks "enabled and due".
+ */
+export function nextOccurrence(
+  kind: ScheduleKind,
+  repeatSpec: string,
+  from: Date
+): Date | null {
+  if (kind === 'oneshot') return null
+  if (kind === 'daily') return new Date(from.getTime() + 24 * 60 * 60 * 1000)
+  const h = from.getHours()
+  const m = from.getMinutes()
+  if (kind === 'weekly') {
+    const days = repeatSpec
+      .split(',')
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
+    if (days.length === 0) return new Date(from.getTime() + 7 * 24 * 60 * 60 * 1000)
+    for (let d = 1; d <= 7; d++) {
+      const cand = new Date(from)
+      cand.setDate(cand.getDate() + d)
+      cand.setHours(h, m, 0, 0)
+      if (days.includes(cand.getDay())) return cand
+    }
+    return null
+  }
+  // monthly
+  const dom = Math.max(1, Math.min(31, Number(repeatSpec) || 1))
+  const next = new Date(from.getFullYear(), from.getMonth() + 1, 1)
+  const daysInNext = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()
+  next.setDate(Math.min(dom, daysInNext))
+  next.setHours(h, m, 0, 0)
+  return next
+}
+
+/**
  * Timers that survive window hide/minimize (backgroundThrottling is off) and
  * app restarts (SQLite, not setInterval alone). A 30s heartbeat compares
  * `nextFireAt` against the wall clock; due schedules fire through the agent
@@ -105,6 +149,7 @@ export class SchedulerService {
           label TEXT NOT NULL,
           prompt TEXT NOT NULL,
           kind TEXT NOT NULL,
+          repeat_spec TEXT NOT NULL DEFAULT '',
           next_fire_at TEXT NOT NULL,
           last_fired_at TEXT,
           created_at TEXT NOT NULL,
@@ -144,6 +189,13 @@ export class SchedulerService {
       } catch {
         /* column already present */
       }
+      // CRN-43: repeat spec (weekly weekdays / monthly day-of-month).
+      // Guarded ALTER, same pattern — old databases open untouched.
+      try {
+        this.db.exec(`ALTER TABLE schedules ADD COLUMN repeat_spec TEXT NOT NULL DEFAULT ''`)
+      } catch {
+        /* column already present */
+      }
       console.log('[scheduler] node:sqlite active')
     } catch (err) {
       console.warn('[scheduler] node:sqlite unavailable, scheduler dormant:', err)
@@ -171,6 +223,7 @@ export class SchedulerService {
       mode?: ScheduleMode
       originChatId?: number | null
       ntfyTopic?: string
+      repeatSpec?: string
     } = {}
   ): number {
     if (!this.db) throw new Error('scheduler not initialized')
@@ -180,13 +233,14 @@ export class SchedulerService {
       opts.mode === 'notify' || opts.mode === 'both' ? opts.mode : 'chat'
     const row = this.db
       .prepare(
-        `INSERT INTO schedules (label, prompt, kind, next_fire_at, last_fired_at, created_at, enabled, origin, mode, origin_chat_id, ntfy_topic)
-         VALUES (?, ?, ?, ?, NULL, ?, 1, ?, ?, ?, ?)`
+        `INSERT INTO schedules (label, prompt, kind, repeat_spec, next_fire_at, last_fired_at, created_at, enabled, origin, mode, origin_chat_id, ntfy_topic)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, 1, ?, ?, ?, ?)`
       )
       .run(
         label,
         finalPrompt,
         kind,
+        (opts.repeatSpec ?? '').trim(),
         toIso(when),
         toIso(new Date()),
         opts.origin ?? 'alan',
@@ -203,6 +257,58 @@ export class SchedulerService {
       changes: number | bigint
     }
     return Number(r.changes) > 0
+  }
+
+  /** CRN-43: edit an event in place — the event window is the editor.
+   *  Whitelisted fields only; false when the row is gone. */
+  update(
+    id: number,
+    patch: Partial<{
+      label: string
+      prompt: string
+      kind: ScheduleKind
+      repeatSpec: string
+      mode: ScheduleMode
+      ntfyTopic: string
+      nextFireAt: string
+      enabled: boolean
+    }>
+  ): boolean {
+    if (!this.db) return false
+    const sets: string[] = []
+    const vals: unknown[] = []
+    const put = (col: string, v: unknown): void => {
+      sets.push(`${col} = ?`)
+      vals.push(v)
+    }
+    if (patch.label !== undefined) put('label', patch.label.trim())
+    if (patch.prompt !== undefined) put('prompt', patch.prompt.trim())
+    if (patch.kind !== undefined) put('kind', patch.kind)
+    if (patch.repeatSpec !== undefined) put('repeat_spec', patch.repeatSpec)
+    if (patch.mode !== undefined) put('mode', patch.mode)
+    if (patch.ntfyTopic !== undefined) put('ntfy_topic', patch.ntfyTopic.trim())
+    if (patch.nextFireAt !== undefined) put('next_fire_at', patch.nextFireAt)
+    if (patch.enabled !== undefined) put('enabled', patch.enabled ? 1 : 0)
+    if (sets.length === 0) return false
+    vals.push(id)
+    const r = this.db
+      .prepare(`UPDATE schedules SET ${sets.join(', ')} WHERE id = ?`)
+      .run(...vals) as { changes: number | bigint }
+    return Number(r.changes) > 0
+  }
+
+  /** CRN-43: the active checkbox — pause (false) / resume (true) the heartbeat.
+   *  Same knob, Alan's word. */
+  setEnabled(id: number, enabled: boolean): boolean {
+    return this.update(id, { enabled })
+  }
+
+  /** CRN-43: snooze — push the next fire out by N minutes and wake the row.
+   *  Label, prompt, mode, topic and the fire history all ride untouched. */
+  snooze(id: number, minutes: number): boolean {
+    if (!this.db) return false
+    const at = toIso(new Date(Date.now() + Math.max(1, minutes) * 60_000))
+    return this.update(id, { nextFireAt: at, enabled: true })
   }
 
   list(): Schedule[] {
@@ -280,6 +386,7 @@ export class SchedulerService {
       label: String(r.label),
       prompt: String(r.prompt),
       kind: String(r.kind) as ScheduleKind,
+      repeatSpec: String(r.repeat_spec ?? ''),
       nextFireAt: String(r.next_fire_at),
       lastFiredAt: r.last_fired_at ? String(r.last_fired_at) : null,
       createdAt: String(r.created_at),
@@ -308,16 +415,13 @@ export class SchedulerService {
     const now = new Date()
     // audit trail + rearm, written BEFORE the fire handler runs so a handler
     // failure never leaves the row stuck "due" and re-firing every 30s.
-    const next =
-      schedule.kind === 'daily'
-        ? toIso(new Date(now.getTime() + 24 * 60 * 60 * 1000))
-        : null
+    const nextIso = nextOccurrence(schedule.kind, schedule.repeatSpec, now)
     if (this.db) {
       this.db
         .prepare('UPDATE schedules SET last_fired_at = ?, next_fire_at = ?, enabled = ? WHERE id = ?')
         .run(
           toIso(now),
-          next ?? toIso(now), // oneshot: parked at its fired time, disabled below
+          nextIso ?? toIso(now), // oneshot: parked at its fired time, disabled below
           schedule.kind === 'oneshot' ? 0 : 1,
           schedule.id
         )

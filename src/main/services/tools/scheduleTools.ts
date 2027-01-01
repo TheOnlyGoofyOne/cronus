@@ -71,7 +71,7 @@ export function scheduleTools(scheduler: SchedulerService, memory: MemoryService
       def: {
         name: 'schedule_add',
         description:
-          "Set a wake timer or recurring job. Pass label (what it is), prompt (what Cronus should do when it fires), and when ('in 20 minutes', '7am', 'tomorrow 07:00', 'every day at 7am'). Mode law: 'remind me about X' = notify (phone buzz only, no work); 'do / handle / check / prepare X' = both (run it AND report the outcome); a purely conversational ask = chat; ambiguous work-flavored = both. Long coding tasks: schedule a follow-up to check on them.",
+          "Set a wake timer or recurring job. Pass label (what it is), prompt (what Cronus should do when it fires), and when ('in 20 minutes', '7am', 'tomorrow 07:00', 'every day at 7am'). Mode law: 'remind me about X' = notify (phone buzz only, no work); 'do / handle / check / prepare X' = both (run it AND report the outcome); a purely conversational ask = chat; ambiguous work-flavored = both. Repeat law: days ('tue,wed,fri' or '2,4,6') makes it weekly; dayOfMonth (1-31) makes it monthly (short months clamp to the last day). Long coding tasks: schedule a follow-up to check on them.",
         inputSchema: {
           type: 'object',
           properties: {
@@ -81,6 +81,16 @@ export function scheduleTools(scheduler: SchedulerService, memory: MemoryService
             daily: {
               type: 'boolean',
               description: 'True for a repeating every-day job (false = fire once)'
+            },
+            days: {
+              type: 'string',
+              description:
+                'Weekly repeat weekdays, e.g. "tue,wed,fri" or "2,4,6" (0=Sun..6=Sat). Implies weekly.'
+            },
+            dayOfMonth: {
+              type: 'number',
+              description:
+                'Monthly repeat day-of-month 1-31 (short months clamp to the last day). Implies monthly.'
             },
             mode: {
               type: 'string',
@@ -106,7 +116,26 @@ export function scheduleTools(scheduler: SchedulerService, memory: MemoryService
         if (!label || !prompt || !whenRaw) return 'Error: label, prompt, and when are required.'
         const when = parseWhen(whenRaw)
         if (!when) return `Error: could not understand "${whenRaw}" as a time.`
-        const kind: ScheduleKind = a.daily === true ? 'daily' : kindOf(whenRaw, when)
+        let kind: ScheduleKind = a.daily === true ? 'daily' : kindOf(whenRaw, when)
+        let repeatSpec = ''
+        const daysRaw = String(a.days ?? '').trim().toLowerCase()
+        if (daysRaw) {
+          kind = 'weekly'
+          const map: Record<string, number> = {
+            sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6
+          }
+          const nums = daysRaw
+            .split(/[^a-z0-9]+/)
+            .map((tok) => (tok in map ? map[tok] : Number(tok)))
+            .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
+          repeatSpec = [...new Set(nums)].sort((x, y) => x - y).join(',')
+        } else {
+          const dom = Number(a.dayOfMonth)
+          if (Number.isFinite(dom) && dom >= 1 && dom <= 31) {
+            kind = 'monthly'
+            repeatSpec = String(Math.floor(dom))
+          }
+        }
         const modeRaw = String(a.mode ?? '').trim()
         const mode: ScheduleMode =
           modeRaw === 'notify' || modeRaw === 'both' ? modeRaw : 'chat'
@@ -118,7 +147,8 @@ export function scheduleTools(scheduler: SchedulerService, memory: MemoryService
           origin: 'sasha',
           mode,
           originChatId: memory.activeConversationId(),
-          ntfyTopic: topic
+          ntfyTopic: topic,
+          repeatSpec
         })
         const kindNote = kind === 'daily' ? ' (repeats daily)' : ''
         const modeNote = mode !== 'chat' ? ` [${mode}]` : ''
