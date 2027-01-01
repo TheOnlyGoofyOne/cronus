@@ -725,11 +725,27 @@
     });
   }
 
+  /* CRN-35 follow-up: Screen Wake Lock (iOS Safari 16.4+) — the phone must
+     not doze mid-listen. Requested on every real gesture (send / mic);
+     iOS releases the lock when the page goes to the background, so we
+     re-acquire it the moment the page is visible again. Failures are
+     silent — worst case is the old behavior. */
+  function requestWakeLock(){
+    if(!('wakeLock' in navigator)) return;
+    navigator.wakeLock.request('screen').then(function(l){
+      l.addEventListener('release',function(){});
+    }).catch(function(){});
+  }
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState==='visible') requestWakeLock();
+  });
+
   /* ── composer ── */
   function send(){
     var text=inputEl.value.trim();
     if(!text||streamReqId) return;
     wakeSpeaker(); /* real tap → hold the iOS audio session open for her reply */
+    requestWakeLock(); /* real tap → keep the screen from dozing while she talks */
     stopSpeaking(); /* a new question interrupts her mid-sentence, like the desktop */
     var rid='phone-'+Date.now()+'-'+Math.floor(Math.random()*1e6);
     var u=addMsg('user'); u.textContent=text;
@@ -789,6 +805,7 @@
   }
   micBtn.onclick=function(){
     wakeSpeaker(); /* real tap → hold the iOS audio session open for her reply */
+    requestWakeLock(); /* real tap → screen stays lit while she listens/talks */
     if(recording){ stopMic(); return; }
     if(streamReqId||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
       toast('Voice needs the portal live and a browser with mic access.'); return;
