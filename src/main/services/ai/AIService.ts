@@ -38,6 +38,13 @@ import type { MemoryService } from '../MemoryService'
 import { skillNames } from '../skills/skillsPaths'
 import type { McpClientService } from '../mcp/McpClientService'
 import type { UsageLedgerService } from '../UsageLedgerService'
+import {
+  watchdogEnabled,
+  composeSnapshot,
+  compositionTotal,
+  recordRound,
+  estTokens
+} from '../watchdog'
 import { ToolLedger } from './decision/ledger'
 import { formatDecisionFooter } from './decision/gate'
 import { TurnOperation, admitCall } from './decision/admission'
@@ -316,6 +323,9 @@ export class AIService {
 
     const s = this.settings.get()
     const ctx = route.ctx
+    // CRN-35 watchdog: flag gate — missing flag = ON for the verification
+    // period; explicit false = zero overhead, zero files written.
+    const wdEnabled = watchdogEnabled(s)
     // CRN-34: req.mode is VESTIGIAL — old clients (phone tabs) may still send
     // it; it is ignored gracefully. There is one mode: full agent abilities.
     // CRN-4 SPINE 2: the folder IS the reach. This turn's project folder (or
@@ -412,14 +422,14 @@ export class AIService {
     // gets an English reply (even mid-conversation after Hindi turns, and
     // regardless of the voice-language setting), and a Hindi query gets Hindi.
     const hindiMode = /[ऀ-ॿ]/.test(lastUser?.content ?? '')
-    let system =
-      this.buildSystemPrompt(
-        s.userName,
-        provider.supportsTools,
-        hindiMode,
-        folderReach,
-        s.systemPromptOverride
-      ) + recalled + summarySection
+    const wdBasePrompt = this.buildSystemPrompt(
+      s.userName,
+      provider.supportsTools,
+      hindiMode,
+      folderReach,
+      s.systemPromptOverride
+    )
+    let system = wdBasePrompt + recalled + summarySection
     // DECISION LAYER (BUILD-7 step 7): TRIGGER-BASED SKILL INJECTION. The
     // 12-28 root cause was a skill that existed and was skipped — prompt-side
     // rules are advisory. Matched skills are now INJECTED, not suggested:
@@ -427,6 +437,9 @@ export class AIService {
     // ride the matching bodies into context before the turn. Load receipt:
     // every injection is audited + logged (which skills each turn saw).
     let skillInjection = ''
+    // CRN-35: per-skill injected block sizes, measured where each block is
+    // built — the watchdog's skills[] field reads this.
+    const wdSkillBlocks: { name: string; tokens: number }[] = []
     if (lastUser) {
       try {
         const all = skillNames()
@@ -454,7 +467,9 @@ export class AIService {
             const cap = 6_000
             const trimmed =
               body.length > cap ? body.slice(0, cap) + '\n[... skill body trimmed to keep the window sharp ...]' : body
-            blocks.push(`### ${m.name} (triggers matched: ${m.matched.join(', ')})\n${trimmed}`)
+            const block = `### ${m.name} (triggers matched: ${m.matched.join(', ')})\n${trimmed}`
+            blocks.push(block)
+            wdSkillBlocks.push({ name: m.name, tokens: estTokens(block) })
           }
           if (blocks.length > 0) {
             skillInjection =
@@ -602,9 +617,35 @@ export class AIService {
     let genDurationNs = 0
     let contextWindow = 0
     let usageSeen = false
+    // CRN-35 watchdog baseline: history = what enforceWindowPolicy + the
+    // challenge directive left in the array RIGHT BEFORE the loop; anything
+    // the loop pushes from here is in-turn tool exhaust.
+    const wdBaselineLen = messages.length
+    let wdRound = 0
+    const wdLib = s.modelLibrary
+    const wdLibModel = wdLib?.activeModelId
+      ? wdLib.models.find((m) => m.id === wdLib.activeModelId)
+      : undefined
+    const wdWindow = wdLibModel && wdLibModel.contextWindow > 0 ? wdLibModel.contextWindow : 0
+    const wdBudgets = wdWindow > 0 ? compactBudgets(wdWindow) : null
+
     try {
       while (true) { // CRN-34: no round cap — the loop exits on a plain-text reply (calls.length === 0 break)
         const textBefore = fullText
+        wdRound++
+        // CRN-35: composition snapshot BEFORE the wire — what we THINK rides
+        const wdSnapshot = wdEnabled
+          ? composeSnapshot({
+              messages,
+              baselineLen: wdBaselineLen,
+              basePrompt: wdBasePrompt,
+              recalled,
+              summarySection,
+              skillInjection,
+              skillBlocks: wdSkillBlocks,
+              toolDefs
+            })
+          : null
         const { calls, usage } = await provider.streamChat(
           { model: activeModel, system, messages, tools: toolDefs, reasoning: req.reasoning },
           ctx,
@@ -619,6 +660,22 @@ export class AIService {
           durationNs += usage.durationNs
           if (usage.genDurationNs) genDurationNs += usage.genDurationNs
           contextWindow = usage.contextWindow
+        }
+        // CRN-35: the record — composition vs wire, the reconciliation delta
+        if (wdEnabled && wdSnapshot) {
+          recordRound({
+            ts: new Date().toISOString(),
+            event: 'round',
+            session: convId ?? null,
+            requestId: req.requestId,
+            round: wdRound,
+            window: wdWindow || usage?.contextWindow || null,
+            budgets: wdBudgets,
+            composition: wdSnapshot,
+            wire: { promptTokens: usage?.promptTokens ?? null, completionTokens: usage?.completionTokens ?? null },
+            recon: usage ? compositionTotal(wdSnapshot) - usage.promptTokens : null,
+            cumulativePromptTokens: promptTokens || null
+          })
         }
         if (calls.length === 0) {
           // PHANTOM GUARD: turn ended with zero tool calls. If no tool ran
@@ -687,6 +744,33 @@ export class AIService {
           results[results.length - 1].result += langReminder
         }
         this.pushResultsWithImages(messages, results)
+      }
+      // CRN-35: DEAD TURN — the turn ended with no usage and no text (the
+      // slideshow night's failure class 1: engine died mid-turn). First-class
+      // watchdog event; crash forensics stop being empty rows in messages.
+      if (wdEnabled && !usageSeen && !fullText.trim()) {
+        recordRound({
+          ts: new Date().toISOString(),
+          event: 'dead-turn',
+          session: convId ?? null,
+          requestId: req.requestId,
+          round: wdRound,
+          window: wdWindow || null,
+          budgets: wdBudgets,
+          composition: composeSnapshot({
+            messages,
+            baselineLen: wdBaselineLen,
+            basePrompt: wdBasePrompt,
+            recalled,
+            summarySection,
+            skillInjection,
+            skillBlocks: wdSkillBlocks,
+            toolDefs
+          }),
+          wire: { promptTokens: null, completionTokens: null },
+          recon: null,
+          cumulativePromptTokens: null
+        })
       }
       // DECISION LAYER (BUILD-7 step 5): the turn's operation is finished —
       // grants minted after this point are refused (operation-not-running).
@@ -1218,11 +1302,14 @@ export class AIService {
     const system = `${def.prompt}\nCurrent date: ${new Date().toDateString()}.`
     const toolDefs = provider.supportsTools ? this.tools.defs(def.tools) : undefined
     let report = ''
+    // CRN-35: sub-agent rounds ride the watchdog too, tagged by role —
+    // session null (requestId links them to the parent turn)
+    const wdOn = watchdogEnabled(this.settings.get())
 
     try {
       for (let round = 0; round < MAX_SUBAGENT_ROUNDS; round++) {
         let roundText = ''
-        const { calls } = await provider.streamChat(
+        const { calls, usage } = await provider.streamChat(
           { model: parent.model, system, messages, tools: toolDefs },
           ctx,
           (delta) => {
@@ -1231,6 +1318,34 @@ export class AIService {
           parent.signal
         )
         report += roundText
+        if (wdOn) {
+          // baselineLen 1 = the task message is the sub-agent's "history";
+          // everything the loop pushes is its exhaust
+          const snap = composeSnapshot({
+            messages,
+            baselineLen: 1,
+            basePrompt: system,
+            recalled: '',
+            summarySection: '',
+            skillInjection: '',
+            skillBlocks: [],
+            toolDefs
+          })
+          recordRound({
+            ts: new Date().toISOString(),
+            event: 'round',
+            session: null,
+            requestId,
+            round: round + 1,
+            agent: role,
+            window: usage?.contextWindow ?? null,
+            budgets: null,
+            composition: snap,
+            wire: { promptTokens: usage?.promptTokens ?? null, completionTokens: usage?.completionTokens ?? null },
+            recon: usage ? compositionTotal(snap) - usage.promptTokens : null,
+            cumulativePromptTokens: null
+          })
+        }
         if (calls.length === 0) break
         messages.push({ role: 'assistant-tools', text: roundText, calls })
         const results = await this.executeCalls(calls, execCtx, role)

@@ -59,3 +59,6 @@ resources/piper/
 __pycache__/
 *.pyc
 briefs/
+
+# CRN-35 context watchdog telemetry — scaffolding, never rides a commit
+watchdog/

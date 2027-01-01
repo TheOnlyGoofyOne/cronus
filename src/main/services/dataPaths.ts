@@ -36,6 +36,15 @@ export function briefsHome(): string {
   return dir
 }
 
+/** watchdog\ — CRN-35: per-session context telemetry (one JSONL file per
+ *  conversation). SCAFFOLDING by law: deleted wholesale (emitter + folder)
+ *  when the verification period ends — it must never outlive the flag. */
+export function watchdogHome(): string {
+  const dir = join(app.getAppPath(), 'watchdog')
+  mkdirSync(dir, { recursive: true })
+  return dir
+}
+
 /**
  * cache\ — CRN-24: the per-chat thinking territory for UNFILED chats
  * (cache/chats/<conversation-id>/). Ephemeral by law: 30-day TTL, deleted

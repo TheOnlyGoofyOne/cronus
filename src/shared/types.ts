@@ -720,6 +720,10 @@ export interface Settings {
    *  2026-12-31, director): one small C/F button rides the monitor's
    *  settings row next to Enabled */
   monitorTempUnit?: 'C' | 'F'
+  /** CRN-35 context watchdog — per-round composition telemetry at the wire
+   *  chokepoint. Missing flag = ON for the verification period; explicit
+   *  false = zero overhead, zero files. Scaffolding: retires with the build. */
+  contextWatchdog?: boolean
   /** show the telemetry receipt line under each assistant reply (default on) */
   showUsageReceipts?: boolean
   /** the Phone Portal (CRN-5) — see PortalSettings */
@@ -939,6 +943,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hudCards: {},
   tempUnit: 'C',
   monitorTempUnit: 'C',
+  contextWatchdog: true,
   showUsageReceipts: true,
   portal: DEFAULT_PORTAL_SETTINGS,
   bootGreeting: ''
