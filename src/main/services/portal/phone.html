@@ -1239,32 +1239,30 @@
       setTimeout(go, 190);
     } else { go(); }
   }
-  /* CRN-37 Oscar parity: the persistent ▶ hear it button. Oscar's Trash Talk
-     design is the better one (director 2027-01-01): the button NEVER leaves
-     the reply; tap = play/replay from the top. The portal's old one-shot
-     bubble removed itself on tap — inferior, retired. Blob URLs live for the
-     session (bounded by reply count, Oscar parity): revokes are gone so a
-     replay can never die mid-store. */
+  /* CRN-37 Oscar parity, CRN-38 slim upgrade (director 2027-01-01): the
+     persistent replay NEVER leaves the reply — that contract stands — but
+     the little ▶ hear it pill becomes the SLIM PLAYER: full-width bar,
+     play/pause, seekable timeline, elapsed/total. A second tap PAUSES now
+     (the old Oscar contract restarted from the top — the director's four
+     customers-walked-in story is why). Blob URLs still live for the session. */
   function attachReplayBtn(bubble, url){
     if(!bubble) return;
-    var b=document.createElement('button');
-    b.textContent='\u25b6 hear it';
-    b.style.cssText='margin-top:7px;padding:7px 14px;border-radius:9px;'+
-      'border:1px solid var(--accent-dim);background:color-mix(in srgb,var(--accent) 18%,transparent);'+
-      'color:var(--accent-bright);font-weight:700;letter-spacing:.06em';
-    b.onclick=function(){
-      /* pause whatever plays WITHOUT revoking its URL (replay must survive);
-         tap again = restart from the top (Oscar contract). */
-      try{ if(speakAudio){ speakAudio.onended=null; speakAudio.pause(); } }catch(e){}
-      var a=new Audio(url); a.volume=1.0;
-      speakAudio=a; speakUrl=null;
-      speaking=true; refreshComposer(); PortalOrb.setState('speaking');
-      a.addEventListener('pause',voiceTruthCheck); /* CRN-36 truth-check rides replays */
-      a.onended=a.onerror=function(){ if(speakAudio===a){ speakAudio=null; settleSpeech(); } };
-      var p=a.play();
-      if(p&&p.catch) p.catch(function(){ settleSpeech(); toast('Still silent — check the silent switch and media volume.'); });
-    };
-    bubble.appendChild(b);
+    var el=null;
+    buildSlimPlayer(bubble, function(){
+      if(!el){
+        el=new Audio(url); el.volume=1.0; el.preload='metadata';
+        el.addEventListener('pause',voiceTruthCheck); /* CRN-36 truth-check rides replays */
+        el.addEventListener('ended',function(){ if(speakAudio===el){ speakAudio=null; settleSpeech(); } });
+      }
+      return el;
+    }, {
+      onStart:function(){
+        /* pause whatever else is playing WITHOUT revoking its URL */
+        try{ if(speakAudio&&speakAudio!==el){ speakAudio.onended=null; speakAudio.pause(); } }catch(e){}
+        speakAudio=el; speaking=true; refreshComposer(); PortalOrb.setState('speaking');
+      },
+      onFail:function(){ settleSpeech(); toast('Still silent — check the silent switch and media volume.'); }
+    });
     scrollDown();
   }
   function speakReply(text, bubble){
@@ -1302,7 +1300,7 @@
         if(!speaking) return;
         settleSpeech();
         diag('fallback','el autoplay refused');
-        toast('Auto-play refused — tap ▶ hear it under her reply.');
+        toast('Auto-play refused — tap ▶ under her reply.');
       });
     }).catch(function(e){ toast('Speak: '+(e.message||'failed')); });
   }
