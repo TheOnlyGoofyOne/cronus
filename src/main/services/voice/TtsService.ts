@@ -173,6 +173,52 @@ export class TtsService {
     return { data: await res.arrayBuffer(), mime: 'audio/wav' }
   }
 
+  /**
+   * Local voice-catalog listing for the settings dropdown (2026-12-31, Alan:
+   * "any way to ping the model for its voices available and populate a drop
+   * down list?"). The Kyutai server exposes no voices endpoint, but the
+   * catalog is a plain folder on this machine — Pocket TTS voices live in
+   * D:\Running_Tools\pocket-tts\voices (mounted at /voices in the container).
+   * dirHint lets the renderer steer (e.g. the folder of the current voiceId
+   * path); without it we fall back to the house Pocket TTS catalog.
+   */
+  listCatalogVoices(dirHint?: string): { name: string; path: string }[] {
+    const fallback = 'D:\\Running_Tools\\pocket-tts\\voices'
+    const dir = dirHint && existsSync(dirHint) ? dirHint : fallback
+    if (!existsSync(dir)) return []
+    const out: { name: string; path: string }[] = []
+    try {
+      const files = readdirSync(dir).filter((f) => /\.(safetensors|wav)$/i.test(f))
+      const stems = new Set(
+        files
+          .filter((f) => f.toLowerCase().endsWith('.safetensors'))
+          .map((f) => f.replace(/\.safetensors$/i, '').toLowerCase())
+      )
+      for (const f of files) {
+        const isSt = f.toLowerCase().endsWith('.safetensors')
+        // a raw ref wav whose frozen safetensors sibling exists is plumbing,
+        // not a pickable voice — hide it so the chip row shows real voices only
+        if (!isSt && stems.has(f.replace(/\.wav$/i, '').toLowerCase())) continue
+        const full = join(dir, f)
+        try {
+          if (!statSync(full).isFile()) continue
+        } catch {
+          continue
+        }
+        out.push({ name: f.replace(/\.(safetensors|wav)$/i, ''), path: full })
+      }
+    } catch {
+      return []
+    }
+    // safetensors (frozen, instant-load) first, raw refs after
+    out.sort((a, b) => {
+      const sa = a.path.toLowerCase().endsWith('.safetensors') ? 0 : 1
+      const sb = b.path.toLowerCase().endsWith('.safetensors') ? 0 : 1
+      return sa !== sb ? sa - sb : a.name.localeCompare(b.name)
+    })
+    return out
+  }
+
   /** Resolve voice.customTtsEngineId and dispatch on its wire format. */
   private async customTts(text: string, voice: VoiceSettings): Promise<SynthesisResult> {
     const engine = voice.customTtsEngines.find((e) => e.id === voice.customTtsEngineId)

@@ -506,6 +506,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
 
   ipcMain.handle(IPC.TTS_SYNTHESIZE, (_e, text: string) => services.tts.synthesize(text))
 
+  // settings voice dropdown — list the local Pocket TTS catalog folder
+  ipcMain.handle(IPC.VOICE_LIST_CATALOG, (_e, dirHint?: string) =>
+    services.tts.listCatalogVoices(dirHint)
+  )
+
   ipcMain.handle(IPC.WINDOW_CONTROL, (_e, action: WindowControlAction) => {
     const win = getWindow()
     if (!win) return

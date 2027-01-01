@@ -80,6 +80,7 @@ export const IPC = {
   STT_TEST: 'voice:stt-test',
   MICROPHONE_SETTINGS: 'voice:microphone-settings',
   TTS_SYNTHESIZE: 'voice:synthesize',
+  VOICE_LIST_CATALOG: 'voice:list-catalog',
   TOOL_APPROVAL_RESPONSE: 'ai:tool-approval-response',
   HISTORY_GET: 'history:get',
   HISTORY_NEW: 'history:new',

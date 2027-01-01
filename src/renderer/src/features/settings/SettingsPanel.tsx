@@ -241,6 +241,17 @@ export function SettingsPanel(): React.JSX.Element {
   const [ttsAddError, setTtsAddError] = useState('')
   /** per-engine Test results keyed by engine id */
   const [ttsTests, setTtsTests] = useState<Record<string, { ok: boolean; detail: string }>>({})
+  /** local voice-catalog chips for the pocket engine form (Alan 2026-12-31:
+   *  "any way to ping the model for its voices available and populate a drop
+   *  down list?" — the Kyutai server has no voices endpoint, so main reads
+   *  the catalog folder instead) */
+  const [pocketVoices, setPocketVoices] = useState<{ name: string; path: string }[]>([])
+  const refreshPocketVoices = (voicePath?: string): void => {
+    // steer by the folder of the current voice path; main falls back to the
+    // house Pocket TTS catalog when there is none
+    const m = voicePath?.match(/^(.*[\\/])[^\\/]+$/)
+    void window.cronus.voice.listCatalog(m ? m[1] : undefined).then(setPocketVoices)
+  }
   // MODEL-1c: model-connection form state (mirrors the STT/TTS engine pattern)
   const [connForm, setConnForm] = useState<{ name: string; baseUrl: string; apiKey: string } | null>(
     null
@@ -1458,6 +1469,7 @@ export function SettingsPanel(): React.JSX.Element {
                         setTtsForm({ name: e.name, url: e.baseUrl, voice: e.voiceId, format: e.format })
                         setTtsFormEditing(e.id)
                         setTtsAddError('')
+                        if (e.format === 'pocket') refreshPocketVoices(e.voiceId)
                       }}
                       className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
                     >
@@ -1510,6 +1522,7 @@ export function SettingsPanel(): React.JSX.Element {
                   setTtsFormEditing(null)
                   setTtsForm({ name: '', url: '', voice: '', format: 'kokoro' })
                   setTtsAddError('')
+                  refreshPocketVoices()
                 }}
                 className="rounded-lg border border-[var(--accent-dim)] px-3 py-2 font-ui text-[10px] font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/5"
               >
@@ -1587,12 +1600,11 @@ export function SettingsPanel(): React.JSX.Element {
                   <select
                     className={inputCls}
                     value={ttsForm.format}
-                    onChange={(e) =>
-                      setTtsForm({
-                        ...ttsForm,
-                        format: e.target.value as 'kokoro' | 'openai' | 'pocket'
-                      })
-                    }
+                    onChange={(e) => {
+                      const fmt = e.target.value as 'kokoro' | 'openai' | 'pocket'
+                      setTtsForm({ ...ttsForm, format: fmt })
+                      if (fmt === 'pocket') refreshPocketVoices(ttsForm.voice)
+                    }}
                   >
                     <option value="kokoro">kokoro — JSON /v1/audio/speech → base64</option>
                     <option value="openai">openai — JSON /v1/audio/speech → raw wav</option>
@@ -1600,6 +1612,40 @@ export function SettingsPanel(): React.JSX.Element {
                   </select>
                 )}
               </div>
+              {ttsForm.format === 'pocket' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-ui text-[10px] font-bold uppercase tracking-widest text-dim">
+                    catalog
+                  </span>
+                  {pocketVoices.length === 0 && (
+                    <span className="font-ui text-[10px] text-dim">no voices found in the folder</span>
+                  )}
+                  {pocketVoices.map((v) => {
+                    const active = ttsForm.voice.trim() === v.path
+                    return (
+                      <button
+                        key={v.path}
+                        title={v.path}
+                        onClick={() => setTtsForm({ ...ttsForm, voice: v.path })}
+                        className={
+                          active
+                            ? 'rounded-lg border border-[var(--accent-dim)] bg-white/5 px-2 py-1 font-mono text-[10px] text-[var(--accent-bright)]'
+                            : 'rounded-lg border border-white/10 px-2 py-1 font-mono text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body'
+                        }
+                      >
+                        {v.name}
+                      </button>
+                    )
+                  })}
+                  <button
+                    onClick={() => refreshPocketVoices(ttsForm.voice)}
+                    title="Re-scan the voices folder"
+                    className="rounded-lg border border-white/10 px-2 py-1 font-ui text-[10px] text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-body"
+                  >
+                    refresh
+                  </button>
+                </div>
+              )}
               {ttsAddError && <p className="font-ui text-[11px] text-red-300">{ttsAddError}</p>}
               <div className="flex gap-2">
                 <button
@@ -2593,7 +2639,7 @@ export function SettingsPanel(): React.JSX.Element {
     // "Add MCP Peer" button froze its form to null and painted nothing). The
     // eslint-disable stays ONLY as a guard against future accidental deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, update, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, connForm, connFormEditing, connAddError, connTests, connTesting, libForm, libFormEditing, libAddError, cityQuery, geocodeBusy, geocodeError])
+  }, [settings, update, ghIdentity, ghToken, ghBusy, ghError, skills, mcpPeers, mcpForm, mcpAddError, sttForm, sttFormEditing, sttAddError, sttTests, ttsForm, ttsFormEditing, ttsAddError, ttsTests, pocketVoices, connForm, connFormEditing, connAddError, connTests, connTesting, libForm, libFormEditing, libAddError, cityQuery, geocodeBusy, geocodeError])
 
   const query = search.trim().toLowerCase()
   const searching = query.length > 0

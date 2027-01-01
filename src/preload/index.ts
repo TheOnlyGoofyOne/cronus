@@ -209,7 +209,10 @@ export const cronusApi = {
     synthesize: (text: string): Promise<SynthesisResult> =>
       ipcRenderer.invoke(IPC.TTS_SYNTHESIZE, text),
     testStt: (baseUrl: string): Promise<{ ok: boolean; ms: number; detail: string }> =>
-      ipcRenderer.invoke(IPC.STT_TEST, baseUrl)
+      ipcRenderer.invoke(IPC.STT_TEST, baseUrl),
+    /** local voice-catalog folder listing for the engine voice dropdown */
+    listCatalog: (dirHint?: string): Promise<{ name: string; path: string }[]> =>
+      ipcRenderer.invoke(IPC.VOICE_LIST_CATALOG, dirHint)
   },
   // CRN-4 (ruling 9): the notes block is dead — Notes are gone entirely.
   /** HANDOFF-ARCHIVE: saved compaction handoffs (plaintext .md exports) */
