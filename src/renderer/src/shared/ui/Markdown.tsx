@@ -39,8 +39,10 @@ const components: Components = {
   code: ({ className, children }) => {
     const isBlock = /language-/.test(className ?? '')
     if (isBlock) {
+      // wrap, don't scroll sideways (Alan, 2027-01-01): long command lines
+      // and code used to widen the bubble and force a horizontal scroll
       return (
-        <code className="block overflow-x-auto rounded-lg border border-white/10 bg-black/40 p-3 font-mono text-[12px] leading-relaxed text-body">
+        <code className="block whitespace-pre-wrap break-words rounded-lg border border-white/10 bg-black/40 p-3 font-mono text-[12px] leading-relaxed text-body">
           {children}
         </code>
       )
@@ -51,7 +53,9 @@ const components: Components = {
       </code>
     )
   },
-  pre: ({ children }) => <pre className="my-2 first:mt-0 last:mb-0">{children}</pre>,
+  pre: ({ children }) => (
+    <pre className="my-2 max-w-full whitespace-pre-wrap break-words first:mt-0 last:mb-0">{children}</pre>
+  ),
   hr: () => <hr className="my-2 border-white/10" />,
   table: ({ children }) => (
     <div className="my-2 overflow-x-auto">

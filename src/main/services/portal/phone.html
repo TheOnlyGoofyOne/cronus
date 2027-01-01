@@ -160,8 +160,11 @@
   .msg.err{align-self:flex-start;border-color:color-mix(in srgb,var(--danger) 50%,transparent);
     background:color-mix(in srgb,var(--danger) 8%,transparent);color:#ffb3be}
   .msg .receipt{margin-top:6px;font-family:var(--mono);font-size:10px;color:var(--dim)}
+  /* wrap, don't scroll sideways (Alan, 2027-01-01) — long code lines and
+     paths fold inside the bubble instead of widening the chat */
   .msg pre{background:rgba(0,0,0,.45);border:1px solid var(--line);border-radius:8px;
-    padding:9px 11px;overflow-x:auto;font-family:var(--mono);font-size:12px;margin:6px 0}
+    padding:9px 11px;font-family:var(--mono);font-size:12px;margin:6px 0;
+    white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
   .msg code{font-family:var(--mono);font-size:.92em;color:var(--accent-bright);
     background:rgba(0,0,0,.3);border-radius:4px;padding:1px 4px}
   .msg pre code{background:none;padding:0;color:var(--body)}
