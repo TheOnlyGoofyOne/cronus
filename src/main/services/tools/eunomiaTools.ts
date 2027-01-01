@@ -67,8 +67,7 @@ export function eunomiaTools(eunomia: EunomiaService): ToolSpec[] {
               description: 'tickets only: sort order (default number_asc).'
             },
             limit: { type: 'number' }
-          },
-          required: ['table']
+          }
         },
         sensitive: false
       },

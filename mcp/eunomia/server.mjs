@@ -474,8 +474,7 @@ const TOOLS = [
           description: 'tickets only: sort order (default number_asc).'
         },
         limit: { type: 'number' }
-      },
-      required: ['table']
+      }
     }
   },
   {
