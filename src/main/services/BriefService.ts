@@ -380,7 +380,10 @@ export class BriefService {
         briefPath
       }
     }
-    const pushed = await pushNtfy(event.ntfyTopic, event.title || event.name, body, event.priority)
+    const pushed = await pushNtfy(event.ntfyTopic, event.title || event.name, body, event.priority, {
+      source: 'brief',
+      kind: 'brief'
+    })
     const detail = `ntfy ${pushed ? 'delivered' : 'FAILED'}; ${body.length} chars; brain: ${brain}`
     if (!pushed) return { status: 'error', detail, briefPath }
     return { status: 'clean', detail, briefPath }

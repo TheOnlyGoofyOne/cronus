@@ -262,7 +262,7 @@ export class SchedulerService {
           ? 'The turn finished without a reported outcome.'
           : 'The turn ended in error.')
     )
-    void pushNtfy(topic, title, body, 'high').then((ok) => {
+    void pushNtfy(topic, title, body, 'high', { source: row.label, kind: 'reminder' }).then((ok) => {
       console.log(
         `[scheduler] both-mode ${complete ? 'completion' : 'failure'} push ${ok ? 'delivered' : 'FAILED'}: ${row.label}`
       )
@@ -357,7 +357,10 @@ export class SchedulerService {
     const when = toDate(schedule.nextFireAt)
     const whenText = when ? when.toLocaleString() : schedule.nextFireAt
     const body = `${schedule.prompt}\n\nScheduled for ${whenText}`
-    const ok = await pushNtfy(topic, schedule.label, body, 'high')
+    const ok = await pushNtfy(topic, schedule.label, body, 'high', {
+      source: schedule.label,
+      kind: 'reminder'
+    })
     this.receipt(
       schedule.id,
       ok ? 'clean' : 'error',

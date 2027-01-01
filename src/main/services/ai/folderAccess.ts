@@ -68,7 +68,9 @@ export const UNFILED_CHAT_NATIVE = new Set<string>([
   'schedule_add',
   'schedule_list',
   'schedule_cancel',
-  'eunomia_digest'
+  'eunomia_digest',
+  // CRN-41: "what did I miss?" is record-read, same class as eunomia_digest
+  'notification_log'
 ])
 
 /**

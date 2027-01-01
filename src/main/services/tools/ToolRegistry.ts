@@ -14,6 +14,7 @@ import { cleanerTools } from './cleanerTools'
 import { scheduleTools } from './scheduleTools'
 import { delegationTools } from './delegationTools'
 import { eunomiaTools } from './eunomiaTools'
+import { notificationTools } from './notificationTools'
 import type { EunomiaService } from '../eunomia/EunomiaService'
 import type { SystemStatsService } from '../SystemStatsService'
 import type { CommandService } from '../CommandService'
@@ -113,7 +114,8 @@ export class ToolRegistry {
       ...cleanerTools(deps.cleaner),
       ...scheduleTools(deps.scheduler, deps.memory),
       ...delegationTools(),
-      ...eunomiaTools(deps.eunomia)
+      ...eunomiaTools(deps.eunomia),
+      ...notificationTools()
     ]) {
       this.specs.set(spec.def.name, spec)
     }

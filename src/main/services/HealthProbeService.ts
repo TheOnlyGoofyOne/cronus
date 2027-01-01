@@ -3,6 +3,8 @@ import { join } from 'path'
 import { dataHome } from './dataPaths'
 import { DEFAULT_NTFY_TOPIC, type MonitorWatcher } from '@shared/types'
 import { pushNtfy } from './ntfyPush'
+import { decide, FRESH_MEMORY, type PolicyMemory } from './alertPolicy'
+import { logNotification, type NotificationKind } from './notificationCache'
 
 /**
  * CRN-30 — ONE probe source, three faces: the front-page monitor card, the
@@ -17,10 +19,16 @@ import { pushNtfy } from './ntfyPush'
  *    fault and never turns the tile yellow (VRAM law: probes are read-only,
  *    never a generate call that could load a model).
  *  - Kokoro down is YELLOW, not red — the SAPI fallback exists.
- *  - Alert policy: one ntfy per outage, one "back up" line per recovery,
- *    never repeat-spam while still down. The first cycle seeds the baseline
+ *  - Alert policy (CRN-41 rebuild): the PURE alertPolicy decides. First red
+ *    is a silent blip; second red triggers research (re-probe at the push
+ *    leash) before any alert; confirmed outages alert once, never re-alert
+ *    while down; recoveries push only after a CONFIRMED outage; flaps are
+ *    cache-only. The ntfy door watcher is special: a confirmed door outage
+ *    cannot push through itself — the alert is QUEUED and flushed as one
+ *    honest summary line on recovery. The first cycle seeds the baseline
  *    WITHOUT alerting.
- *  - V1 = observe + alert only. Auto-heal is V2, parked, never built here.
+ *  - V1 = observe + alert only. Auto-heal/revive is V2, PARKED (Alan: "I'm
+ *    not ready yet, still watching all the services in my head").
  */
 
 export interface HealthProbeDeps {
@@ -106,6 +114,12 @@ export class HealthProbeService {
   private lastStates = new Map<string, State>()
   private changeAt = new Map<string, string>()
   private seeded = false
+  // CRN-41 policy state (per watcher, across ticks)
+  private policyMem = new Map<string, PolicyMemory>()
+  private firstRedAt = new Map<string, string>()
+  // door queue: alerts held while the ntfy door itself is confirmed down
+  private queuedAlerts: Array<{ title: string; body: string; firedAt: string }> = []
+  private door = { blips: 0, confirmed: false, since: null as string | null }
 
   constructor(private deps: HealthProbeDeps) {}
 
@@ -128,10 +142,13 @@ export class HealthProbeService {
   }
 
   /**
-   * The watchdog tick (push_event spec 'monitor'). Diff against the last
-   * cycle; alert on transitions only. The very first cycle seeds the
-   * baseline WITHOUT alerting — a boot with something already down does not
-   * fire an alert storm; the state simply stands until it changes.
+   * The watchdog tick (push_event spec 'monitor'). Rebuilt around the PURE
+   * alertPolicy (CRN-41): silent blip on first red, research (re-probe at
+   * the push leash) on second red BEFORE any alert, one alert per confirmed
+   * outage, flaps cache-only, recovery pushes only after a confirmed
+   * outage. run()/the monitor card stay RAW observation (V1 = observe: the
+   * card shows what probes see); the policy gates only the PHONE. The very
+   * first cycle seeds the baseline WITHOUT alerting.
    */
   async watchdogTick(): Promise<string> {
     const before = new Map(this.watched.map((w) => [w.id, w.state]))
@@ -145,27 +162,124 @@ export class HealthProbeService {
     const notes: string[] = []
     for (const w of watchers) {
       const prev = before.get(w.id)
-      if (prev === undefined || prev === w.state) continue
-      if (w.state === 'red' && prev !== 'red') {
-        const ok = await pushNtfy(
-          DEFAULT_NTFY_TOPIC,
-          `Cronus monitor: ${w.label} down`,
-          `The orchestrator's watchdog found ${w.label} unreachable — ${w.detail}. ` +
-            'One alert per outage; the recovery line follows when it is back.',
-          'high'
-        )
-        notes.push(`${w.label} down${ok ? ' (alert sent)' : ' (alert push FAILED)'}`)
-      } else if (prev === 'red' && w.state !== 'red') {
-        const ok = await pushNtfy(
-          DEFAULT_NTFY_TOPIC,
-          `Cronus monitor: ${w.label} back up`,
-          `${w.label} recovered — ${w.detail}.`,
-          'default'
-        )
-        notes.push(`${w.label} recovered${ok ? ' (notice sent)' : ' (notice push FAILED)'}`)
-      } else {
-        // yellow moves are noted in the receipt, never pushed (fallbacks exist)
-        notes.push(`${w.label} moved ${prev} to ${w.state}`)
+      const mem = this.policyMem.get(w.id) ?? FRESH_MEMORY
+      let result = decide({
+        id: w.id,
+        prevState: prev,
+        currState: w.state,
+        seedTick: false,
+        memory: mem
+      })
+      if (result.action === 'investigate') {
+        // research before notifying (Alan: "on the second one we notify
+        // and research") — re-probe at the push leash before any alert
+        const up = await this.reprobe(w)
+        result = decide({
+          id: w.id,
+          prevState: prev,
+          currState: w.state,
+          seedTick: false,
+          memory: mem,
+          investigateOutcome: up ? 'up' : 'down'
+        })
+      }
+      this.policyMem.set(w.id, result.next)
+
+      switch (result.action) {
+        case 'blip': {
+          this.firstRedAt.set(w.id, this.firstRedAt.get(w.id) ?? new Date().toISOString())
+          if (w.id === 'ntfy') {
+            this.door.blips += 1
+            if (!this.door.since) this.door.since = new Date().toISOString()
+          }
+          await this.cacheNote('blip', w)
+          notes.push(`${w.label} blip (cache-only — phone stays quiet)`)
+          break
+        }
+        case 'flap': {
+          this.firstRedAt.delete(w.id)
+          if (w.id === 'ntfy') this.door = { blips: 0, confirmed: false, since: null }
+          await this.cacheNote(
+            'flap',
+            w,
+            null,
+            undefined,
+            `research found ${w.label} answering — flap, no alert`
+          )
+          notes.push(`${w.label} flapped — research found it up (cache-only)`)
+          break
+        }
+        case 'alert': {
+          const probes = result.next.redStreak + 1 // +1 = the research re-probe
+          const mins = this.minutesSince(w.id)
+          const title = `Cronus monitor: ${w.label} down`
+          const body =
+            `The orchestrator's watchdog found ${w.label} unreachable across ${probes} probes ` +
+            `over ${mins} minutes — ${w.detail}. One alert per outage; the recovery line follows.`
+          if (w.id === 'ntfy') {
+            // the door is the down door — it cannot carry its own alert
+            this.queuedAlerts.push({ title, body, firedAt: new Date().toISOString() })
+            this.door.confirmed = true
+            await this.cacheNote(
+              'queued',
+              w,
+              null,
+              title,
+              `${body} [QUEUED — the door is the down door]`
+            )
+            notes.push(
+              `${w.label} CONFIRMED down — alert queued (cannot push through the down door)`
+            )
+          } else {
+            const ok = await pushNtfy(DEFAULT_NTFY_TOPIC, title, body, 'high', {
+              source: w.id,
+              kind: 'alert'
+            })
+            notes.push(
+              `${w.label} CONFIRMED down across ${probes} probes over ${mins} min` +
+                `${ok ? ' (alert sent)' : ' (alert push FAILED)'}`
+            )
+          }
+          break
+        }
+        case 'steady':
+          // confirmed outage, still down — the one-alert-per-outage law holds
+          notes.push(`${w.label} still down (confirmed) — no re-alert`)
+          break
+        case 'recover': {
+          const ok = await pushNtfy(
+            DEFAULT_NTFY_TOPIC,
+            `Cronus monitor: ${w.label} back up`,
+            `${w.label} recovered — ${w.detail}.`,
+            'default',
+            { source: w.id, kind: 'recovery' }
+          )
+          notes.push(`${w.label} recovered${ok ? ' (notice sent)' : ' (notice push FAILED)'}`)
+          if (w.id === 'ntfy') await this.flushDoorQueue()
+          this.firstRedAt.delete(w.id)
+          if (w.id === 'ntfy') this.door = { blips: 0, confirmed: false, since: null }
+          break
+        }
+        case 'recover-silent': {
+          // green after a flap — never generates a notification (Alan's ruling)
+          this.firstRedAt.delete(w.id)
+          if (w.id === 'ntfy') this.door = { blips: 0, confirmed: false, since: null }
+          await this.cacheNote(
+            'flap',
+            w,
+            null,
+            undefined,
+            `${w.label} recovered from a flap — silent by ruling`
+          )
+          notes.push(`${w.label} recovered from a flap (silent — no push)`)
+          break
+        }
+        case 'yellow-move':
+          // yellow moves are noted in the receipt, never pushed (fallbacks exist)
+          notes.push(`${w.label} moved ${prev} to ${w.state}`)
+          break
+        default:
+          break // seed / hold — nothing to say
       }
     }
     if (notes.length) return notes.join('; ')
@@ -175,6 +289,122 @@ export class HealthProbeService {
     return bad.length
       ? `steady — still ${bad.map((w) => `${w.label} ${w.state}`).join(', ')}`
       : `all ${watchers.length} watchers nominal`
+  }
+
+  /** cache-only record (blips, flaps, queued alerts, silent recoveries) */
+  private async cacheNote(
+    kind: NotificationKind,
+    w: MonitorWatcher,
+    delivered: boolean | null = null,
+    title?: string,
+    body?: string
+  ): Promise<void> {
+    await logNotification({
+      firedAt: new Date().toISOString(),
+      kind,
+      topic: DEFAULT_NTFY_TOPIC,
+      title: title ?? `Cronus monitor: ${w.label}`,
+      body: body ?? w.detail,
+      priority: 'default',
+      delivered,
+      source: w.id
+    })
+  }
+
+  private minutesSince(id: string): number {
+    const iso = this.firstRedAt.get(id)
+    if (!iso) return 0
+    return Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60_000))
+  }
+
+  /**
+   * Door queue flush: ONE honest summary line when the door answers again —
+   * "door was down 00:50-06:25 (3 blips, 1 confirmed); queued alerts held:
+   * ...". Every held alert is also cache-logged as 'flush'.
+   */
+  private async flushDoorQueue(): Promise<void> {
+    if (!this.queuedAlerts.length) return
+    const since = this.door.since
+      ? new Date(this.door.since).toTimeString().slice(0, 5)
+      : 'earlier'
+    const now = new Date().toTimeString().slice(0, 5)
+    const titles = this.queuedAlerts
+      .map((q) => q.title.replace('Cronus monitor: ', ''))
+      .join(', ')
+    const body =
+      `Door was down ${since}-${now} (${this.door.blips} blips` +
+      `${this.door.confirmed ? ', 1 confirmed' : ''}); queued alerts held: ${titles}.`
+    const ok = await pushNtfy(
+      DEFAULT_NTFY_TOPIC,
+      'Cronus monitor: queued alerts delivered',
+      body,
+      'high',
+      { source: 'ntfy', kind: 'flush' }
+    )
+    for (const q of this.queuedAlerts) {
+      await logNotification({
+        firedAt: q.firedAt,
+        kind: 'flush',
+        topic: DEFAULT_NTFY_TOPIC,
+        title: q.title,
+        body: q.body,
+        priority: 'high',
+        delivered: ok,
+        source: 'ntfy'
+      })
+    }
+    this.queuedAlerts = []
+  }
+
+  /**
+   * Research re-probe (CRN-41): URL watchers get the push leash (8s) twice
+   * — a slow answer that would sail through the 8s push door is not a down
+   * door (the proven root cause of the false "ntfy door down" alerts);
+   * local watchers re-probe once. Returns true = answering.
+   */
+  private async reprobe(w: MonitorWatcher): Promise<boolean> {
+    if (w.id.startsWith('mcp-')) {
+      const peer = this.deps.mcpPeers().find((p) => p.id === w.id.slice(4))
+      return peer?.status === 'connected'
+    }
+    const url = this.reprobeUrl(w.id)
+    if (url) {
+      if (await pingUrl(url, 8000)) return true
+      return await pingUrl(url, 8000)
+    }
+    switch (w.id) {
+      case 'basalt':
+        return (await this.probeBasalt()).state === 'green'
+      case 'docker':
+        return (await dockerServerVersion()) !== null
+      case 'databases':
+        return (await probeDatabases()).ok
+      case 'kokoro': {
+        const base = this.deps.kokoroUrl()
+        return base ? await pingUrl(`${base.replace(/\/+$/, '')}/v1/models`, 8000) : false
+      }
+      case 'clock': {
+        const iso = this.deps.latestMonitorFireIso()
+        return iso !== null && minutesAgo(iso) < 10
+      }
+      default:
+        return false
+    }
+  }
+
+  private reprobeUrl(id: string): string | null {
+    switch (id) {
+      case 'cohere':
+        return 'http://127.0.0.1:8902/health'
+      case 'pocket':
+        return 'http://127.0.0.1:8094/'
+      case 'portal':
+        return 'http://127.0.0.1:8877/'
+      case 'ntfy':
+        return 'https://ntfy.sh/'
+      default:
+        return null
+    }
   }
 
   // ── the watchers ──

@@ -34,6 +34,8 @@ import { SchedulerService } from './services/SchedulerService'
 import { pushNtfy, DEFAULT_NTFY_TOPIC } from './services/ntfyPush'
 import { PushEventService } from './services/PushEventService'
 import { HealthProbeService } from './services/HealthProbeService'
+import { initNotificationCache } from './services/notificationCache'
+import { dataHome } from './services/dataPaths'
 import { BriefService } from './services/BriefService'
 import { SleepJobService } from './services/SleepJobService'
 import { SecretsService } from './services/SecretsService'
@@ -158,6 +160,9 @@ const pushEvents = new PushEventService()
 // CRN-29 M2: the nightly sleep job — distills the day into memory on the
 // same clock. Resident-brain law holds; runs log to sleep-logs\.
 const sleepJob = new SleepJobService({ memory })
+// CRN-41: the notification cache lives in the push domain's existing home
+// (Alan: no dbs in win dirs — all files live in the cronus folder structure).
+initNotificationCache(join(dataHome(), 'cronus-schedules.db'))
 // CRN-30: ONE probe source for the monitor card, the watchdog cron, and the
 // brief's health line. Deps ride as lazy arrows (declaration order here never
 // matters — the closures only run at probe time).
@@ -631,7 +636,8 @@ if (!gotLock) {
                 topic,
                 schedule.label,
                 `${schedule.prompt}\n\n(raw reminder — brain wake failed: ${wake.detail})`,
-                'high'
+                'high',
+                { source: schedule.label, kind: 'reminder' }
               )
               scheduler.receipt(schedule.id, 'error', `brain wake failed: ${wake.detail}`)
             }
