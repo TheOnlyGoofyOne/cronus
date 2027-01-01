@@ -42,6 +42,7 @@ function dateOf(iso: string): string {
 const OUTCOME_DOT: Record<ScheduleFireMeta['status'], string> = {
   clean: 'bg-emerald-400',
   error: 'bg-red-400',
+  interrupted: 'bg-orange-500',
   dispatched: 'bg-amber-300'
 }
 

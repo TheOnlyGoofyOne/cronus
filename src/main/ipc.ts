@@ -433,8 +433,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
   ipcMain.handle(IPC.SCHEDULES_FIRES, () => services.scheduler.fires())
   ipcMain.handle(
     IPC.SCHEDULES_RECEIPT,
-    (_e, scheduleId: number, status: 'clean' | 'error', detail?: string) =>
-      services.scheduler.receipt(Number(scheduleId), status === 'error' ? 'error' : 'clean', detail)
+    (_e, scheduleId: number, status: 'clean' | 'error' | 'interrupted', detail?: string) =>
+      services.scheduler.receipt(
+        Number(scheduleId),
+        status === 'error' ? 'error' : status === 'interrupted' ? 'interrupted' : 'clean',
+        detail
+      )
   )
 
   // ── CRN-22 push events — the clock Cronus keeps ──

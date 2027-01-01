@@ -40,6 +40,7 @@ import { skillNames } from '../skills/skillsPaths'
 import { dataHome } from '../dataPaths'
 import type { McpClientService } from '../mcp/McpClientService'
 import type { UsageLedgerService } from '../UsageLedgerService'
+import type { InFlightLedgerService } from '../InFlightLedgerService'
 import {
   watchdogEnabled,
   composeSnapshot,
@@ -299,7 +300,12 @@ export class AIService {
     private readonly memory: MemoryService,
     private readonly mcp?: McpClientService,
     private readonly usageLedger?: UsageLedgerService,
-    private readonly cache?: CacheService
+    private readonly cache?: CacheService,
+    /** CRN-32 item 3: the in-flight ledger — the write-ahead note that
+     *  survives death. Optional: without it the app runs exactly as before.
+     *  (Named flightLedger — 'inflight' is already taken by the per-request
+     *  AbortController map.) */
+    private readonly flightLedger?: InFlightLedgerService
   ) {
     // CRN-4 SPINE 2: the WorkspaceService injection is gone — the global
     // workspace root is dead; a filed chat's reach is its folder territory.
@@ -400,7 +406,16 @@ export class AIService {
       folderReach,
       editFailures: new Map(),
       ledger,
-      operation
+      operation,
+      // CRN-32 item 6: background launches record write-ahead into THIS
+      // session's ledger. Sub-agents spread the context — their jobs land
+      // in the parent session's ledger, which is the truth (she owns them).
+      inflight: this.flightLedger
+        ? {
+            record: (entry) =>
+              this.flightLedger!.record(this.memory.activeConversationId(), '', entry)
+          }
+        : undefined
     }
 
     const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')
@@ -445,6 +460,17 @@ export class AIService {
       }
     } catch (err) {
       console.error('[ai] summary load failed:', err)
+    }
+
+    // CRN-32 items 3+4: the in-flight ledger rides EVERY request beside the
+    // summary (COMPACT-3 pattern) — open jobs with liveness facts already
+    // reconciled at render time, plus any recorded turn deaths. "Check these
+    // first" ahead of the user's ask handling; '' when nothing is open.
+    try {
+      const flight = this.flightLedger?.renderOpen(this.memory.activeConversationId()) ?? ''
+      if (flight) summarySection += flight
+    } catch (err) {
+      console.error('[ai] in-flight ledger load failed:', err)
     }
 
     // UNIFY WINDOWS (step 4.5): window policy at the chokepoint — no surface
@@ -860,8 +886,23 @@ export class AIService {
           fullText,
           usageSeen ? { promptTokens, lastRoundPromptTokens, firstRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined
         )
-        this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, firstRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined)
+        // CRN-32 item 3: a stopped turn is still a death with work possibly
+        // in the air — the ledger records it (skips silently when nothing is
+        // open, so a casual Stop never haunts the next turn).
+        this.flightLedger?.markInterrupted(
+          this.memory.activeConversationId(),
+          '',
+          'turn was stopped by the user mid-flight'
+        )
+        this.finish(win, req.requestId, usageSeen ? { promptTokens, lastRoundPromptTokens, firstRoundPromptTokens, completionTokens, durationNs, genDurationNs: genDurationNs || undefined, contextWindow } : undefined, true)
       } else {
+        // CRN-32 item 3: an errored exit records the death + reason — the
+        // disk now knows more than her memory will.
+        this.flightLedger?.markInterrupted(
+          this.memory.activeConversationId(),
+          '',
+          `turn died on error: ${err instanceof Error ? err.message : String(err)}`
+        )
         this.emit(
           IPC.AI_ERROR,
           {
@@ -1641,12 +1682,19 @@ export class AIService {
     this.emit(IPC.TOOL_EVENT, event, win)
   }
 
-  private finish(win: BrowserWindow | null, requestId: string, usage?: AIDoneEvent['usage']): void {
+  private finish(
+    win: BrowserWindow | null,
+    requestId: string,
+    usage?: AIDoneEvent['usage'],
+    /** CRN-32 item 5: an ABORTED turn rides done-with-flag, so the renderer
+     *  can never stamp the scheduler receipt 'clean' on a dead turn. */
+    interrupted?: boolean
+  ): void {
     // USAGE-CARD: every finished turn rides through here (desktop AND portal)
     // — the monthly ledger sees all of them. Failed/aborted turns count too:
     // the tokens were spent either way.
     if (usage) this.usageLedger?.record({ promptTokens: usage.promptTokens, completionTokens: usage.completionTokens })
-    this.emit(IPC.AI_DONE, { requestId, usage } satisfies AIDoneEvent, win)
+    this.emit(IPC.AI_DONE, { requestId, usage, ...(interrupted ? { interrupted: true } : {}) } satisfies AIDoneEvent, win)
   }
 
   private modeDirective(

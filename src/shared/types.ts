@@ -201,8 +201,9 @@ export interface ScheduleFireMeta {
   scheduleId: number
   label: string
   firedAt: string
-  /** dispatched = fired, turn not reported back yet; clean/error = the turn's outcome */
-  status: 'dispatched' | 'clean' | 'error'
+  /** dispatched = fired, turn not reported back yet; clean/error = the turn's outcome;
+   *  interrupted = the turn was stopped (user abort / harness death) mid-work — never a clean win */
+  status: 'dispatched' | 'clean' | 'error' | 'interrupted'
   detail: string | null
   prompt: string
 }

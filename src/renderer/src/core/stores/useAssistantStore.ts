@@ -440,21 +440,27 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       notify({ type: 'delta', text: delta })
     })
 
-    window.cronus.ai.onDone(({ requestId, usage }) => {
+    window.cronus.ai.onDone(({ requestId, usage, interrupted }) => {
       // eslint-disable-next-line no-console
-      console.log('[cronus] ai done event — usage:', usage, 'active:', requestId, 'mine:', get().activeRequestId)
+      console.log('[cronus] ai done event — usage:', usage, 'interrupted:', interrupted, 'active:', requestId, 'mine:', get().activeRequestId)
       if (requestId !== get().activeRequestId) return
       flushTokensNow() // ensure the final buffered tokens are committed first
-      // receipt: the fired schedule's turn ended clean — close its dispatch row.
+      // receipt: the fired schedule's turn ended — close its dispatch row.
       // CRN-23: carry the real outcome so a both-mode event's completion push
       // reports what actually happened, not a stub.
+      // CRN-32 item 5: an interrupted turn (user stop / harness death) is
+      // NEVER receipted as clean — honesty at the door.
       if (scheduledFirePending) {
         const { scheduleId } = scheduledFirePending
         scheduledFirePending = null
         const lastReply = [...get().messages]
           .reverse()
           .find((m) => m.role === 'assistant' && !m.tool && !m.error && m.content !== '')
-        void window.cronus.schedules.receipt(scheduleId, 'clean', lastReply?.content.slice(0, 600))
+        void window.cronus.schedules.receipt(
+          scheduleId,
+          interrupted ? 'interrupted' : 'clean',
+          lastReply?.content.slice(0, 600)
+        )
       }
       // drop a trailing empty bubble (model ended on a tool call)
       const messages = [...get().messages]

@@ -284,6 +284,9 @@ export interface AIDoneEvent {
     /** the context window used, tokens (0 = unknown) */
     contextWindow: number
   }
+  /** CRN-32 item 5: the turn was ABORTED mid-flight — the renderer must
+   *  never stamp a scheduler receipt 'clean' on a dead turn. */
+  interrupted?: boolean
 }
 
 export interface AIErrorEvent {

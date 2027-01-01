@@ -26,6 +26,7 @@ import { TtsService } from './services/voice/TtsService'
 import { ToolRegistry } from './services/tools/ToolRegistry'
 import { MemoryService } from './services/MemoryService'
 import { UsageLedgerService } from './services/UsageLedgerService'
+import { InFlightLedgerService } from './services/InFlightLedgerService'
 import { EunomiaService } from './services/eunomia/EunomiaService'
 import { CardService } from './services/CardService'
 import { registerCardScheme, handleCardScheme } from './cardScheme'
@@ -194,6 +195,9 @@ const skills = new SkillsService(settings) // SKILLS settings page twin of skill
 // exists (fresh installs). Idempotent: an existing home is never touched.
 ensureSkillsHome()
 const mcp = new McpClientService() // MCP peers (stdio + http)
+// CRN-32 item 3: the in-flight ledger — write-ahead notes that survive death
+// (crash/abort/error), checked first on wake, cleared only at confirm.
+const inflight = new InFlightLedgerService()
 const tools = new ToolRegistry({
   stats,
   commands,
@@ -209,7 +213,9 @@ const tools = new ToolRegistry({
   secrets,
   cleaner,
   scheduler,
-  eunomia
+  eunomia,
+  inflight,
+  sessionId: () => memory.activeConversationId()
 })
 // USAGE-CARD (Alan 2026-12-30): monthly token ledger — every finished turn
 // rides AIService.finish(), which appends here. Card reads it back over IPC.
@@ -218,7 +224,7 @@ const usageLedger = new UsageLedgerService()
 // daily timer; silent by design (ruling 7: no UI, no toggle).
 const cache = new CacheService()
 cache.start()
-const ai = new AIService(settings, tools, memory, mcp, usageLedger, cache)
+const ai = new AIService(settings, tools, memory, mcp, usageLedger, cache, inflight)
 // CRN-5: the Phone Portal — token-gated HTTP/WS door into the main chat.
 // OFF by default; Settings → Portal enables it. Additive: the desktop app
 // never routes through it, it only mirrors AI events out to phones.

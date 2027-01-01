@@ -318,14 +318,41 @@ export function codingTools(workspace: WorkspaceService): ToolSpec[] {
           type: 'object',
           properties: {
             command: { type: 'string', description: 'PowerShell command line' },
-            background: { type: 'boolean', description: 'Start without waiting (dev servers, watchers)' }
+            background: { type: 'boolean', description: 'Start without waiting (dev servers, watchers)' },
+            artifacts: {
+              type: 'array',
+              items: { type: 'string' },
+              description:
+                'With background:true — the file paths this work SHOULD produce when done (renders, outputs, builds). Recorded write-ahead in the in-flight ledger so a death never orphans the job.'
+            }
           },
           required: ['command']
         },
         sensitive: true
       },
       summary: (a) => String(a.command ?? '').slice(0, 120),
-      run: (a) => workspace.agentRun(String(a.command), a.background === true)
+      run: async (a, ctx) => {
+        const command = String(a.command)
+        const background = a.background === true
+        const out = await workspace.agentRun(command, background)
+        // CRN-32 item 6: write-ahead — a background launch records itself in
+        // the session's in-flight ledger AT LAUNCH (deaths are when people
+        // forget). The PID rides the terminal's own return string.
+        if (background && ctx.inflight) {
+          const pidMatch = /PID (\d+)/.exec(out)
+          const artifacts = Array.isArray(a.artifacts)
+            ? a.artifacts.map((x) => String(x)).filter(Boolean)
+            : []
+          ctx.inflight.record({
+            tool: 'run_command (background)',
+            command,
+            ...(pidMatch ? { pid: Number(pidMatch[1]) } : {}),
+            artifacts,
+            note: artifacts.length ? undefined : 'no expected artifacts declared'
+          })
+        }
+        return out
+      }
     }
   ]
 }

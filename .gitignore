@@ -62,3 +62,4 @@ briefs/
 
 # CRN-35 context watchdog telemetry — scaffolding, never rides a commit
 watchdog/
+in-flight/

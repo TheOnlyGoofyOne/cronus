@@ -15,6 +15,7 @@ import { scheduleTools } from './scheduleTools'
 import { delegationTools } from './delegationTools'
 import { eunomiaTools } from './eunomiaTools'
 import { notificationTools } from './notificationTools'
+import { inflightTools } from './inflightTools'
 import type { EunomiaService } from '../eunomia/EunomiaService'
 import type { SystemStatsService } from '../SystemStatsService'
 import type { CommandService } from '../CommandService'
@@ -30,6 +31,7 @@ import type { GitService } from '../GitService'
 import type { SecretsService } from '../SecretsService'
 import type { CleanerService } from '../CleanerService'
 import type { SchedulerService } from '../SchedulerService'
+import type { InFlightLedgerService } from '../InFlightLedgerService'
 
 export interface RegistryDeps {
   stats: SystemStatsService
@@ -46,6 +48,9 @@ export interface RegistryDeps {
   secrets: SecretsService
   cleaner: CleanerService
   scheduler: SchedulerService
+  /** CRN-32: the in-flight ledger + its session accessor (inflight_close) */
+  inflight: InFlightLedgerService
+  sessionId: () => number
   /** CRN-18 M2: the house of record — digest + receipt verbs */
   eunomia: EunomiaService
 }
@@ -83,6 +88,19 @@ export interface ToolExecContext {
   /** decision layer (BUILD-7 step 5): the admitted TurnOperation — no
    *  operation, no grant, no execution. Sub-agents inherit via spread. */
   operation?: import('../ai/decision/admission').TurnOperation
+  /** CRN-32 item 6: the in-flight ledger hook — background launches record
+   *  themselves HERE (write-ahead: the note exists before the risk). Bound
+   *  to the turn's session by AIService; sub-agents inherit via spread, so
+   *  their jobs land in the parent session's ledger. */
+  inflight?: {
+    record: (entry: {
+      tool: string
+      command?: string
+      pid?: number
+      artifacts: string[]
+      note?: string
+    }) => string
+  }
 }
 
 export interface ToolSpec {
@@ -115,7 +133,8 @@ export class ToolRegistry {
       ...scheduleTools(deps.scheduler, deps.memory),
       ...delegationTools(),
       ...eunomiaTools(deps.eunomia),
-      ...notificationTools()
+      ...notificationTools(),
+      ...inflightTools(deps.inflight, deps.sessionId)
     ]) {
       this.specs.set(spec.def.name, spec)
     }

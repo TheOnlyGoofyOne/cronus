@@ -234,7 +234,7 @@ export const cronusApi = {
     /** calendar view: every fired receipt, oldest first */
     fires: (): Promise<ScheduleFireMeta[]> => ipcRenderer.invoke(IPC.SCHEDULES_FIRES),
     /** close a dispatched receipt with the fired turn's outcome */
-    receipt: (scheduleId: number, status: 'clean' | 'error', detail?: string): Promise<void> =>
+    receipt: (scheduleId: number, status: 'clean' | 'error' | 'interrupted', detail?: string): Promise<void> =>
       ipcRenderer.invoke(IPC.SCHEDULES_RECEIPT, scheduleId, status, detail)
   },
   /** CRN-22: the clock Cronus keeps — native push events */

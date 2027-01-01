@@ -50,7 +50,7 @@ export interface FireRecord {
   scheduleId: number
   label: string
   firedAt: string
-  status: 'dispatched' | 'clean' | 'error'
+  status: 'dispatched' | 'clean' | 'error' | 'interrupted'
   detail: string | null
   prompt: string
 }
@@ -238,7 +238,7 @@ export class SchedulerService {
    * the director hears the real outcome on the phone (template family:
    * completion / honest failure — never dressed as a win).
    */
-  receipt(scheduleId: number, status: 'clean' | 'error', detail?: string): void {
+  receipt(scheduleId: number, status: 'clean' | 'error' | 'interrupted', detail?: string): void {
     if (!this.db) return
     this.db
       .prepare(
@@ -254,17 +254,22 @@ export class SchedulerService {
     if (!row || row.mode !== 'both') return
     const topic = (row.ntfy_topic ?? '').trim() || DEFAULT_NTFY_TOPIC
     const complete = status === 'clean'
-    // ASCII-safe titles — pushNtfy sanitizes, but the template stays clean
-    const title = `${row.label} - ${complete ? 'complete' : 'did not complete'}`
+    // ASCII-safe titles — pushNtfy sanitizes, but the template stays clean.
+    // CRN-32 item 5: an interrupted turn gets its own honest title — never
+    // dressed as 'complete', never vague as 'did not complete'.
+    const outcome = status === 'interrupted' ? 'interrupted' : complete ? 'complete' : 'did not complete'
+    const title = `${row.label} - ${outcome}`
     const body = outcomeBudget(
       detail?.trim() ||
-        (complete
-          ? 'The turn finished without a reported outcome.'
-          : 'The turn ended in error.')
+        (status === 'interrupted'
+          ? 'The turn was stopped before it finished — work may be in flight.'
+          : complete
+            ? 'The turn finished without a reported outcome.'
+            : 'The turn ended in error.')
     )
     void pushNtfy(topic, title, body, 'high', { source: row.label, kind: 'reminder' }).then((ok) => {
       console.log(
-        `[scheduler] both-mode ${complete ? 'completion' : 'failure'} push ${ok ? 'delivered' : 'FAILED'}: ${row.label}`
+        `[scheduler] both-mode ${outcome} push ${ok ? 'delivered' : 'FAILED'}: ${row.label}`
       )
     })
   }
