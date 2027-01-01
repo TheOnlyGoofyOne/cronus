@@ -414,16 +414,20 @@ export function SessionLibrary(): React.JSX.Element {
                   setMenu(null)
                 }}
               />
-              {folders.map((f) => (
-                <MenuItem
-                  key={f.id}
-                  label={f.name}
-                  onClick={() => {
-                    void moveSession(menu.id, f.id)
-                    setMenu(null)
-                  }}
-                />
-              ))}
+              {/* CRN-44: chats move OUT of the lane fine, but the lane is
+                  never a destination — it takes event fires only */}
+              {folders
+                .filter((f) => !f.protected)
+                .map((f) => (
+                  <MenuItem
+                    key={f.id}
+                    label={f.name}
+                    onClick={() => {
+                      void moveSession(menu.id, f.id)
+                      setMenu(null)
+                    }}
+                  />
+                ))}
               <div className="my-1 border-t border-white/5" />
               <MenuItem
                 label="Delete"

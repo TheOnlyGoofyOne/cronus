@@ -509,8 +509,14 @@ export class PortalService {
         if (folderId !== null && !Number.isFinite(folderId)) throw new Error('folderId must be a number or null')
         // moveConversation fails SILENTLY on a missing folder — the door
         // must not inherit that silence (CRN-40 battery C shape).
-        if (folderId !== null && !memory.listFolders().some((f) => f.id === folderId))
-          throw new Error('folder not found')
+        // CRN-44: the lane is never a destination from the phone either —
+        // chats move OUT of it, but it takes event fires only.
+        if (folderId !== null) {
+          const target = memory.listFolders().find((f) => f.id === folderId)
+          if (!target) throw new Error('folder not found')
+          if (target.protected)
+            throw new Error('the unattended lane takes event fires only — chats move out of it, never in')
+        }
         memory.moveConversation(id, folderId)
         return memory.folderOf(id)
       }
