@@ -15,7 +15,6 @@ import { useStageStore } from '@/features/avatar/stage/bridge'
 import { HudLayer } from '@/features/hud/HudLayer'
 import { TelemetryPanel } from '@/features/hud/TelemetryPanel'
 import { StatusBar } from '@/features/hud/StatusBar'
-import { SchedulePopup } from '@/features/hud/SchedulePopup'
 import { CalendarModal } from '@/features/hud/CalendarModal'
 import { KanbanPanel } from '@/features/eunomia/KanbanPanel'
 import { ChatPanel } from '@/features/chat/ChatPanel'
@@ -172,7 +171,6 @@ export default function App(): React.JSX.Element {
           <StudioPanel />
           <AppCenterPanel />
           <CleanerPanel />
-          <SchedulePopup />
           <CalendarModal />
           {/* CRN-18 M4: the Eunomia kanban — Alan's view into the build ledger */}
           <KanbanPanel />

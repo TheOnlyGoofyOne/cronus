@@ -95,7 +95,7 @@ export function StatusBar(): React.JSX.Element {
         </button>
         )}
         <button
-          onClick={() => setPanel('schedules')}
+          onClick={() => setPanel('calendar')}
           className="rounded-md px-2.5 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
           title="Calendar — scheduled timers & daily jobs"
         >

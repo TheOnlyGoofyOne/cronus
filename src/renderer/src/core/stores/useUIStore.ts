@@ -11,7 +11,6 @@ type Panel =
   | 'apps'
   | 'studio'
   | 'cleaner'
-  | 'schedules'
   | 'calendar'
   | 'eunomia'
 
