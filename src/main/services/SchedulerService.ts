@@ -94,7 +94,9 @@ export function nextOccurrence(
   if (kind === 'weekly') {
     const days = repeatSpec
       .split(',')
-      .map((s) => Number(s.trim()))
+      .map((s) => s.trim())
+      .filter((s) => s !== '')
+      .map((s) => Number(s))
       .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
     if (days.length === 0) return new Date(from.getTime() + 7 * 24 * 60 * 60 * 1000)
     for (let d = 1; d <= 7; d++) {
