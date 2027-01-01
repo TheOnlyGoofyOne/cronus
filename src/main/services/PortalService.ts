@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import { randomBytes, randomUUID, timingSafeEqual } from 'crypto'
-import { appendFileSync, statSync, renameSync, createReadStream } from 'fs'
+import { appendFileSync, statSync, renameSync, createReadStream, mkdirSync } from 'fs'
 import { extname, join } from 'path'
 import { app } from 'electron'
 import type { AddressInfo } from 'net'
@@ -17,6 +17,7 @@ import type { SttService } from './voice/SttService'
 import type { TtsService } from './voice/TtsService'
 import { PHONE_HTML } from './portal/phoneHtml'
 import { PORTAL_ASSETS } from './portal/portalAssets'
+import { cronusRoot } from './dataPaths'
 
 /**
  * CRN-5 — the Phone Portal: a token-gated HTTP + WebSocket door into Cronus
@@ -476,6 +477,43 @@ export class PortalService {
       // CRN-4 SPINE 5: the phone top bar groups chats by project folder
       case 'folders.list':
         return memory.listFolders()
+
+      // CRN-40 (Alan's rulings, 2027-01-01): NAME-ONLY folder creation from
+      // the phone. The root is hardcoded — cronusRoot()/portal-work — the
+      // phone never supplies a path, only a name. Portal folders are ORDINARY
+      // project folders: same machinery, persistent on disk and in the DB,
+      // standing kit inherited. NOT cache: no synthetic territory, no TTL
+      // ("do not cache delete like unfiled"). No Windows dirs — organs live
+      // in the cronus folder structure (CRN-19 law).
+      case 'folders.create': {
+        const name = String(p.name ?? '').trim()
+        if (!name) throw new Error('name required')
+        if (name.length > 80) throw new Error('name too long (80 max)')
+        if (/[\\/:*?"<>|]/.test(name) || name.includes('..') || name.startsWith('.'))
+          throw new Error('name may not contain path characters')
+        if (/[\x00-\x1f]/.test(name)) throw new Error('name may not contain control characters')
+        if (memory.listFolders().some((f) => f.name.toLowerCase() === name.toLowerCase()))
+          throw new Error('a folder with that name already exists')
+        const dir = join(cronusRoot(), 'portal-work', name)
+        mkdirSync(dir, { recursive: true })
+        return memory.createFolder(name, [dir])
+      }
+
+      // CRN-40: file a chat into a folder (folderId null = unfiled) from the
+      // phone — the same moveConversation the desktop door calls. Pure DB op.
+      case 'sessions.move': {
+        const id = Number(p.id)
+        if (!Number.isFinite(id)) throw new Error('id required')
+        const raw = p.folderId
+        const folderId = raw === null || raw === undefined || raw === '' ? null : Number(raw)
+        if (folderId !== null && !Number.isFinite(folderId)) throw new Error('folderId must be a number or null')
+        // moveConversation fails SILENTLY on a missing folder — the door
+        // must not inherit that silence (CRN-40 battery C shape).
+        if (folderId !== null && !memory.listFolders().some((f) => f.id === folderId))
+          throw new Error('folder not found')
+        memory.moveConversation(id, folderId)
+        return memory.folderOf(id)
+      }
 
       // ── history of the active session ──
       case 'history.get':

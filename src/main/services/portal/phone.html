@@ -115,6 +115,15 @@
     text-transform:uppercase;color:var(--accent-bright);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .mItem.ind{padding-left:24px}
+  /* CRN-40: chat rows (chat button + move button — nested buttons are
+     invalid HTML, so a row is a div), the small move/create buttons, and
+     the folder-name input */
+  .mRow{display:flex;align-items:center;gap:6px}
+  .mRow .mItem{flex:1;min-width:0}
+  .mMove{flex:none;border:1px solid var(--line);background:transparent;
+    color:var(--dim);border-radius:7px;font-size:10px;padding:6px 9px}
+  .mInput{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);
+    border-radius:8px;color:var(--dim);font-size:12px;padding:8px 10px}
   .hbtn{flex:none;width:32px;height:32px;border-radius:9px;border:1px solid var(--line);
     background:var(--panel);color:var(--accent-bright);font-size:16px;line-height:1}
   /* CRN-35 follow-up: portal context gauge — same hbtn skin, two lines (climb / window) */
@@ -535,11 +544,19 @@
     function chatItem(s, grouped){
       var label=s.title||('chat '+s.id);
       if(s.id===activeId) activeTitle=label;
+      // CRN-40: row = chat button + small move button
+      var row=document.createElement('div');
+      row.className='mRow';
       var c=document.createElement('button');
       c.className='mItem'+(s.id===activeId?' active':'')+(grouped?' ind':'');
       c.textContent=label;
       c.onclick=function(){ closeAllMenus(); switchTo(s.id); };
-      sessMenu.appendChild(c);
+      var mv=document.createElement('button');
+      mv.className='mMove';
+      mv.textContent='move';
+      mv.onclick=function(e){ e.stopPropagation(); showMoveTargets(s); };
+      row.appendChild(c); row.appendChild(mv);
+      sessMenu.appendChild(row);
     }
     function head(text){
       var h=document.createElement('div');
@@ -547,6 +564,14 @@
       h.textContent=text;
       sessMenu.appendChild(h);
     }
+    // CRN-40: new-folder row at the top — name only; the door builds the
+    // path under portal-work. Nothing from the phone reaches a disk path.
+    var nf=document.createElement('button');
+    nf.className='mItem';
+    nf.textContent='new folder';
+    nf.style.color='var(--accent-bright)';
+    nf.onclick=function(e){ e.stopPropagation(); showNewFolderForm(); };
+    sessMenu.appendChild(nf);
     folders.forEach(function(f){
       head(f.name);
       var inside=sessions.filter(function(s){ return s.folderId===f.id; });
@@ -564,6 +589,65 @@
     sessions.filter(function(s){ return s.folderId===null || !folders.some(function(f){ return f.id===s.folderId; }); })
       .forEach(function(s){ chatItem(s, false); });
     sessTitle.textContent=activeTitle;
+  }
+  /* CRN-40: inline new-folder form — name only, the door builds the path
+     under portal-work; the phone never supplies one. */
+  function showNewFolderForm(){
+    sessMenu.innerHTML='';
+    var row=document.createElement('div');
+    row.className='mRow';
+    row.style.padding='4px';
+    var inp=document.createElement('input');
+    inp.className='mInput';
+    inp.placeholder='folder name';
+    inp.maxLength=80;
+    var go=document.createElement('button');
+    go.className='mMove';
+    go.textContent='create';
+    var cancel=document.createElement('button');
+    cancel.className='mMove';
+    cancel.textContent='cancel';
+    function submit(){
+      var name=inp.value.trim();
+      if(!name) return;
+      req('folders.create',{name:name}).then(function(){
+        toast('folder created');
+        return refreshSessions();
+      }).catch(function(e){ toast(e.message); });
+    }
+    go.onclick=submit;
+    cancel.onclick=function(){ renderSessions(); };
+    inp.onkeydown=function(e){ if(e.key==='Enter') submit(); };
+    row.appendChild(inp); row.appendChild(go); row.appendChild(cancel);
+    sessMenu.appendChild(row);
+    inp.focus();
+  }
+  /* CRN-40: move targets — which folder (or unfiled) this chat goes to. */
+  function showMoveTargets(s){
+    sessMenu.innerHTML='';
+    var h=document.createElement('div');
+    h.className='mHead';
+    h.textContent='move "'+(s.title||('chat '+s.id))+'" to';
+    sessMenu.appendChild(h);
+    function target(label, folderId){
+      var b=document.createElement('button');
+      b.className='mItem';
+      b.textContent=label;
+      b.onclick=function(){
+        req('sessions.move',{id:s.id,folderId:folderId}).then(function(){
+          toast(folderId===null?'chat unfiled':'chat moved');
+          return refreshSessions();
+        }).catch(function(e){ toast(e.message); });
+      };
+      sessMenu.appendChild(b);
+    }
+    folders.forEach(function(f){ target(f.name, f.id); });
+    target('unfiled', null);
+    var back=document.createElement('button');
+    back.className='mItem';
+    back.textContent='cancel';
+    back.onclick=function(){ renderSessions(); };
+    sessMenu.appendChild(back);
   }
   /* ── session dropdown open/close ── */
   function closeAllMenus(){ sessMenu.classList.remove('open'); }
