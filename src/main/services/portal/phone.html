@@ -663,13 +663,16 @@
          guard made every spoken reply a silent no-op (Alan: "or hear
          anything" — he was right, the bug was mine). */
       var finalText=streamText;
+      var doneBubble=streamBubble;   /* CRN-37: the reply's bubble — the persistent ▶ rides it */
       historyMsgs.push({role:'assistant',content:finalText});
       streamReqId=null; streamBubble=null; streamText=''; setStreaming(false);
       PortalOrb.setState('idle');
       refreshSessions().catch(function(){});
       /* voice out (CRN-10): spoken replies are opt-in (🔊 on the title bar);
-         iPhone caveat on record — the SILENT SWITCH mutes web playback. */
-      if(speakLast) speakReply(finalText);
+         iPhone caveat on record — the SILENT SWITCH mutes web playback.
+         CRN-37: speakReply now ALWAYS runs (it attaches the persistent
+         ▶ hear it button); the 🔊 toggle only gates AUTO-play inside. */
+      speakReply(finalText, doneBubble);
     }
     else if(channel==='ai:error'){
       if(payload.requestId!==streamReqId) return;
@@ -893,7 +896,7 @@
      speaking=false synchronously first, so this never double-fires. */
   function voiceTruthCheck(){
     if(!speaking||!speakAudio||!speakAudio.paused) return;
-    if(speakUrl){ URL.revokeObjectURL(speakUrl); speakUrl=null; }
+    speakUrl=null; /* URL lives for the session (CRN-37): replay must survive */
     speakAudio=null;
     settleSpeech();
     diag('truth','element paused mid-claim — iOS interruption settled');
@@ -904,7 +907,7 @@
     try{ if(spkSrc){ spkSrc.onended=null; spkSrc.stop(); } }catch(e){}
     spkSrc=null;
     try{ if(speakAudio){ speakAudio.pause(); speakAudio.currentTime=0; } }catch(e){}
-    if(speakUrl){ URL.revokeObjectURL(speakUrl); speakUrl=null; }
+    speakUrl=null; /* no revoke (CRN-37): the reply's URL must survive for replay */
     speakAudio=null; speaking=false;
     PortalOrb.setState(streamReqId?'thinking':'idle');
     refreshComposer();
@@ -1074,8 +1077,36 @@
       setTimeout(go, 190);
     } else { go(); }
   }
-  function speakReply(text){
-    if(speaking||!text) return;
+  /* CRN-37 Oscar parity: the persistent ▶ hear it button. Oscar's Trash Talk
+     design is the better one (director 2027-01-01): the button NEVER leaves
+     the reply; tap = play/replay from the top. The portal's old one-shot
+     bubble removed itself on tap — inferior, retired. Blob URLs live for the
+     session (bounded by reply count, Oscar parity): revokes are gone so a
+     replay can never die mid-store. */
+  function attachReplayBtn(bubble, url){
+    if(!bubble) return;
+    var b=document.createElement('button');
+    b.textContent='\u25b6 hear it';
+    b.style.cssText='margin-top:7px;padding:7px 14px;border-radius:9px;'+
+      'border:1px solid var(--accent-dim);background:color-mix(in srgb,var(--accent) 18%,transparent);'+
+      'color:var(--accent-bright);font-weight:700;letter-spacing:.06em';
+    b.onclick=function(){
+      /* pause whatever plays WITHOUT revoking its URL (replay must survive);
+         tap again = restart from the top (Oscar contract). */
+      try{ if(speakAudio){ speakAudio.onended=null; speakAudio.pause(); } }catch(e){}
+      var a=new Audio(url); a.volume=1.0;
+      speakAudio=a; speakUrl=null;
+      speaking=true; refreshComposer(); PortalOrb.setState('speaking');
+      a.addEventListener('pause',voiceTruthCheck); /* CRN-36 truth-check rides replays */
+      a.onended=a.onerror=function(){ if(speakAudio===a){ speakAudio=null; settleSpeech(); } };
+      var p=a.play();
+      if(p&&p.catch) p.catch(function(){ settleSpeech(); toast('Still silent — check the silent switch and media volume.'); });
+    };
+    bubble.appendChild(b);
+    scrollDown();
+  }
+  function speakReply(text, bubble){
+    if(!text) return;
     /* 120s headroom: cosyvoice cold-boots its model on first synthesize
        (Alan's Sasha-voice flip test, 2026-12-25) — the old 30s cap would
        false-timeout the very first try. */
@@ -1091,23 +1122,25 @@
          for reference — do NOT route playback back through it. */
       var nz=wavPeakScale(arr, NORM_TARGET);
       diag('decoded','peak='+nz.peak.toFixed(3)+(nz.skipped?' pass-through':(' gain='+nz.gain.toFixed(2)+' target='+NORM_TARGET)));
-      speaking=true; PortalOrb.setState('speaking'); refreshComposer();
       var elUrl=URL.createObjectURL(new Blob([nz.bytes],{type:'audio/wav'}));
+      /* CRN-37: the persistent button rides EVERY reply, muted or not. */
+      attachReplayBtn(bubble, elUrl);
+      if(!speakLast) return; /* 🔊 off: button only, no auto-play */
+      speaking=true; PortalOrb.setState('speaking'); refreshComposer();
       speakAudio=new Audio(elUrl); speakUrl=elUrl;
       speakAudio.addEventListener('pause',voiceTruthCheck); /* CRN-36: interrupted != ended */
       speakAudio.onended=speakAudio.onerror=function(){
-        if(speakUrl){ URL.revokeObjectURL(speakUrl); speakUrl=null; }
         speakAudio=null; settleSpeech(); diag('settled','element ended');
       };
       var elp=speakAudio.play();
       diag('started','element autoplay (pass 8)');
       if(elp&&elp.catch) elp.catch(function(){
-        /* autoplay refused even with the anchor: the bubble IS the gesture */
+        /* autoplay refused even with the anchor: the persistent ▶ IS the
+           gesture (already attached above) — no self-removing bubble needed. */
         if(!speaking) return;
         settleSpeech();
         diag('fallback','el autoplay refused');
-        playBubbleFallback(nz.bytes,'audio/wav');
-        toast('Auto-play refused — tap ▶ under her reply. (element path, still loud)');
+        toast('Auto-play refused — tap ▶ hear it under her reply.');
       });
     }).catch(function(e){ toast('Speak: '+(e.message||'failed')); });
   }
