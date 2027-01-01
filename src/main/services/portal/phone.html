@@ -737,7 +737,7 @@
     }).catch(function(){});
   }
   document.addEventListener('visibilitychange',function(){
-    if(document.visibilityState==='visible') requestWakeLock();
+    if(document.visibilityState==='visible'){ requestWakeLock(); voiceTruthCheck(); }
   });
 
   /* ── composer ── */
@@ -884,6 +884,20 @@
     PortalOrb.setState(streamReqId?'thinking':'idle');
     refreshComposer();
   }
+  /* CRN-36 TRUTH-CHECK (the Oscar-page disease, portal edition): iOS does NOT
+     fire `ended` when audio is INTERRUPTED (call, silent switch, screen lock,
+     audio-focus loss) — a `speaking` flag that trusts only ended/error stays
+     true forever and the composer sits on a phantom STOP with Send hidden.
+     The element's own .paused is always truthful: if we claim to speak but
+     the element is paused, we were interrupted → settle. User-stops flip
+     speaking=false synchronously first, so this never double-fires. */
+  function voiceTruthCheck(){
+    if(!speaking||!speakAudio||!speakAudio.paused) return;
+    if(speakUrl){ URL.revokeObjectURL(speakUrl); speakUrl=null; }
+    speakAudio=null;
+    settleSpeech();
+    diag('truth','element paused mid-claim — iOS interruption settled');
+  }
   function stopSpeaking(){
     if(!spkSrc&&!speakAudio&&!speaking) return;
     diag('stop', spkSrc?'buffer-source':'audio-element');
@@ -957,6 +971,7 @@
     var url=URL.createObjectURL(new Blob([arr],{type:mime||'audio/wav'}));
     speakAudio=new Audio(url); speakUrl=url;
     speaking=true; refreshComposer();
+    speakAudio.addEventListener('pause',voiceTruthCheck); /* CRN-36: interrupted != ended */
     speakAudio.onended=speakAudio.onerror=function(){
       if(speakUrl){ URL.revokeObjectURL(speakUrl); speakUrl=null; }
       speakAudio=null; settleSpeech();
@@ -1079,6 +1094,7 @@
       speaking=true; PortalOrb.setState('speaking'); refreshComposer();
       var elUrl=URL.createObjectURL(new Blob([nz.bytes],{type:'audio/wav'}));
       speakAudio=new Audio(elUrl); speakUrl=elUrl;
+      speakAudio.addEventListener('pause',voiceTruthCheck); /* CRN-36: interrupted != ended */
       speakAudio.onended=speakAudio.onerror=function(){
         if(speakUrl){ URL.revokeObjectURL(speakUrl); speakUrl=null; }
         speakAudio=null; settleSpeech(); diag('settled','element ended');
