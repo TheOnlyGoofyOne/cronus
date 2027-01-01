@@ -110,7 +110,7 @@ function reportSession(s) {
   const recons = rounds.map((r) => r.recon).filter((n) => typeof n === 'number')
   if (recons.length) {
     const mean = Math.round(recons.reduce((a, b) => a + b, 0) / recons.length)
-    const max = recons.reduce((a, b) => Math.abs(a) > Math.abs(b) ? a : b)
+    const max = recons.reduce((a, b) => (a > b ? a : b))
     const min = recons.reduce((a, b) => a < b ? a : b)
     console.log(`\nRECONCILIATION: mean Δ ${mean}, range [${min}, ${max}] over ${recons.length} rounds`)
     console.log('  wire >> composition = something unaccounted rides; wire << composition = something dropped')
