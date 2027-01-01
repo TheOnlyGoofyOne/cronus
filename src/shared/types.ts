@@ -73,6 +73,15 @@ export interface ChatMessage {
    *  this row says WHERE it was shown). Empty content, never sent to the
    *  model (the empty-content filter drops it). */
   card?: import('./tools').CardEnvelope
+  /** CRN-39: a persisted tool round — the calls the assistant made (with the
+   *  round's narration as content). Mapped back by MemoryService.history()
+   *  so the recent past rides the wire after a reload; the renderer turns
+   *  these into display tool lines and never sends them as plain text. */
+  toolCalls?: import('./tools').ToolCall[]
+  /** CRN-39: the results of a persisted tool round (already capped at the
+   *  tool layer by capToolResult — oversized middles spill to a file whose
+   *  path is stamped in the marker). */
+  toolResults?: import('./tools').ToolOutcome[]
 }
 
 /** law 4's locked one-liner — the compaction notice's visible text. Shared

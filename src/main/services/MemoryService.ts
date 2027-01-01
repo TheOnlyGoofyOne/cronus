@@ -8,6 +8,7 @@ import type {
   MemoryItem,
   ProjectFolderMeta
 } from '@shared/types'
+import type { ToolCall, ToolOutcome } from '@shared/tools'
 import { COMPACT_NOTICE } from '@shared/types'
 import { decryptText, encryptText } from './secureText'
 import { dataHome, cronusRoot } from './dataPaths'
@@ -183,6 +184,25 @@ export class MemoryService {
             ...(payload.archivePath ? { handoffPath: payload.archivePath } : {})
           }
         }
+        // CRN-39: a persisted tool round — calls (with the round's narration)
+        // and results map back to structured rows so the recent past rides
+        // the wire and renders as tool lines after a reload
+        if (r.role === 'toolcall') {
+          try {
+            const p = JSON.parse(decryptText(r.content)) as { text?: string; calls?: ToolCall[] }
+            return { role: 'assistant' as const, content: p.text ?? '', toolCalls: p.calls ?? [] }
+          } catch {
+            return null // corrupt tool row — dropped, filtered below
+          }
+        }
+        if (r.role === 'toolresult') {
+          try {
+            const p = JSON.parse(decryptText(r.content)) as { results?: ToolOutcome[] }
+            return { role: 'assistant' as const, content: '', toolResults: p.results ?? [] }
+          } catch {
+            return null
+          }
+        }
         // CRN-9 M1: a persisted show_card — mapped back to its envelope so the
         // visual card survives reloads AT ITS POSITION in the transcript
         if (r.role === 'card') {
@@ -239,6 +259,37 @@ export class MemoryService {
       return
     }
     this.json.messages.push({ role, content, ...(usage ? { usage } : {}) })
+    this.persistJson()
+  }
+
+  /** CRN-39: persist one tool round VERBATIM — the calls (with the round's
+   *  narration text) and their results — so the recent past survives the
+   *  turn boundary. Two rows per round ('toolcall' + 'toolresult'), both
+   *  encrypted like every other content column. Results arrive already
+   *  capped at the tool layer (capToolResult); storage stays dumb. */
+  appendToolRound(text: string, calls: ToolCall[], results: ToolOutcome[]): void {
+    if (!calls.length) return
+    const callPayload = JSON.stringify({
+      text,
+      calls: calls.map((c) => ({ id: c.id, name: c.name, args: c.args }))
+    })
+    const resultPayload = JSON.stringify({
+      results: results.map((r) => ({ id: r.id, name: r.name, result: r.result, ...(r.isError ? { isError: true } : {}) }))
+    })
+    if (this.db) {
+      const now = new Date().toISOString()
+      const ins = this.db.prepare(
+        'INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)'
+      )
+      ins.run(this.conversationId, 'toolcall', encryptText(callPayload), now)
+      if (results.length) ins.run(this.conversationId, 'toolresult', encryptText(resultPayload), now)
+      this.db
+        .prepare('UPDATE conversations SET updated_at = ? WHERE id = ?')
+        .run(now, this.conversationId)
+      return
+    }
+    this.json.messages.push({ role: 'assistant', content: text, toolCalls: calls })
+    if (results.length) this.json.messages.push({ role: 'assistant', content: '', toolResults: results })
     this.persistJson()
   }
 

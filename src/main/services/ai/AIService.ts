@@ -12,6 +12,7 @@ import {
 } from '@shared/ipc'
 import type {
   Attachment,
+  ChatMessage,
   ChatRequest,
   CompactMessage,
   CompactResult,
@@ -36,6 +37,7 @@ import type { SettingsService } from '../SettingsService'
 import type { ToolRegistry, ToolExecContext } from '../tools/ToolRegistry'
 import type { MemoryService } from '../MemoryService'
 import { skillNames } from '../skills/skillsPaths'
+import { dataHome } from '../dataPaths'
 import type { McpClientService } from '../mcp/McpClientService'
 import type { UsageLedgerService } from '../UsageLedgerService'
 import {
@@ -86,44 +88,75 @@ const WINDOW_COMPACT_MAX_ATTEMPTS = 2
 const estimateMsgTokens = (content: string | undefined): number =>
   Math.ceil((content?.length ?? 0) / 4)
 
-type PlainAgentMessage = Extract<
-  AgentMessage,
-  { role: 'user' | 'assistant' | 'system' }
->
+/** CRN-39: ChatMessage → AgentMessage — persisted tool structures become the
+ *  wire's tool roles (assistant-tools / tool-results); everything else rides
+ *  plain. */
+function toAgentMessage(m: ChatMessage): AgentMessage {
+  if (m.toolCalls?.length) return { role: 'assistant-tools', text: m.content, calls: m.toolCalls }
+  if (m.toolResults?.length) return { role: 'tool-results', results: m.toolResults }
+  return { role: m.role, content: m.content, ...(m.attachments ? { attachments: m.attachments } : {}) }
+}
 
-/** walk backwards from the newest message, keeping newest-first while it fits
- *  the budget (always keeps at least the newest message) — the AIService twin
- *  of the renderer's budgetTrim, same house estimator (+8 wire overhead) */
-function windowBudgetTrim(messages: PlainAgentMessage[], budget: number): PlainAgentMessage[] {
-  const kept: PlainAgentMessage[] = []
-  let used = 0
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i]
-    const cost = estimateMsgTokens(m.content) + 8
-    if (used + cost > budget && kept.length > 0) break
-    kept.unshift(m)
-    used += cost
+/** CRN-39: project an evicted unit into summarizer text. Tool payloads are
+ *  projected head+tail (OpenClaw's 2K rule) — the summarizer needs the
+ *  facts, not the megabytes. */
+function unitToCompactMessage(unit: AgentMessage[]): CompactMessage | null {
+  const parts: string[] = []
+  let role: 'user' | 'assistant' = 'assistant'
+  for (const m of unit) {
+    if (m.role === 'assistant-tools') {
+      if (m.text.trim()) parts.push(m.text.trim())
+      for (const c of m.calls) parts.push(`[call ${c.name}(${JSON.stringify(c.args).slice(0, 500)})]`)
+    } else if (m.role === 'tool-results') {
+      for (const r of m.results) {
+        const body =
+          r.result.length > 2000
+            ? r.result.slice(0, 1400) + '\n…[projected]…\n' + r.result.slice(-400)
+            : r.result
+        parts.push(`[tool result ${r.name}${r.isError ? ' (error)' : ''}]: ${body}`)
+      }
+    } else {
+      if (m.role === 'user') role = 'user'
+      if (m.content.trim()) parts.push(m.content.trim())
+    }
   }
-  return kept
+  const content = parts.join('\n')
+  if (!content) return null
+  return { role, content }
 }
 
 /** COMPACT-6 (knob 1, per-turn cost): one heavy tool result must not be able
  *  to balloon the context window. Keep head + tail, mark the middle trimmed.
- *  16,000 chars ≈ 4K tokens on the house estimator (chars/4).
  *  2026-12-29 (Baby Sasha Notes incident): the marker was a polite note and
  *  the model read a trimmed 145-ticket index as "zero tickets" and
  *  confabulated a whole fake board. The marker now COMMANDS re-filtering —
- *  absence in a trimmed payload must never be reported as absence in reality. */
-const TOOL_RESULT_CAP = 16_000
-const TOOL_RESULT_HEAD = 6_000
-const TOOL_RESULT_TAIL = 2_000
+ *  absence in a trimmed payload must never be reported as absence in reality.
+ *  CRN-39 (2027-01-01, director ruling — Bionic + OpenClaw evidence): cap
+ *  raised 16K→50K (Bionic's proven storage ceiling) and the trimmed middle
+ *  now SPILLS to a file with its path stamped in the marker (Bionic's
+ *  offload stub / OpenClaw's bound+spill) — the full output stays
+ *  re-fetchable, never destroyed. */
+const TOOL_RESULT_CAP = 50_000
+const TOOL_RESULT_HEAD = 38_000
+const TOOL_RESULT_TAIL = 6_000
 
-function capToolResult(result: string): string {
+function capToolResult(result: string, callId?: string): string {
   if (result.length <= TOOL_RESULT_CAP) return result
   const dropped = result.length - TOOL_RESULT_HEAD - TOOL_RESULT_TAIL
+  let spillNote = ''
+  try {
+    const dir = join(dataHome(), 'tool-spill')
+    mkdirSync(dir, { recursive: true })
+    const safe = (callId ?? `call-${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_')
+    const path = join(dir, `${Date.now()}-${safe}.txt`)
+    writeFileSync(path, result, 'utf-8')
+    spillNote = `\nFULL OUTPUT SAVED TO: ${path} — read that file if you need the omitted middle.\n`
+  } catch {
+    /* spill is a courtesy, never a turn-killer */
+  }
   return (
     result.slice(0, TOOL_RESULT_HEAD) +
-    `\n\n[TRIMMED MIDDLE: ${dropped} chars omitted. The omitted part may contain the answer you need — NEVER conclude "empty", "none", or "does not exist" from this payload alone. Re-call the tool with a narrower filter (projectId, query, status) to get the part you need, or tell the user the result was too large and you narrowed it.]\n\n` +
+    `\n\n[TRIMMED MIDDLE: ${dropped} chars omitted.${spillNote} The omitted part may contain the answer you need — NEVER conclude "empty", "none", or "does not exist" from this payload alone. Re-call the tool with a narrower filter (projectId, query, status) to get the part you need, or tell the user the result was too large and you narrowed it.]\n\n` +
     result.slice(result.length - TOOL_RESULT_TAIL)
   )
 }
@@ -416,7 +449,9 @@ export class AIService {
 
     // UNIFY WINDOWS (step 4.5): window policy at the chokepoint — no surface
     // can ride an unbounded array into the provider (see enforceWindowPolicy)
-    const messages: AgentMessage[] = await this.enforceWindowPolicy([...req.messages])
+    // CRN-39: the wire is rebuilt from the session record — persisted tool
+    // rounds interleave at their positions (the recent past rides verbatim)
+    const messages: AgentMessage[] = await this.enforceWindowPolicy(this.interleaveToolHistory(req.messages))
     // Reply language = the language of the user's LATEST message: Devanagari →
     // Hindi, otherwise English. PURELY message-based so an English query always
     // gets an English reply (even mid-conversation after Hindi turns, and
@@ -731,15 +766,24 @@ export class AIService {
         }
         if (calls.some((c) => c.name === 'research')) researchUsed = true
 
+        const roundText = fullText.slice(textBefore.length)
         messages.push({
           role: 'assistant-tools',
-          text: fullText.slice(textBefore.length),
+          text: roundText,
           calls
         })
         turnToolRan = true
         const results = await this.executeCalls(calls, execCtx)
         // COMPACT-6: cap heavy tool results before they ride the history
-        for (const r of results) r.result = capToolResult(r.result)
+        for (const r of results) r.result = capToolResult(r.result, r.id)
+        // CRN-39: persist this round VERBATIM (clean, pre-nudge) so the
+        // recent past survives the turn boundary — the guillotine fix.
+        // A persistence failure must never break the turn.
+        try {
+          this.memory.appendToolRound(roundText, calls, results)
+        } catch (err) {
+          console.warn('[crn-39] tool round persistence failed:', err)
+        }
         // A failure is a tool exception OR a command that exited non-zero —
         // run_command/terminal_run return a failed command's output as a
         // "successful" tool result, so isError alone misses build/test errors.
@@ -841,64 +885,147 @@ export class AIService {
    * every turn and gets measured, trimmed and summarized instead of riding
    * unbounded into the model. Law 2 (summary + verbatim tail) and law 5
    * (anti-thrash: after WINDOW_COMPACT_MAX_ATTEMPTS failures, plain trims
-   * only) are enforced here too. Tool-loop messages (assistant-tools /
-   * tool-results) are never split — the policy only enforces on plain chat
-   * arrays. Renderer-side trim removal is a deliberate follow-up, not part
-   * of this step (one variable per edit).
+   * only) are enforced here too.
+   * CRN-39: the policy is now PAIR-AWARE. Tool rounds are atomic units —
+   * assistant-tools + the tool-results that follow ride or fall together, a
+   * cut NEVER splits a call from its result (OpenClaw's pairing law). Costs
+   * count the full tool payloads; evicted units reach the summarizer as
+   * projected text (unitToCompactMessage), never as megabytes.
    */
   private async enforceWindowPolicy(messages: AgentMessage[]): Promise<AgentMessage[]> {
-    const plain = messages.filter(
-      (m): m is PlainAgentMessage => m.role === 'user' || m.role === 'assistant' || m.role === 'system'
-    )
-    // arrays carrying tool-loop structure are mid-turn reconstructions —
-    // trimming could split a call from its results; leave them alone
-    if (plain.length !== messages.length) return messages
-
-    const total = plain.reduce((sum, m) => sum + estimateMsgTokens(m.content) + 8, 0)
+    // group into atomic units: [assistant-tools, tool-results...] is one
+    const units: AgentMessage[][] = []
+    for (const m of messages) {
+      const last = units[units.length - 1]
+      if (
+        m.role === 'tool-results' &&
+        last &&
+        ((last.length === 1 && last[0].role === 'assistant-tools') ||
+          last[last.length - 1].role === 'tool-results')
+      ) {
+        last.push(m)
+      } else {
+        units.push([m])
+      }
+    }
+    const unitCost = (u: AgentMessage[]): number => {
+      let c = 0
+      for (const m of u) {
+        if (m.role === 'assistant-tools') {
+          c += estimateMsgTokens(m.text) + 8
+          for (const call of m.calls) {
+            c += estimateMsgTokens(call.name) + estimateMsgTokens(JSON.stringify(call.args)) + 8
+          }
+        } else if (m.role === 'tool-results') {
+          for (const r of m.results) c += estimateMsgTokens(r.name) + estimateMsgTokens(r.result) + 8
+        } else {
+          c += estimateMsgTokens(m.content) + 8
+        }
+      }
+      return c
+    }
     const s = this.settings.get()
     const lib = s.modelLibrary
     const libModel = lib?.activeModelId
       ? lib.models.find((m) => m.id === lib.activeModelId)
       : undefined
     const windowTokens = libModel && libModel.contextWindow > 0 ? libModel.contextWindow : 0
+    const total = units.reduce((sum, u) => sum + unitCost(u), 0)
 
     if (windowTokens <= 0) {
-      // window still unknown (fresh app, no receipt) — legacy safety slice
-      return plain.length > WINDOW_FALLBACK_SLICE
-        ? plain.slice(-WINDOW_FALLBACK_SLICE)
-        : messages
+      // window still unknown (fresh app, no receipt) — legacy safety slice,
+      // taken in WHOLE units so pairs never split
+      if (units.length <= WINDOW_FALLBACK_SLICE) return messages
+      const kept: AgentMessage[] = []
+      for (const u of units.slice(units.length - WINDOW_FALLBACK_SLICE)) kept.push(...u)
+      return kept
     }
 
     const { budget, keep } = compactBudgets(windowTokens)
     if (total <= budget) return messages
 
-    // law 2: newest messages that fit the keep budget ride verbatim; the older
+    // law 2: newest units that fit the keep budget ride verbatim; the older
     // rest is summarized into the session record (compactConversation also
     // writes the handoff archive + compaction notice)
-    const tail = windowBudgetTrim(plain, Math.min(budget, keep))
-    const evicted = plain.slice(0, plain.length - tail.length)
+    const keepBudget = Math.min(budget, keep)
+    const tailUnits: AgentMessage[][] = []
+    let used = 0
+    for (let i = units.length - 1; i >= 0; i--) {
+      const c = unitCost(units[i])
+      if (used + c > keepBudget && tailUnits.length > 0) break
+      tailUnits.unshift(units[i])
+      used += c
+    }
+    const evicted = units.slice(0, units.length - tailUnits.length)
     // eslint-disable-next-line no-console
     console.info(
       `[window-policy] over budget ~${total}/${budget} tokens (window ${windowTokens}) — ` +
-        `summarizing ${evicted.length} messages, keeping ${tail.length} verbatim`
+        `summarizing ${evicted.length} units, keeping ${tailUnits.length} verbatim`
     )
 
+    const flatTail: AgentMessage[] = []
+    for (const u of tailUnits) flatTail.push(...u)
+
     if (this.windowCompactFailures >= WINDOW_COMPACT_MAX_ATTEMPTS) {
-      // law 5 anti-thrash: the summarizer keeps failing — plain trim only
-      return windowBudgetTrim(plain, budget)
+      // law 5 anti-thrash: the summarizer keeps failing — plain unit trim only
+      return flatTail
     }
     const res = await this.compactConversation(
       evicted
-        .filter((m) => m.content.trim())
-        .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
+        .map(unitToCompactMessage)
+        .filter((m): m is CompactMessage => m !== null && m.content.trim().length > 0)
     )
     if (res.ok) {
       this.windowCompactFailures = 0
-      return tail
+      return flatTail
     }
     this.windowCompactFailures += 1
     console.error(`[window-policy] summarizer failed: ${res.error ?? 'unknown'} — plain trim`)
-    return windowBudgetTrim(plain, budget)
+    return flatTail
+  }
+
+  /** CRN-39: rebuild the wire with the persisted recent past. The renderer
+   *  (desktop AND portal) sends plain chat rows; the tool rounds live in the
+   *  session record. Walk both in order — every request row that matches a
+   *  stored row drags ITS OWN tool rows along at its position. Rows the
+   *  client trimmed never match, so their tools never ride (law 2: storage
+   *  is never trimmed — only travel). A compaction marker in storage resets
+   *  the attach pool. Unmatched request rows pass through as-is. */
+  private interleaveToolHistory(reqMessages: ChatMessage[]): AgentMessage[] {
+    const hist = this.memory.history()
+    type Row = { msg: ChatMessage; tools: ChatMessage[] }
+    const rows: Row[] = []
+    for (const m of hist) {
+      if (m.toolCalls || m.toolResults) {
+        // a tool round rides AFTER the plain row that triggered it (its
+        // user message) — the wire order stays call→result→reply
+        if (rows.length) rows[rows.length - 1].tools.push(m)
+        continue
+      }
+      if (m.notice || m.card) continue // markers/visuals never match request rows
+      rows.push({ msg: m, tools: [] })
+    }
+    const out: AgentMessage[] = []
+    let hi = 0
+    for (const r of reqMessages) {
+      // advance to the matching stored row; client-trimmed rows are skipped
+      // and their tool rows never ride
+      while (
+        hi < rows.length &&
+        !(rows[hi].msg.role === r.role && rows[hi].msg.content === r.content)
+      ) {
+        hi++
+      }
+      if (hi < rows.length) {
+        const row = rows[hi]
+        hi++
+        out.push(toAgentMessage(row.msg))
+        for (const t of row.tools) out.push(toAgentMessage(t))
+      } else {
+        out.push(toAgentMessage(r))
+      }
+    }
+    return out
   }
 
   abort(requestId: string): void {
@@ -959,7 +1086,14 @@ export class AIService {
       return { ok: false, error: 'no active brain — add a model in Settings → Intelligence' }
     const provider = this.provider
     const prior = this.memory.getSummary()
-    const transcript = clean.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n\n')
+    let transcript = clean.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n\n')
+    // CRN-39 (OpenClaw law): bound the summarizer's input — 160K chars with
+    // head+tail sampling; a fat tool-payload excerpt must not blow the
+    // summarizer's own window
+    if (transcript.length > 160_000) {
+      const omitted = transcript.length - 156_000
+      transcript = `${transcript.slice(0, 120_000)}\n\n[… ${omitted} chars of middle omitted — sampled head+tail …]\n\n${transcript.slice(-36_000)}`
+    }
     const system = [
       'You are a compaction engine for a coding assistant. Summarize the conversation excerpt below so the assistant can continue seamlessly with only this summary plus the most recent messages.',
       prior
@@ -997,8 +1131,12 @@ export class AIService {
     }
     const ci = out.lastIndexOf('</think>') // strip reasoning models' scratchpad
     if (ci >= 0) out = out.slice(ci + 8)
-    const summary = out.trim()
-    if (!summary) return { ok: false, error: 'summarizer returned empty output' }
+    const rawSummary = out.trim()
+    if (!rawSummary) return { ok: false, error: 'summarizer returned empty output' }
+    // CRN-39 (OpenClaw recovery law): the handoff ends by telling the
+    // receiving agent how to get exact details back — do NOT guess. Pairs
+    // with the tool-spill stubs: full oversized outputs stay on disk.
+    const summary = `${rawSummary}\n\nRECOVERY: details lost to compaction are re-fetchable — re-read the files, re-call the tools (full oversized outputs spill to the tool-spill folder, paths stamped in the trim markers), or ask the user. Do NOT guess or recite from memory alone.`
     let archivePath: string | undefined
     try {
       // saveSummary also exports the plaintext handoff file; an archive
@@ -1357,7 +1495,7 @@ export class AIService {
         messages.push({ role: 'assistant-tools', text: roundText, calls })
         const results = await this.executeCalls(calls, execCtx, role)
         // COMPACT-6: same per-turn cost cap inside the sub-agent loop
-        for (const r of results) r.result = capToolResult(r.result)
+        for (const r of results) r.result = capToolResult(r.result, r.id)
         this.pushResultsWithImages(messages, results)
       }
       this.sendAgentEvent(win, { requestId, agentId, role, status: 'done', task })

@@ -155,6 +155,44 @@ function budgetTrim(messages: UIMessage[], budget: number): { kept: ChatMessage[
   return { kept, used }
 }
 
+/** CRN-39: persisted tool rounds become display rows — the narration bubble
+ *  (EPHEMERAL: the wire rebuild re-adds it as structured assistant-tools
+ *  from storage, so it must not ride again as plain text) plus one tool
+ *  line per call/result. Everything else passes through. */
+function toUiRows(list: ChatMessage[]): UIMessage[] {
+  const rows: UIMessage[] = []
+  for (const m of list) {
+    if (m.toolCalls?.length) {
+      if (m.content.trim()) rows.push({ ...m, id: nextId(), ephemeral: true })
+      for (const c of m.toolCalls) {
+        rows.push({
+          id: nextId(),
+          role: 'assistant',
+          content: '',
+          tool: { callId: c.id, name: c.name, status: 'ok', summary: c.name }
+        })
+      }
+    } else if (m.toolResults?.length) {
+      for (const r of m.toolResults) {
+        rows.push({
+          id: nextId(),
+          role: 'assistant',
+          content: '',
+          tool: {
+            callId: r.id,
+            name: r.name,
+            status: r.isError ? 'error' : 'ok',
+            summary: r.result.slice(0, 160).replace(/\s+/g, ' ')
+          }
+        })
+      }
+    } else {
+      rows.push({ ...m, id: nextId() })
+    }
+  }
+  return rows
+}
+
 interface AssistantStore {
   state: AssistantState
   messages: UIMessage[]
@@ -308,7 +346,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     void window.cronus.history.get().then((history) => {
       if (history.length && get().messages.length === 0) {
         set({
-          messages: history.map((m) => ({ ...m, id: nextId() }))
+          messages: toUiRows(history)
         })
       }
     })
@@ -558,7 +596,15 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     const candidates = get()
       .messages.filter(
         (m) =>
-          !m.error && !m.tool && !m.ephemeral && !m.notice && (m.content !== '' || m.attachments?.length)
+          !m.error &&
+          !m.tool &&
+          !m.ephemeral &&
+          !m.notice &&
+          // CRN-39: tool structures never ride as plain text — the main
+          // process rebuilds them from the session record at the wire
+          !m.toolCalls &&
+          !m.toolResults &&
+          (m.content !== '' || m.attachments?.length)
       )
     // COMPACT-1 + MODEL-1f: token-budget trim. Window = the ACTIVE library
     // model's context window (switching brains recalculates immediately);
@@ -742,7 +788,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     const history = await window.cronus.sessions.switch(id)
     set({
       currentSessionId: id,
-      messages: history.map((m) => ({ ...m, id: nextId() })),
+      messages: toUiRows(history),
       compactFailures: 0,
       sessionReasoning: null
     })
@@ -756,7 +802,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     if (wasCurrent) {
       set({
         currentSessionId: activeId,
-        messages: messages.map((m) => ({ ...m, id: nextId() })),
+        messages: toUiRows(messages),
         compactFailures: 0
       })
     }
@@ -795,7 +841,7 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       get().interrupt()
       set({
         currentSessionId: activeId,
-        messages: messages.map((m) => ({ ...m, id: nextId() })),
+        messages: toUiRows(messages),
         compactFailures: 0
       })
     }
