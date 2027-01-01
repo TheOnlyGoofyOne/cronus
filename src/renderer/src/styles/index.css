@@ -80,13 +80,15 @@ body {
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-/* Expanded chat dock variant — Alan 2026-12-30: window surface fully
-   transparent (0 tint, no blur) so the orb reads clean; readability comes
-   from the message bubbles themselves. */
+/* Expanded chat dock variant — history: 2026-12-30 Alan ruled it fully
+   transparent (0 tint, no blur); 2026-12-31 he reversed that — the orb
+   reading through at 100% is too distracting. Settled dial 2026-12-31:
+   10% house-dark tint + light 8px blur — orb reads as soft ambient glow,
+   conversation stays foreground. Dial lives right here. */
 .glass-thin {
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  background: color-mix(in srgb, var(--bg-elevated) 10%, transparent);
+  backdrop-filter: blur(8px) saturate(120%);
+  -webkit-backdrop-filter: blur(8px) saturate(120%);
 }
 
 /* Strip variant — header/brain-row/composer bars inside the fully-clear
