@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS tickets (
   description  TEXT NOT NULL DEFAULT '',     -- concise pointer text, never the wiki
   doc_path     TEXT NOT NULL DEFAULT '',     -- folder-relative detail doc, e.g. CRN-18-eunomia-build-plan.md
   external_id  TEXT,                         -- legacy board id, historical only
+  archived     INTEGER NOT NULL DEFAULT 0,   -- CRN-45: archive flag (leaves daily pulls; rows never die)
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL,
   UNIQUE(project_id, number)

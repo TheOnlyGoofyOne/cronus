@@ -21,8 +21,8 @@ interface SqliteDatabase {
  * build record — receipts land in the SAME session they happen (the
  * Ticket-Sync Law, extended from board to database). Shares
  * databases\eunomia.db with the standalone MCP server via WAL; the SQL here
- * mirrors mcp\eunomia\server.mjs verb for verb (few verbs, many
- * skills — digest + receipt are the whole in-process surface).
+ * mirrors mcp\eunomia\server.mjs verb for verb (CRN-45 full surface —
+ * both doors expose the identical five verbs, same schemas, same errors).
  */
 export class EunomiaService {
   private db: SqliteDatabase | null = null
@@ -42,6 +42,12 @@ export class EunomiaService {
       } catch {
         /* schema already applied — tables persist across boots */
       }
+      // guarded migration (CRN-45): tickets.archived, additive, idempotent —
+      // fresh DBs get the column from schema.sql; existing DBs get it here
+      const cols = db.prepare('PRAGMA table_info(tickets)').all() as Row[]
+      if (!cols.some((c) => String(c.name) === 'archived')) {
+        db.exec('ALTER TABLE tickets ADD COLUMN archived INTEGER NOT NULL DEFAULT 0')
+      }
       this.db = db
       console.log('[eunomia] node:sqlite active, house of record open')
     } catch (err) {
@@ -58,11 +64,13 @@ export class EunomiaService {
     return this.q('SELECT * FROM projects WHERE prefix = ?', prefix.toUpperCase())[0]
   }
 
-  /** full project state in one call — rows only, zero doc reads */
+  /** full project state in one call — rows only, zero doc reads.
+   *  CRN-45: archived projects and tickets leave the daily pulls; an
+   *  explicit project lookup still shows its own archived row. */
   digest(project?: string): Row[] {
     const projects: Row[] = project
       ? [this.findProject(project)].filter((p): p is Row => Boolean(p))
-      : this.q('SELECT * FROM projects ORDER BY prefix')
+      : this.q("SELECT * FROM projects WHERE status != 'archived' ORDER BY prefix")
     return projects.map((p) => ({
       project: {
         prefix: p.prefix,
@@ -74,12 +82,12 @@ export class EunomiaService {
       },
       docs: 'six-doc scaffold + ticket docs live in the project folder above',
       tickets: this.q(
-        'SELECT number, title, status, priority, doc_path, created_at, updated_at FROM tickets WHERE project_id = ? ORDER BY number',
+        'SELECT number, title, status, priority, doc_path, created_at, updated_at FROM tickets WHERE project_id = ? AND archived = 0 ORDER BY number',
         p.id
       ),
       openSubtasks: this.q(
         `SELECT COUNT(*) AS n FROM subtasks s JOIN tickets t ON s.ticket_id = t.id
-         WHERE t.project_id = ? AND s.completed = 0`,
+         WHERE t.project_id = ? AND s.completed = 0 AND t.archived = 0`,
         p.id
       )[0].n,
       receiptCount: this.q('SELECT COUNT(*) AS n FROM receipts WHERE project_id = ?', p.id)[0].n,
@@ -129,52 +137,182 @@ export class EunomiaService {
     }
   }
 
-  /** Ticket-Sync on the record side (CRN-18 M2.2): status moves on work
-   *  start, subtasks tick with the verified step. Exact-title subtask match
-   *  only — an ambiguous match is an error, never a guess. */
+  /** Ticket-Sync on the record side (CRN-18 M2.2, CRN-45 full surface):
+   *  status moves on work start, EVERY ticket field is editable, and the
+   *  subtask lifecycle (tick/untick, rename, delete, position-move with
+   *  auto-renumber) runs through exact-title matches only — an ambiguous
+   *  match is an error, never a guess. Mirrors mcp\eunomia\server.mjs
+   *  ticketWrite() verb for verb. */
   ticketWrite(opts: {
     project: string
     ticketNumber: number
+    title?: string
+    description?: string
+    priority?: string
+    docPath?: string
+    position?: number
     status?: string
+    archive?: boolean
+    subtasks?: string[]
     subtaskTitle?: string
     subtaskCompleted?: boolean
-  }): { ok: boolean; error?: string } {
+    subtaskNewTitle?: string
+    subtaskDelete?: boolean
+    subtaskPosition?: number
+  }): { ok: boolean; message?: string; error?: string } {
     try {
       if (!this.db) return { ok: false, error: 'eunomia unavailable' }
       const project = this.findProject(opts.project)
-      if (!project) return { ok: false, error: `no project ${opts.project.toUpperCase()}` }
+      if (!project) return { ok: false, error: `no project ${String(opts.project ?? '').toUpperCase()}` }
       const ticket = this.q(
         'SELECT id FROM tickets WHERE project_id = ? AND number = ?',
         project.id,
         opts.ticketNumber
       )[0]
-      if (!ticket) return { ok: false, error: `no ticket #${opts.ticketNumber} in ${project.prefix}` }
+      if (!ticket)
+        return {
+          ok: false,
+          error: `no ticket #${opts.ticketNumber} in ${project.prefix}. To create one, pass create:true with title.`
+        }
       const ticketId = String(ticket.id)
       const now = new Date().toISOString()
-      if (opts.status) {
-        if (!['todo', 'in_progress', 'done'].includes(opts.status)) {
-          return { ok: false, error: `bad status ${opts.status} — todo | in_progress | done` }
-        }
-        this.db
-          .prepare('UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?')
-          .run(opts.status, now, ticketId)
+      let wrote = false
+
+      // ── ticket field edits (CRN-45: "updated" must never mean "ignored") ──
+      const sets: string[] = []
+      const params: unknown[] = []
+      if (opts.title !== undefined) {
+        const t = String(opts.title).trim()
+        if (!t) return { ok: false, error: 'title cannot be empty — a ticket without a name is a rumour.' }
+        sets.push('title = ?')
+        params.push(t)
       }
-      if (opts.subtaskTitle) {
+      if (opts.description !== undefined) {
+        sets.push('description = ?')
+        params.push(String(opts.description))
+      }
+      if (opts.priority !== undefined) {
+        if (!['low', 'medium', 'high'].includes(opts.priority)) {
+          return { ok: false, error: `bad priority "${opts.priority}" — use low, medium, or high.` }
+        }
+        sets.push('priority = ?')
+        params.push(opts.priority)
+      }
+      if (opts.docPath !== undefined) {
+        sets.push('doc_path = ?')
+        params.push(String(opts.docPath))
+      }
+      if (opts.position !== undefined) {
+        sets.push('position = ?')
+        params.push(Number(opts.position))
+      }
+      if (opts.status !== undefined) {
+        if (!['todo', 'in_progress', 'done'].includes(opts.status)) {
+          return {
+            ok: false,
+            error: `bad status "${opts.status}" — use todo, in_progress, or done. To archive the ticket, pass archive:true.`
+          }
+        }
+        sets.push('status = ?')
+        params.push(opts.status)
+      }
+      if (opts.archive !== undefined) {
+        sets.push('archived = ?')
+        params.push(opts.archive ? 1 : 0)
+      }
+      if (sets.length) {
+        this.db
+          .prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`)
+          .run(...params, now, ticketId)
+        wrote = true
+      }
+
+      // ── subtask batch create (Ticket-Sync: new work gets a box the moment
+      //    it is ruled on — mid-build, not only at birth) ──
+      if (Array.isArray(opts.subtasks) && opts.subtasks.length) {
+        let pos = Number(this.q('SELECT COUNT(*) AS n FROM subtasks WHERE ticket_id = ?', ticketId)[0].n)
+        for (const st of opts.subtasks) {
+          const t = String(st).trim()
+          if (!t) continue
+          this.db
+            .prepare(
+              'INSERT INTO subtasks (id, ticket_id, title, completed, position, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?)'
+            )
+            .run(randomUUID(), ticketId, t, pos, now, now)
+          pos += 1
+          wrote = true
+        }
+      }
+
+      // ── subtask lifecycle by exact title ──
+      if (opts.subtaskTitle !== undefined) {
         const matches = this.q(
-          'SELECT id FROM subtasks WHERE ticket_id = ? AND title = ?',
+          'SELECT id, title FROM subtasks WHERE ticket_id = ? AND title = ?',
           ticketId,
           opts.subtaskTitle
         )
-        if (matches.length === 0) return { ok: false, error: `no subtask titled "${opts.subtaskTitle}" on #${opts.ticketNumber}` }
-        if (matches.length > 1) return { ok: false, error: `"${opts.subtaskTitle}" matches ${matches.length} subtasks — ambiguous, refusing to guess` }
+        if (matches.length === 0)
+          return {
+            ok: false,
+            error: `no subtask titled "${opts.subtaskTitle}" on #${opts.ticketNumber}. To add one, pass a subtasks array with the title.`
+          }
+        if (matches.length > 1)
+          return {
+            ok: false,
+            error: `"${opts.subtaskTitle}" matches ${matches.length} subtasks — ambiguous, refusing to guess.`
+          }
+        const subId = String(matches[0].id)
+        if (opts.subtaskDelete === true) {
+          this.db.prepare('DELETE FROM subtasks WHERE id = ?').run(subId)
+          return { ok: true, message: `Subtask "${opts.subtaskTitle}" deleted from #${opts.ticketNumber}.` }
+        }
+        if (opts.subtaskNewTitle !== undefined) {
+          const nt = String(opts.subtaskNewTitle).trim()
+          if (!nt) return { ok: false, error: 'subtask_new_title cannot be empty.' }
+          const dup = Number(
+            this.q(
+              'SELECT COUNT(*) AS n FROM subtasks WHERE ticket_id = ? AND title = ? AND id != ?',
+              ticketId,
+              nt,
+              subId
+            )[0].n
+          )
+          if (dup > 0)
+            return {
+              ok: false,
+              error: `another subtask is already titled "${nt}" — renaming would create an ambiguity. Refusing.`
+            }
+          this.db
+            .prepare('UPDATE subtasks SET title = ?, updated_at = ? WHERE id = ?')
+            .run(nt, now, subId)
+          return { ok: true, message: `Subtask renamed to "${nt}" on #${opts.ticketNumber}.` }
+        }
+        if (opts.subtaskPosition !== undefined) {
+          if (!this.moveSubtask(ticketId, subId, Number(opts.subtaskPosition))) {
+            return { ok: false, error: `subtask "${opts.subtaskTitle}" vanished mid-move — refusing to guess.` }
+          }
+          return {
+            ok: true,
+            message: `Subtask "${opts.subtaskTitle}" moved to position ${opts.subtaskPosition} (ticket renumbered, no ties).`
+          }
+        }
+        // legacy path: bare tick/untick
         this.db
           .prepare('UPDATE subtasks SET completed = ?, updated_at = ? WHERE id = ?')
-          .run(opts.subtaskCompleted ? 1 : 0, now, String(matches[0].id))
+          .run(opts.subtaskCompleted === false ? 0 : 1, now, subId)
+        return {
+          ok: true,
+          message: `Subtask "${opts.subtaskTitle}" ${opts.subtaskCompleted === false ? 'unticked' : 'ticked'} on #${opts.ticketNumber}.`
+        }
       }
-      if (!opts.status && !opts.subtaskTitle) {
-        return { ok: false, error: 'nothing to write — pass status and/or subtask fields' }
+
+      if (!wrote) {
+        return {
+          ok: false,
+          error: 'nothing to write — eunomia_ticket writes via title/description/priority/doc_path/position/status/archive, a subtasks array, or subtask_title ops. For state use eunomia_digest; for rows use eunomia_bulk.'
+        }
       }
-      return { ok: true }
+      return { ok: true, message: `Ticket #${opts.ticketNumber} updated — every field you passed landed.` }
     } catch (err) {
       console.error('[eunomia] ticket write failed:', err)
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -190,7 +328,7 @@ export class EunomiaService {
     priority?: string
     description?: string
     subtasks?: string[]
-  }): { ok: boolean; number?: number; error?: string } {
+  }): { ok: boolean; number?: number; prefix?: string; born?: number; error?: string } {
     try {
       if (!this.db) return { ok: false, error: 'eunomia unavailable' }
       const project = this.findProject(opts.project)
@@ -210,18 +348,258 @@ export class EunomiaService {
           'INSERT INTO tickets (id, project_id, number, title, status, priority, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )
         .run(ticketId, project.id, number, title, 'todo', priority, opts.description?.trim() ?? '', now, now)
+      let born = 0
+      let pos = Number(this.q('SELECT COUNT(*) AS n FROM subtasks WHERE ticket_id = ?', ticketId)[0].n)
       for (const st of opts.subtasks ?? []) {
         const t = st.trim()
         if (!t) continue
         this.db
-          .prepare('INSERT INTO subtasks (id, ticket_id, title, completed, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)')
-          .run(randomUUID(), ticketId, t, now, now)
+          .prepare(
+            'INSERT INTO subtasks (id, ticket_id, title, completed, position, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?)'
+          )
+          .run(randomUUID(), ticketId, t, pos, now, now)
+        pos += 1
+        born += 1
       }
-      return { ok: true, number }
+      return { ok: true, number, prefix: String(project.prefix), born }
     } catch (err) {
       console.error('[eunomia] ticket create failed:', err)
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+  }
+
+  /** CRN-45 — the ONLY door to project writes: create / edit / archive.
+   *  Archive is a lifecycle flag, not a death: archived projects leave the
+   *  daily pulls; rows never die. Mirrors server.mjs projectWrite(). */
+  projectWrite(opts: {
+    create?: boolean
+    project?: string
+    name?: string
+    folder?: string
+    status?: string
+    archive?: boolean
+  }): string {
+    try {
+      if (!this.db) return 'Eunomia error: eunomia unavailable'
+      if (opts.create === true) {
+        const prefix = String(opts.project ?? '').trim().toUpperCase()
+        if (!prefix) return 'Create needs a project prefix — pass project (the prefix, e.g. CRN) and name.'
+        const name = String(opts.name ?? '').trim()
+        if (!name) return 'Create needs a name — a project without a name is a rumour.'
+        if (this.findProject(prefix)) {
+          return `Project ${prefix} already exists — to edit it, pass project + the fields to change (name, folder, status); to read it, use eunomia_digest.`
+        }
+        const folder = String(opts.folder ?? '').trim() || prefix
+        const ts = new Date().toISOString()
+        this.db
+          .prepare(
+            'INSERT INTO projects (id, prefix, name, folder, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+          )
+          .run(randomUUID(), prefix, name, folder, 'active', ts, ts)
+        return `Project ${prefix} created in the record (folder: ${folder}).`
+      }
+      const project = opts.project ? this.findProject(opts.project) : undefined
+      if (!project) {
+        return `No project with prefix ${opts.project ?? '(none given)'}. To create one, pass create:true with project (prefix) and name.`
+      }
+      const sets: string[] = []
+      const params: unknown[] = []
+      if (opts.name !== undefined) {
+        const n = String(opts.name).trim()
+        if (!n) return 'name cannot be empty.'
+        sets.push('name = ?')
+        params.push(n)
+      }
+      if (opts.folder !== undefined) {
+        const f = String(opts.folder).trim()
+        if (!f) return 'folder cannot be empty.'
+        sets.push('folder = ?')
+        params.push(f)
+      }
+      if (opts.status !== undefined) {
+        if (!['active', 'archived'].includes(opts.status)) {
+          return `Bad status "${opts.status}" — use active or archived. (Archived leaves the daily pulls; rows never die.)`
+        }
+        sets.push('status = ?')
+        params.push(opts.status)
+      }
+      if (opts.archive === true) {
+        sets.push("status = 'archived'")
+      } else if (opts.archive === false) {
+        sets.push("status = 'active'")
+      }
+      if (!sets.length) {
+        return 'eunomia_project writes via name, folder, status, or archive — nothing was given. To create, pass create:true with project + name.'
+      }
+      this.db
+        .prepare(`UPDATE projects SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`)
+        .run(...params, new Date().toISOString(), project.id)
+      return opts.archive === true
+        ? `Project ${project.prefix} archived — it leaves the daily pulls; rows never die.`
+        : `Project ${project.prefix} updated.`
+    } catch (err) {
+      console.error('[eunomia] project write failed:', err)
+      return `Eunomia error: ${err instanceof Error ? err.message : String(err)}`
+    }
+  }
+
+  /** CRN-45 — filtered reads over the record, mirrored verb for verb with
+   *  server.mjs bulk(): table rows, ticket scoping, include_archived, and a
+   *  `query` regex path that REPLACES table (cross-board search, archived
+   *  excluded). Returns the SAME strings the MCP door returns — parity law. */
+  bulk(opts: {
+    table?: string
+    project?: string
+    status?: string
+    completed?: boolean
+    kind?: string
+    ticket?: number
+    includeArchived?: boolean
+    query?: string
+    order?: string
+    limit?: number
+  }): string {
+    try {
+      if (!this.db) return 'Eunomia error: eunomia unavailable'
+      if (opts.query !== undefined && String(opts.query).trim() !== '') return this.search(opts)
+      const project = opts.project ? this.findProject(opts.project) : undefined
+      const limit = Math.min(Math.max(opts.limit ?? 50, 1), 500)
+      const q = (sql: string, ...params: unknown[]): Row[] =>
+        this.db!.prepare(sql).all(...params) as Row[]
+      if (opts.table === 'tickets') {
+        if (!project) return 'Specify an existing project prefix.'
+        const ORDER_CLAUSES: Record<string, string> = {
+          number_asc: 'number ASC',
+          number_desc: 'number DESC',
+          created_asc: 'created_at ASC',
+          created_desc: 'created_at DESC'
+        }
+        if (opts.order !== undefined && !(opts.order in ORDER_CLAUSES)) {
+          return `Bad order "${opts.order}" — use number_asc, number_desc, created_asc, or created_desc.`
+        }
+        const order = (opts.order !== undefined ? ORDER_CLAUSES[opts.order] : undefined) ?? ORDER_CLAUSES.number_asc
+        const includeArchived = opts.includeArchived === true ? 1 : 0
+        const rows = q(
+          `SELECT number, title, status, priority, archived, doc_path, created_at, updated_at FROM tickets
+           WHERE project_id = ? AND (? IS NULL OR status = ?) AND (archived = 0 OR ? = 1) ORDER BY ${order} LIMIT ?`,
+          project.id,
+          opts.status ?? null,
+          opts.status ?? null,
+          includeArchived,
+          limit
+        )
+        return JSON.stringify(rows, null, 1)
+      }
+      if (opts.table === 'subtasks') {
+        if (!project) return 'Specify an existing project prefix.'
+        const ticketNum = typeof opts.ticket === 'number' ? opts.ticket : null
+        const completedParam = opts.completed === undefined ? null : opts.completed ? 1 : 0
+        const rows = q(
+          `SELECT s.id, t.number AS ticket, s.title, s.completed, s.position
+           FROM subtasks s JOIN tickets t ON s.ticket_id = t.id
+           WHERE t.project_id = ? AND (? IS NULL OR s.completed = ?) AND t.archived = 0
+             AND (? IS NULL OR t.number = ?) ORDER BY s.position LIMIT ?`,
+          project.id,
+          completedParam,
+          completedParam,
+          ticketNum,
+          ticketNum,
+          limit
+        )
+        return JSON.stringify(rows, null, 1)
+      }
+      if (opts.table === 'receipts') {
+        if (!project) return 'Specify an existing project prefix.'
+        const ticketNum = typeof opts.ticket === 'number' ? opts.ticket : null
+        const rows = q(
+          `SELECT r.id, r.kind, r.summary, r.created_at, t.number AS ticket
+           FROM receipts r LEFT JOIN tickets t ON r.ticket_id = t.id
+           WHERE r.project_id = ? AND (? IS NULL OR r.kind = ?) AND (? IS NULL OR t.number = ?)
+           ORDER BY r.id DESC LIMIT ?`,
+          project.id,
+          opts.kind ?? null,
+          opts.kind ?? null,
+          ticketNum,
+          ticketNum,
+          limit
+        )
+        return JSON.stringify(rows, null, 1)
+      }
+      return `Unknown table "${opts.table}" — use tickets, subtasks, or receipts. For cross-board search, pass query instead.`
+    } catch (err) {
+      console.error('[eunomia] bulk read failed:', err)
+      return `Eunomia error: ${err instanceof Error ? err.message : String(err)}`
+    }
+  }
+
+  /** regex search across ticket titles+descriptions and subtask titles —
+   *  all projects by default, archived excluded (director ruling 2027-01-01).
+   *  Mirrors server.mjs search(). */
+  private search(opts: {
+    project?: string
+    query?: string
+    limit?: number
+  }): string {
+    const limit = Math.min(Math.max(opts.limit ?? 50, 1), 500)
+    let re: RegExp
+    try {
+      re = new RegExp(String(opts.query), 'i')
+    } catch (err) {
+      return `Bad query "${opts.query}" — not a valid regex: ${err instanceof Error ? err.message : String(err)}`
+    }
+    if (opts.project && !this.findProject(opts.project)) {
+      return `No project with prefix ${opts.project}.`
+    }
+    const pFilter = opts.project ? 'AND p.prefix = ?' : ''
+    const pParams: unknown[] = opts.project ? [String(opts.project).toUpperCase()] : []
+    const q = (sql: string, ...params: unknown[]): Row[] =>
+      this.db!.prepare(sql).all(...params) as Row[]
+    const tickets = q(
+      `SELECT p.prefix, t.number, t.title, t.status, t.priority, t.description
+       FROM tickets t JOIN projects p ON p.id = t.project_id
+       WHERE p.status != 'archived' AND t.archived = 0 ${pFilter}`,
+      ...pParams
+    ).filter((t) => re.test(String(t.title)) || re.test(String(t.description ?? '')))
+    const subtasks = q(
+      `SELECT p.prefix, t.number AS ticket, s.title, s.completed
+       FROM subtasks s JOIN tickets t ON s.ticket_id = t.id
+       JOIN projects p ON p.id = t.project_id
+       WHERE p.status != 'archived' AND t.archived = 0 ${pFilter}`,
+      ...pParams
+    ).filter((s) => re.test(String(s.title)))
+    return JSON.stringify(
+      {
+        query: String(opts.query),
+        ticketMatches: tickets.slice(0, limit),
+        subtaskMatches: subtasks.slice(0, limit)
+      },
+      null,
+      1
+    )
+  }
+
+  /** CRN-45 ruling: position-set + auto-renumber — move one subtask to a
+   *  position (0/negative = front of the line), then renumber the whole
+   *  ticket sequentially. Ties are impossible; the bug-jump case is the
+   *  founding scenario. Mirrors server.mjs moveSubtask(). */
+  private moveSubtask(ticketId: string, matchId: string, pos: number): boolean {
+    if (!this.db) return false
+    const rows = this.q(
+      'SELECT id FROM subtasks WHERE ticket_id = ? ORDER BY position ASC, rowid ASC',
+      ticketId
+    ).map((r) => String(r.id))
+    const idx = rows.indexOf(matchId)
+    if (idx < 0) return false
+    rows.splice(idx, 1)
+    const target = Math.min(Math.max(pos < 0 ? 0 : pos, 0), rows.length)
+    rows.splice(target, 0, matchId)
+    const now = new Date().toISOString()
+    rows.forEach((id, i) => {
+      this.db!
+        .prepare('UPDATE subtasks SET position = ?, updated_at = ? WHERE id = ?')
+        .run(i, now, id)
+    })
+    return true
   }
 
   /** M4 kanban: the project selector's data — prefix, name, status */
