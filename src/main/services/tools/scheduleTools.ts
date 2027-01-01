@@ -114,7 +114,7 @@ export function scheduleTools(scheduler: SchedulerService, memory: MemoryService
         const prompt = String(a.prompt ?? '').trim() || label
         const whenRaw = String(a.when ?? '').trim()
         if (!label || !prompt || !whenRaw) return 'Error: label, prompt, and when are required.'
-        const when = parseWhen(whenRaw)
+        let when = parseWhen(whenRaw)
         if (!when) return `Error: could not understand "${whenRaw}" as a time.`
         let kind: ScheduleKind = a.daily === true ? 'daily' : kindOf(whenRaw, when)
         let repeatSpec = ''
@@ -134,6 +134,37 @@ export function scheduleTools(scheduler: SchedulerService, memory: MemoryService
           if (Number.isFinite(dom) && dom >= 1 && dom <= 31) {
             kind = 'monthly'
             repeatSpec = String(Math.floor(dom))
+          }
+        }
+        // CRN-43 battery G: parseWhen does not understand weekday phrases —
+        // "every tuesday at 7am" falls through to Date.parse and can land on a
+        // past day. Keep hour:minute from `when`, snap the day to the next
+        // valid occurrence so a repeat never starts due-in-the-past.
+        if (kind === 'weekly') {
+          const days = repeatSpec
+            .split(',')
+            .map((s) => Number(s))
+            .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
+          const nowMs = Date.now()
+          if (!(when.getTime() > nowMs && days.includes(when.getDay()))) {
+            for (let d = when.getTime() > nowMs ? 0 : 1; d <= 7; d++) {
+              const cand = new Date(when)
+              cand.setDate(cand.getDate() + d)
+              if (days.includes(cand.getDay())) {
+                when = cand
+                break
+              }
+            }
+          }
+        } else if (kind === 'monthly') {
+          const dom = Math.max(1, Math.min(31, Number(repeatSpec) || 1))
+          if (when.getTime() <= Date.now() || when.getDate() !== dom) {
+            const now = new Date()
+            const next = new Date(now.getFullYear(), now.getMonth() + 1, 1)
+            const daysInNext = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()
+            next.setDate(Math.min(dom, daysInNext))
+            next.setHours(when.getHours(), when.getMinutes(), 0, 0)
+            when = next
           }
         }
         const modeRaw = String(a.mode ?? '').trim()
