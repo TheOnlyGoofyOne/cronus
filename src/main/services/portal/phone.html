@@ -608,13 +608,74 @@
   function parseCardSummary(s){ var i=String(s||'').indexOf('|'); return i===-1?{path:String(s||'').trim()}:{title:String(s).slice(0,i).trim()||undefined,path:String(s).slice(i+1).trim()}; }
   function cardUrl(p){ return location.origin+'/card-media?t='+encodeURIComponent(token())+'&path='+encodeURIComponent(p); }
   function brokenCard(el,path){ el.innerHTML=''; var d=document.createElement('div'); d.className='cbad'; d.textContent='card file missing: '+path; el.appendChild(d); }
-  var cardAudio=null, cardAudioBtn=null;
-  function cardPlayToggle(btn,url){
-    if(cardAudioBtn===btn&&cardAudio&&!cardAudio.paused){ try{cardAudio.pause();}catch(e){} btn.textContent='▶ hear it'; return; }
-    try{ if(cardAudio) cardAudio.pause(); }catch(e){}
-    var a=new Audio(url); a.volume=1.0; cardAudio=a; cardAudioBtn=btn;
-    a.onended=function(){ if(cardAudioBtn===btn){ btn.textContent='▶ hear it'; cardAudio=null; cardAudioBtn=null; } };
-    a.play(); btn.textContent='■ stop';
+  /* CRN-38 slim player (Alan, 2027-01-01): ONE builder, two homes — voice
+     reply fallback and audio cards (the "hear it" button was the one he
+     meant). Same-height bar, full container width: play/pause + seekable
+     timeline + elapsed/total. Stays after the clip for replay/scrub. */
+  function buildSlimPlayer(box, getAudio, opts){
+    opts=opts||{};
+    function fmtT(s){ if(!isFinite(s)||s<0) s=0; s=Math.floor(s); return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2); }
+    var row=document.createElement('div');
+    row.style.cssText='display:flex;align-items:center;gap:10px;margin-top:2px;padding:4px 12px;'+
+      'border-radius:9px;border:1px solid var(--accent-dim);'+
+      'background:color-mix(in srgb,var(--accent) 18%,transparent)';
+    var pp=document.createElement('button');
+    pp.textContent='▶';
+    pp.style.cssText='flex:none;width:30px;height:30px;border-radius:50%;'+
+      'border:1px solid var(--accent-dim);background:transparent;'+
+      'color:var(--accent-bright);font-size:12px;line-height:1';
+    var track=document.createElement('div');
+    track.style.cssText='flex:1;height:24px;display:flex;align-items:center;cursor:pointer;touch-action:none';
+    var rail=document.createElement('div');
+    rail.style.cssText='position:relative;width:100%;height:5px;border-radius:3px;background:rgba(255,255,255,.18)';
+    var fill=document.createElement('div');
+    fill.style.cssText='position:absolute;left:0;top:0;bottom:0;width:0;border-radius:3px;background:var(--accent-bright)';
+    rail.appendChild(fill); track.appendChild(rail);
+    var tm=document.createElement('span');
+    tm.textContent='0:00';
+    tm.style.cssText='flex:none;font-family:var(--mono);font-size:10px;'+
+      'color:var(--accent-bright);min-width:58px;text-align:right';
+    row.appendChild(pp); row.appendChild(track); row.appendChild(tm);
+    box.appendChild(row);
+    var bound=false, dragging=false;
+    function bind(){
+      var a=getAudio(); if(!a||bound) return; bound=true;
+      ['timeupdate','loadedmetadata','play','pause','ended'].forEach(function(ev){ a.addEventListener(ev,paint); });
+    }
+    function paint(){
+      var a=getAudio();
+      var d=(a&&isFinite(a.duration))?a.duration:0, c=a?a.currentTime:0;
+      fill.style.width=(d>0?Math.min(100,c/d*100):0)+'%';
+      tm.textContent=fmtT(c)+' / '+fmtT(d);
+      pp.textContent=(a&&!a.paused)?'❚❚':'▶';
+    }
+    pp.onclick=function(){
+      var a=getAudio();
+      if(!a){ toast('Nothing to play.'); return; }
+      bind();
+      if(!a.paused){ try{a.pause();}catch(e){} paint(); return; }
+      if(a.currentTime>=a.duration-0.05){ try{a.currentTime=0;}catch(e){} }
+      if(opts.onStart) opts.onStart();
+      var p=a.play();
+      if(p&&p.catch) p.catch(function(){
+        if(opts.onFail) opts.onFail(); else toast('Playback failed.');
+        paint();
+      });
+    };
+    function seekAt(x){
+      var a=getAudio(); if(!a) return;
+      var r=rail.getBoundingClientRect();
+      var f=Math.min(1,Math.max(0,(x-r.left)/r.width));
+      if(isFinite(a.duration)&&a.duration>0){ a.currentTime=f*a.duration; paint(); }
+    }
+    track.addEventListener('pointerdown',function(e){
+      dragging=true; try{ track.setPointerCapture(e.pointerId); }catch(err){} seekAt(e.clientX);
+    });
+    track.addEventListener('pointermove',function(e){ if(dragging) seekAt(e.clientX); });
+    track.addEventListener('pointerup',function(){ dragging=false; });
+    track.addEventListener('pointercancel',function(){ dragging=false; });
+    bind(); paint();
+    return row;
   }
   function renderCardBox(ref){
     var kind=ref.kind||cardKindFor(ref.path);
@@ -630,9 +691,13 @@
       v.onerror=function(){ brokenCard(el,ref.path); };
       el.appendChild(v);
     } else if(kind==='audio'){
-      var b=document.createElement('button'); b.className='cplay'; b.textContent='▶ hear it';
-      b.onclick=function(){ cardPlayToggle(b,cardUrl(ref.path)); };
-      el.appendChild(b);
+      /* CRN-38: audio cards get the SAME slim player as voice replies —
+         the director's "hear it" button (2027-01-01) was the one he meant. */
+      var az=new Audio(cardUrl(ref.path)); az.preload='metadata'; az.volume=1.0;
+      az.addEventListener('error',function(){ brokenCard(el,ref.path); });
+      buildSlimPlayer(el, function(){ return az; }, {
+        onFail:function(){ toast('Playback failed — is the file still there?'); }
+      });
     } else if(kind==='html'){
       /* CRN-38 html ruling (Alan, 2027-01-01): no iframe — a link that
          opens the page in a NEW tab through the same auth'd card-media door. */
@@ -1095,63 +1160,14 @@
          play/pause, a seekable timeline, and elapsed/total time. It stays
          after the clip ends so the reply can be replayed or scrubbed. */
       var pa=speakAudio; keepForPlayer=true;
-      function fmtT(s){ if(!isFinite(s)||s<0) s=0; s=Math.floor(s); return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2); }
       var b=addMsg('bot');
-      var row=document.createElement('div');
-      row.style.cssText='display:flex;align-items:center;gap:10px;margin-top:2px;padding:4px 12px;'+
-        'border-radius:9px;border:1px solid var(--accent-dim);'+
-        'background:color-mix(in srgb,var(--accent) 18%,transparent)';
-      var pp=document.createElement('button');
-      pp.textContent='▶';
-      pp.style.cssText='flex:none;width:30px;height:30px;border-radius:50%;'+
-        'border:1px solid var(--accent-dim);background:transparent;'+
-        'color:var(--accent-bright);font-size:12px;line-height:1';
-      var track=document.createElement('div');
-      track.style.cssText='flex:1;height:24px;display:flex;align-items:center;cursor:pointer;touch-action:none';
-      var rail=document.createElement('div');
-      rail.style.cssText='position:relative;width:100%;height:5px;border-radius:3px;background:rgba(255,255,255,.18)';
-      var fill=document.createElement('div');
-      fill.style.cssText='position:absolute;left:0;top:0;bottom:0;width:0;border-radius:3px;background:var(--accent-bright)';
-      rail.appendChild(fill); track.appendChild(rail);
-      var tm=document.createElement('span');
-      tm.textContent='0:00';
-      tm.style.cssText='flex:none;font-family:var(--mono);font-size:10px;'+
-        'color:var(--accent-bright);min-width:58px;text-align:right';
-      row.appendChild(pp); row.appendChild(track); row.appendChild(tm);
-      b.appendChild(row);
-      function paint(){
-        var d=(pa&&isFinite(pa.duration))?pa.duration:0, c=pa?pa.currentTime:0;
-        fill.style.width=(d>0?Math.min(100,c/d*100):0)+'%';
-        tm.textContent=fmtT(c)+' / '+fmtT(d);
-        pp.textContent=(pa&&!pa.paused)?'❚❚':'▶';
-      }
-      ['timeupdate','loadedmetadata','play','pause','ended'].forEach(function(ev){ pa.addEventListener(ev,paint); });
-      pp.onclick=function(){
-        if(!pa){ toast('That reply was stopped — nothing to play.'); return; }
-        if(!pa.paused){ try{pa.pause();}catch(e){} paint(); return; }
-        if(pa.currentTime>=pa.duration-0.05){ try{pa.currentTime=0;}catch(e){} }
-        speakAudio=pa; speaking=true; refreshComposer(); PortalOrb.setState('speaking');
-        var p3=pa.play();
-        if(p3&&p3.catch) p3.catch(function(){
-          /* tapped AND still refused = hardware state, not policy:
-             iPhone silent switch / media volume at zero. */
-          settleSpeech(); paint();
-          toast('Still silent — check the silent switch and media volume.');
-        });
-      };
-      var dragging=false;
-      function seekAt(x){
-        var r=rail.getBoundingClientRect();
-        var f=Math.min(1,Math.max(0,(x-r.left)/r.width));
-        if(pa&&isFinite(pa.duration)&&pa.duration>0){ pa.currentTime=f*pa.duration; paint(); }
-      }
-      track.addEventListener('pointerdown',function(e){
-        dragging=true; try{ track.setPointerCapture(e.pointerId); }catch(err){} seekAt(e.clientX);
+      buildSlimPlayer(b, function(){ return speakAudio||pa; }, {
+        onStart:function(){ speakAudio=pa; speaking=true; refreshComposer(); PortalOrb.setState('speaking'); },
+        /* tapped AND still refused = hardware state, not policy:
+           iPhone silent switch / media volume at zero. */
+        onFail:function(){ settleSpeech(); toast('Still silent — check the silent switch and media volume.'); }
       });
-      track.addEventListener('pointermove',function(e){ if(dragging) seekAt(e.clientX); });
-      track.addEventListener('pointerup',function(){ dragging=false; });
-      track.addEventListener('pointercancel',function(){ dragging=false; });
-      paint(); scrollDown();
+      scrollDown();
     });
   }
   /* ── self-healing helpers (2026-12-25 night, second pass) ─────────────
