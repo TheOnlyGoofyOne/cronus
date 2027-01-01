@@ -1193,6 +1193,38 @@ def _ping_label(c, x, y, a):
         c.tag_lower(panel, tid)
 
 
+def _ann_rect(a):
+    """Bounding rect [x0,y0,x1,y1] in PHYSICAL virtual-desktop pixels for a
+    live annotation, mirroring _redraw's geometry per shape. Used by the
+    sidecar so eyes_point_obscured can judge per-annotation (Fix B,
+    CRN-1 row 9b, 2026-12-31) instead of per-window."""
+    import math
+    shape = a.get("shape", "box")
+    x = int(a.get("x", 0))
+    y = int(a.get("y", 0))
+    w = int(a.get("w", 0))
+    h = int(a.get("h", 0))
+    tx = a.get("to_x")
+    ty = a.get("to_y")
+    if shape == "circle":
+        if tx is not None and ty is not None:
+            r = max(24, int(math.hypot(int(tx) - x, int(ty) - y)))
+        else:
+            r = max(w, h) // 2 or 68
+        top = y - r - (24 if (a.get("label") or a.get("ping")) else 0)
+        return [x - r, top, x + r, y + r]
+    if shape == "arrow":
+        ex = int(tx) if tx is not None else x + 140
+        ey = int(ty) if ty is not None else y + 70
+        return [min(x, ex) - 8, min(y, ey) - 8, max(x, ex) + 8, max(y, ey) + 8]
+    if shape == "text":
+        label = str(a.get("text", ""))
+        wpx = max(40, len(label) * 9 + 16)
+        return [x - 8, y - 32, x - 8 + wpx, y + 12]
+    # box / rect (default)
+    return [x, y, x + max(w, 1), y + max(h, 1)]
+
+
 class _Overlay:
     """Resident Tk overlay window. One instance per server process, lazy-built
     on first use, owned by a daemon thread. Public API is queue-only, so it is
@@ -1202,10 +1234,54 @@ class _Overlay:
         import queue as _queue
         self._queue = _queue.Queue()
         self._ready = threading.Event()
+        # sidecar state (Fix B): payload of last write, write timestamp, and
+        # whether anything was ever written
+        self._sidecar_payload = None
+        self._sidecar_ts = 0.0
+        self._sidecar_written = False
         self._thread = threading.Thread(target=self._run, name="cronus-overlay", daemon=True)
         self._thread.start()
         if not self._ready.wait(3.0):
             raise RuntimeError("overlay window did not come up in 3s")
+
+    # -- sidecar (Fix B, CRN-1 row 9b) ---------------------------------------
+    def _maybe_sidecar(self):
+        """Publish live annotation rects to databases/overlay_annotations.json
+        so eyes_point_obscured judges PER-ANNOTATION instead of per-window.
+        The overlay window spans the whole virtual desktop, so window-rect
+        geometry over-reports: ANY live annotation (including the 900ms
+        action-feedback ping) made every point read OBSCURED. Rewrite rules:
+        on any change, plus a <=3s refresh while annotations are live so the
+        eyes-side freshness window never goes stale mid-annotation."""
+        try:
+            now = time.time()
+            mono_now = time.monotonic()
+            anns = []
+            for a in self._ann:
+                anns.append({
+                    "shape": a.get("shape", "box"),
+                    "rect": _ann_rect(a),
+                    "expires": round(now + max(0.0, a.get("_expires", 0) - mono_now), 3),
+                    "label": a.get("label") or a.get("text") or "",
+                    "ping": bool(a.get("ping", False)),
+                })
+            payload = json.dumps(anns, sort_keys=True)
+            changed = payload != self._sidecar_payload
+            if not anns:
+                if not changed and self._sidecar_written:
+                    return  # empty and already published — nothing to do
+            elif not changed and (now - self._sidecar_ts) < 3.0:
+                return  # live set unchanged and freshly published
+            os.makedirs(os.path.dirname(SIDECAR_PATH), exist_ok=True)
+            tmp = SIDECAR_PATH + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"updated": now, "annotations": anns}, f)
+            os.replace(tmp, SIDECAR_PATH)
+            self._sidecar_payload = payload
+            self._sidecar_ts = now
+            self._sidecar_written = True
+        except Exception as e:  # noqa: BLE001 — sidecar is an enhancement, never fatal
+            log(f"sidecar write failed (obscured checks fall back to window-rect): {e!r}")
 
     # -- public (thread-safe: queue only) -------------------------------------
     def show(self, ann, ttl_ms):
@@ -1291,6 +1367,7 @@ class _Overlay:
             if self._shown:
                 self._redraw()
                 root.attributes("-topmost", True)
+            self._maybe_sidecar()
             root.after(50, self._tick)
         except Exception as e:  # noqa: BLE001
             import traceback
@@ -2080,7 +2157,12 @@ HANDLERS = {
 
 # Forensic log file: the client may swallow stderr, so the audit trail also
 # lands on disk where we can always read it. (2026-12-23, canary night.)
-AUDIT_LOG = r"D:\SashasFolder\COSMOS\WORKSPACE\hands_audit.log"
+# Moved 2026-12-31 (CRN-1 row 9b, Finding 4): the legacy COSMOS\WORKSPACE
+# path predates the Cronus restructure; everything forensic lives under
+# databases/ now. The old file stays where it is as history.
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+AUDIT_LOG = os.path.join(_ROOT, "databases", "hands_audit.log")
+SIDECAR_PATH = os.path.join(_ROOT, "databases", "overlay_annotations.json")
 
 
 def log(msg):

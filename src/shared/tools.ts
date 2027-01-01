@@ -91,6 +91,11 @@ export interface ToolOutcome {
   name: string
   result: string
   isError?: boolean
+  /** CRN-1 eyes: image blocks returned by an MCP tool ride the attachment
+   *  path — AIService injects them as a user message right after this
+   *  result, because tool messages are string-only in the OpenAI dialect
+   *  while user-message attachments render as image_url parts. */
+  images?: Attachment[]
 }
 
 /**

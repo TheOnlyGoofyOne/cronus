@@ -1,8 +1,9 @@
 import { spawn, exec } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { app, type BrowserWindow } from 'electron'
-import type { McpPeerInfo } from '@shared/types'
+import type { Attachment, McpPeerInfo } from '@shared/types'
 import type { ToolDef } from '@shared/tools'
 import { dataHome, cronusRoot } from '../dataPaths'
 
@@ -95,6 +96,8 @@ export class McpClientService {
   private static defaultPeers(): McpPeer[] {
     // CRN-20: every homegrown server lives under mcp/ at the repo root.
     const handsDir = join(cronusRoot(), 'mcp', 'hands')
+    // CRN-1 row 9: eyes is the perception body part — same shape, same home.
+    const eyesDir = join(cronusRoot(), 'mcp', 'eyes')
     return [
     {
       id: 'hands',
@@ -103,6 +106,14 @@ export class McpClientService {
       core: true,
       command: 'C:\\Users\\TGO\\AppData\\Local\\Programs\\Python\\Python313\\python.exe ' + join(handsDir, 'hands_server.py'),
       cwd: handsDir
+    },
+    {
+      id: 'eyes',
+      name: 'Eyes',
+      transport: 'stdio',
+      core: true,
+      command: 'C:\\Users\\TGO\\AppData\\Local\\Programs\\Python\\Python313\\python.exe ' + join(eyesDir, 'eyes_server.py'),
+      cwd: eyesDir
     },
     {
       id: 'unreal-mcp',
@@ -625,6 +636,20 @@ export class McpClientService {
 
   /** run a tool call against its owning peer (stdio or http) */
   async callTool(name: string, args: Record<string, unknown>): Promise<string> {
+    return (await this.callToolRich(name, args)).text
+  }
+
+  /**
+   * CRN-1 eyes: same call, but image content blocks survive. Tool messages
+   * are string-only in the OpenAI dialect, so AIService injects the images
+   * as a user-message attachment right after the tool result — openai.ts
+   * already renders user attachments as image_url parts. Eyes' frames ride
+   * that proven path instead of inventing a new wire shape (Q1 ruling).
+   */
+  async callToolRich(
+    name: string,
+    args: Record<string, unknown>
+  ): Promise<{ text: string; images: Attachment[] }> {
     // resolve via findOwner — accepts bare AND mcp__peer__tool qualified names
     const owner = this.findOwner(name)
     if (owner) {
@@ -638,22 +663,43 @@ export class McpClientService {
           name: owner.bareName,
           arguments: args
         })
-        return this.formatToolResult((result.result as Record<string, unknown>) ?? result)
+        return this.formatToolResultRich(
+          (result.result as Record<string, unknown>) ?? result,
+          owner.bareName
+        )
       }
     }
     throw new Error(`MCP tool "${name}" not found on any peer`)
   }
 
-  /** MCP tool results are {content:[{type,text}]} — flatten to text for her */
-  private formatToolResult(result: Record<string, unknown>): string {
-    const content = result.content as Array<{ type: string; text?: string }> | undefined
+  /** MCP tool results are {content:[{type,text|image}]} — text flattens to
+   *  strings; image blocks become Attachments (the eyes frame path). */
+  private formatToolResultRich(
+    result: Record<string, unknown>,
+    toolName: string
+  ): { text: string; images: Attachment[] } {
+    const content = result.content as Array<Record<string, unknown>> | undefined
     if (Array.isArray(content)) {
-      return content
-        .filter((c) => c.type === 'text' && c.text)
-        .map((c) => c.text as string)
-        .join('\n')
+      const texts: string[] = []
+      const images: Attachment[] = []
+      for (const c of content) {
+        if (c.type === 'text' && typeof c.text === 'string' && c.text) {
+          texts.push(c.text)
+        } else if (c.type === 'image' && typeof c.data === 'string' && c.data) {
+          images.push({
+            id: randomUUID(),
+            name: `${toolName}.png`,
+            mime: typeof c.mimeType === 'string' ? c.mimeType : 'image/png',
+            kind: 'image',
+            data: c.data,
+            // base64 -> decoded byte count (Attachment.size is the UI's truth)
+            size: Math.floor((c.data.length * 3) / 4)
+          })
+        }
+      }
+      if (texts.length || images.length) return { text: texts.join('\n'), images }
     }
-    return JSON.stringify(result).slice(0, 2000)
+    return { text: JSON.stringify(result).slice(0, 2000), images: [] }
   }
 }
 
