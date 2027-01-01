@@ -648,9 +648,22 @@ export class MemoryService {
     return this.folderMeta(row)
   }
 
+  /**
+   * CRN-44 (director ruling 2027-01-01, after the ASSHOLE rename test):
+   * the protected lane is infrastructure — name and rights are IMMUTABLE.
+   * Every mutation door refuses it with a plain message.
+   */
+  private refuseIfProtected(id: number): void {
+    const row = this.folderRow(id)
+    if (row?.protected === 1) {
+      throw new Error('Protected lane — its name and rights are immutable.')
+    }
+  }
+
   renameFolder(id: number, name: string): void {
     const clean = name.trim().slice(0, 80)
     if (!clean || !this.db) return
+    this.refuseIfProtected(id)
     this.db.prepare('UPDATE project_folders SET name = ? WHERE id = ?').run(encryptText(clean), id)
   }
 
@@ -790,6 +803,7 @@ export class MemoryService {
     if (!this.db) return
     const row = this.folderRow(folderId)
     if (!row) return
+    this.refuseIfProtected(folderId) // CRN-44: the lane's rights never change
     this.db
       .prepare('UPDATE project_folders SET elevated = ? WHERE id = ?')
       .run(elevated ? 1 : 0, folderId)
@@ -802,6 +816,7 @@ export class MemoryService {
     if (!this.db) return
     const row = this.folderRow(folderId)
     if (!row) return
+    this.refuseIfProtected(folderId) // CRN-44: the lane holds no saved grants
     let grants: string[] = []
     try {
       grants = JSON.parse(decryptText(row.grants)) as string[]
@@ -820,6 +835,7 @@ export class MemoryService {
     if (!this.db) return
     const row = this.folderRow(folderId)
     if (!row) return
+    this.refuseIfProtected(folderId) // CRN-44: the lane holds no saved grants
     let grants: string[] = []
     try {
       grants = JSON.parse(decryptText(row.grants)) as string[]

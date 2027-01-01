@@ -258,6 +258,10 @@ export function SessionLibrary(): React.JSX.Element {
                   onContextMenu={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
+                    // CRN-44 (director ruling): the lane has NO menu — it is
+                    // infrastructure for event fires only. No new chats, no
+                    // rename, no rights, no delete.
+                    if (f.protected) return
                     setMenu({ x: e.clientX, y: e.clientY, kind: 'folder', id: f.id })
                   }}
                   className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors hover:bg-white/5"
