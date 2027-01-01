@@ -130,6 +130,12 @@ export interface ProjectFolderMeta {
   /** CRN-42: human-issued flag — the folder's chats run sensitive tools
    *  card-free (outside-territory path cards never ride on it) */
   elevated: boolean
+  /** CRN-44: pinned flag — the folder sorts to the TOP of the library list
+   *  (infrastructure, not a project) */
+  pinned: boolean
+  /** CRN-44: protected flag — deletion is refused with a plain message
+   *  (the Unattended lane) */
+  protected: boolean
   createdAt: string
   chatCount: number
 }

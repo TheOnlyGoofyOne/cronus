@@ -287,7 +287,7 @@ let firstDeltaAt = 0
 // a fired schedule's chat turn is tracked here; onDone / onError close the
 // main-process dispatched receipt with the turn's outcome. Best-effort by
 // design — if the window dies mid-turn the receipt stays 'dispatched'.
-let scheduledFirePending: { scheduleId: number; label: string } | null = null
+let scheduledFirePending: { scheduleId: number; label: string; landedIn: string } | null = null
 
 function commitPendingTokens(): void {
   const delta = pendingDelta
@@ -362,23 +362,43 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
     // "silent fire" bug.)
     window.cronus.app.onScheduleFired(({ scheduleId, label, prompt, originChatId }) => {
       void (async () => {
-        const startFreshAgenticChat = async (): Promise<void> => {
+        const startFreshAgenticChat = async (): Promise<string> => {
           const id = await window.cronus.history.new()
           set({ currentSessionId: id, messages: [], compactFailures: 0, sessionReasoning: null })
           // CRN-34: no mode to set — every turn is full agent from turn one.
           void get().loadSessions()
+          return 'a fresh chat (the lane was missing — seed failure)'
         }
+        // CRN-44: the unattended lane. Origin null OR the origin chat unfiled
+        // means nobody is home to approve cards, so the fire routes to the
+        // protected lane instead of an unfiled void. Filed origins keep the
+        // CRN-23 law untouched — fires where born.
+        const startInLaneOrFresh = async (): Promise<string> => {
+          await get().loadFolders()
+          const lane = get().folders.find((f) => f.protected)
+          if (!lane) return startFreshAgenticChat()
+          const id = await window.cronus.history.new()
+          await window.cronus.sessions.move(id, lane.id)
+          set({ currentSessionId: id, messages: [], compactFailures: 0, sessionReasoning: null })
+          await get().loadSessions()
+          return `the unattended lane (${lane.name})`
+        }
+        let landedIn: string
         if (originChatId != null) {
           const alive = (await window.cronus.sessions.list()).some(
             (s) => s.id === originChatId
           )
-          if (alive) await get().switchSession(originChatId)
-          else await startFreshAgenticChat()
+          if (alive) {
+            await get().switchSession(originChatId)
+            landedIn = 'its origin chat'
+          } else {
+            landedIn = await startInLaneOrFresh()
+          }
         } else {
-          await startFreshAgenticChat()
+          landedIn = await startInLaneOrFresh()
         }
         // send() manages activeRequestId / streaming / voice end-to-end
-        scheduledFirePending = { scheduleId, label }
+        scheduledFirePending = { scheduleId, label, landedIn }
         void get().send(`Scheduled event "${label}": ${prompt}`)
       })()
     })
@@ -451,15 +471,18 @@ export const useAssistantStore: UseBoundStore<StoreApi<AssistantStore>> = (share
       // CRN-32 item 5: an interrupted turn (user stop / harness death) is
       // NEVER receipted as clean — honesty at the door.
       if (scheduledFirePending) {
-        const { scheduleId } = scheduledFirePending
+        const { scheduleId, landedIn } = scheduledFirePending
         scheduledFirePending = null
         const lastReply = [...get().messages]
           .reverse()
           .find((m) => m.role === 'assistant' && !m.tool && !m.error && m.content !== '')
+        // CRN-44 routing honesty: the receipt says WHERE the fire landed,
+        // so the calendar's history layer never hides it.
+        const landing = ` — landed in ${landedIn}`
         void window.cronus.schedules.receipt(
           scheduleId,
           interrupted ? 'interrupted' : 'clean',
-          lastReply?.content.slice(0, 600)
+          `${lastReply?.content.slice(0, 560) ?? ''}${lastReply?.content ? ' —' : ''}${landing}`
         )
       }
       // drop a trailing empty bubble (model ended on a tool call)

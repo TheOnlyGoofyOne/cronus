@@ -135,6 +135,11 @@ export class MemoryService {
       // boolean on purpose: it is not personal data (grants/territory stay
       // encrypted). The agent can never set it — desktop IPC door only.
       this.addColumnIfMissing('project_folders', 'elevated', 'INTEGER NOT NULL DEFAULT 0')
+      // CRN-44: the unattended lane — pinned sorts it to the top of the
+      // library; protected refuses deletion. Plain integers on purpose:
+      // structure, not personal data (same reasoning as elevated).
+      this.addColumnIfMissing('project_folders', 'pinned', 'INTEGER NOT NULL DEFAULT 0')
+      this.addColumnIfMissing('project_folders', 'protected', 'INTEGER NOT NULL DEFAULT 0')
       const last = this.db
         .prepare('SELECT id FROM conversations ORDER BY id DESC LIMIT 1')
         .get() as { id: number } | undefined
@@ -528,11 +533,15 @@ export class MemoryService {
     grants: string
     created_at: string
     elevated: number
+    pinned: number
+    protected: number
   } | null {
     if (!this.db) return null
     return (
       (this.db
-        .prepare('SELECT id, name, territory, grants, created_at, elevated FROM project_folders WHERE id = ?')
+        .prepare(
+          'SELECT id, name, territory, grants, created_at, elevated, pinned, protected FROM project_folders WHERE id = ?'
+        )
         .get(id) as {
         id: number
         name: string
@@ -540,6 +549,8 @@ export class MemoryService {
         grants: string
         created_at: string
         elevated: number
+        pinned: number
+        protected: number
       }
         | undefined) ?? null
     )
@@ -552,6 +563,8 @@ export class MemoryService {
     grants: string
     created_at: string
     elevated: number
+    pinned: number
+    protected: number
   }): ProjectFolderMeta {
     let paths: string[] = []
     let grants: string[] = []
@@ -578,16 +591,21 @@ export class MemoryService {
       territoryPaths: paths,
       grants,
       elevated: row.elevated === 1,
+      pinned: row.pinned === 1,
+      protected: row.protected === 1,
       createdAt: row.created_at,
       chatCount
     }
   }
 
-  /** every project folder, oldest first (the panel lists them in creation order) */
+  /** every project folder — pinned FIRST (CRN-44: the unattended lane is
+   *  infrastructure, not a project), then oldest first as before */
   listFolders(): ProjectFolderMeta[] {
     if (!this.db) return []
     const rows = this.db
-      .prepare('SELECT id, name, territory, grants, created_at, elevated FROM project_folders ORDER BY id')
+      .prepare(
+        'SELECT id, name, territory, grants, created_at, elevated, pinned, protected FROM project_folders ORDER BY pinned DESC, id'
+      )
       .all() as {
       id: number
       name: string
@@ -595,6 +613,8 @@ export class MemoryService {
       grants: string
       created_at: string
       elevated: number
+      pinned: number
+      protected: number
     }[]
     return rows.map((r) => this.folderMeta(r))
   }
@@ -635,11 +655,53 @@ export class MemoryService {
   }
 
   /**
+   * CRN-44: the Unattended Lane — seeded idempotently at startup so it can
+   * never be missing when an origin-null / unfiled-origin fire comes looking
+   * for a home. The lookup is the PROTECTED flag, never the name: a rename
+   * must not spawn a second lane ("the lane is never two"). Territory lives
+   * inside the cronus structure (CRN-19 law — no Windows dirs, ever).
+   */
+  seedUnattendedLane(): ProjectFolderMeta | null {
+    if (!this.db) return null
+    const existing = this.db
+      .prepare('SELECT id FROM project_folders WHERE protected = 1 LIMIT 1')
+      .get() as { id: number } | undefined
+    if (existing) {
+      const row = this.folderRow(existing.id)
+      return row ? this.folderMeta(row) : null
+    }
+    const dir = join(cronusRoot(), 'unattended-lane')
+    try {
+      mkdirSync(dir, { recursive: true })
+      mkdirSync(join(dir, 'cards'), { recursive: true })
+    } catch (err) {
+      console.warn('[crn-44] lane territory scaffold failed:', err)
+    }
+    const now = new Date().toISOString()
+    const res = this.db
+      .prepare(
+        'INSERT INTO project_folders (name, territory, grants, created_at, pinned, protected) VALUES (?, ?, ?, ?, 1, 1)'
+      )
+      .run(encryptText('Unattended'), encryptText(JSON.stringify([dir])), encryptText('[]'), now) as {
+      lastInsertRowid: number | bigint
+    }
+    const row = this.folderRow(Number(res.lastInsertRowid))
+    console.log('[crn-44] unattended lane seeded:', row?.id, dir)
+    return row ? this.folderMeta(row) : null
+  }
+
+  /**
    * Delete a folder — DESTRUCTIVE by ruling (Alan, 2026-12-24 lock #4, reaffirmed
    * 2026-12-29): the chats inside it are deleted too. No safety net, no
    * fallback-to-unfiled. Mirrors deleteConversation's active-session recovery.
    */
   deleteFolder(id: number): { activeId: number; messages: ChatMessage[] } {
+    // CRN-44: the protected lane refuses deletion — a plain message, not a
+    // crash. Every other folder op stays normal.
+    const row = this.folderRow(id)
+    if (row?.protected === 1) {
+      throw new Error('Protected lane — the Unattended lane cannot be deleted.')
+    }
     if (this.db) {
       const inside = this.db
         .prepare('SELECT id FROM conversations WHERE folder_id = ?')

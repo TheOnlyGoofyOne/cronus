@@ -594,7 +594,20 @@ if (!gotLock) {
     })
     void stats.start(() => mainWindow)
     void telemetry.start(() => mainWindow) // CRN-31
-    void memory.init()
+    void memory
+      .init()
+      .then(() => {
+        // CRN-44: the unattended lane — seeded idempotently at startup so it
+        // can never be missing when an origin-null / unfiled-origin fire
+        // comes looking for a home. Degrades honestly: a seed failure leaves
+        // today's behavior (fresh unfiled chat), never a crash.
+        try {
+          memory.seedUnattendedLane()
+        } catch (err) {
+          console.warn('[crn-44] lane seed failed:', err)
+        }
+      })
+      .catch((err) => console.warn('[crn-44] lane seed skipped (memory init failed):', err))
     void eunomia.init()
     // bring the portal up if settings say it's on (idempotent; no-op when off)
     portal.sync()

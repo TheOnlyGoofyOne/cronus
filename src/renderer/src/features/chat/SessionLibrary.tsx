@@ -281,6 +281,14 @@ export function SessionLibrary(): React.JSX.Element {
                       {f.name}
                     </span>
                   )}
+                  {f.protected && (
+                    <span
+                      className="shrink-0 rounded border border-[var(--accent-dim)] px-1 font-mono text-[8px] uppercase tracking-widest text-[var(--accent)]"
+                      title="Protected lane — deletions are refused, unattended fires land here"
+                    >
+                      protected
+                    </span>
+                  )}
                   {f.elevated && (
                     <span
                       className="shrink-0 rounded border border-[var(--accent-dim)] px-1 font-mono text-[8px] uppercase tracking-widest text-[var(--accent)]"
@@ -448,14 +456,18 @@ export function SessionLibrary(): React.JSX.Element {
                   setMenu(null)
                 }}
               />
-              <MenuItem
-                label="Delete (takes its chats)"
-                danger
-                onClick={() => {
-                  setConfirmFolderId(menu.id)
-                  setMenu(null)
-                }}
-              />
+              {/* CRN-44: the protected lane has no delete door — the backend
+                  refuses it too, but the menu never offers what cannot work */}
+              {!folders.find((x) => x.id === menu.id)?.protected && (
+                <MenuItem
+                  label="Delete (takes its chats)"
+                  danger
+                  onClick={() => {
+                    setConfirmFolderId(menu.id)
+                    setMenu(null)
+                  }}
+                />
+              )}
             </>
           )}
         </div>
