@@ -35,11 +35,32 @@ export const fmtWhen = (iso: string): string =>
     minute: '2-digit'
   })
 
-/** parseWhen-friendly prefill: "2027-01-02 09:00" */
-const isoPrefill = (iso: string): string => {
-  const d = new Date(iso)
+/**
+ * A datetime-local value: "2027-01-02T09:00" in LOCAL time. The picker hands
+ * us an exact, unambiguous date-time — no phrase parsing, no "623pm" lottery
+ * (director ruling 2027-01-01). parseWhen accepts this shape untouched, and
+ * the quick-set chips compute their values in JavaScript instead of typing.
+ */
+const localValue = (d: Date): string => {
   const p = (n: number): string => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+const inMinutes = (mins: number): string => localValue(new Date(Date.now() + mins * 60_000))
+
+/** next 7:00 — today if still ahead, else tomorrow */
+const nextSevenAm = (): string => {
+  const d = new Date()
+  d.setHours(7, 0, 0, 0)
+  if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1)
+  return localValue(d)
+}
+
+const tomorrowSevenAm = (): string => {
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
+  d.setHours(7, 0, 0, 0)
+  return localValue(d)
 }
 
 export interface EventFields {
@@ -57,7 +78,7 @@ export interface EventFields {
 export const emptyFields = (): EventFields => ({
   label: '',
   prompt: '',
-  when: '',
+  when: inMinutes(20),
   repeat: 'once',
   days: [],
   dayOfMonth: new Date().getDate(),
@@ -69,7 +90,7 @@ export const emptyFields = (): EventFields => ({
 export const fieldsFromSchedule = (s: ScheduleMeta): EventFields => ({
   label: s.label,
   prompt: s.prompt === s.label ? '' : s.prompt,
-  when: isoPrefill(s.nextFireAt),
+  when: localValue(new Date(s.nextFireAt)),
   repeat:
     s.kind === 'daily'
       ? 'daily'
@@ -142,12 +163,25 @@ export function EventForm(props: {
         placeholder="What is it? e.g. check on OpenCode build"
         className={INPUT}
       />
+      {/* the picker is the single source of truth — the chips COMPUTE into
+          it, they no longer type phrases into a parser */}
       <input
+        type="datetime-local"
         value={f.when}
         onChange={(e) => set('when', e.target.value)}
-        placeholder="in 20 min · 7am · tomorrow 07:00"
-        className={INPUT}
+        className={`${INPUT} [color-scheme:dark]`}
       />
+      <div className="flex flex-wrap items-center gap-1">
+        <button type="button" onClick={() => set('when', inMinutes(20))} className={chipBtn(false)}>
+          in 20 min
+        </button>
+        <button type="button" onClick={() => set('when', nextSevenAm())} className={chipBtn(false)}>
+          7am
+        </button>
+        <button type="button" onClick={() => set('when', tomorrowSevenAm())} className={chipBtn(false)}>
+          tomorrow 07:00
+        </button>
+      </div>
       <div className="flex flex-wrap items-center gap-1">
         {(['once', 'daily', 'weekly', 'monthly'] as RepeatKind[]).map((r) => (
           <button key={r} type="button" onClick={() => set('repeat', r)} className={chipBtn(f.repeat === r)}>
@@ -284,7 +318,11 @@ export function EventWindow(props: {
   const submit = async (): Promise<void> => {
     const l = f.label.trim()
     const w = f.when.trim()
-    if (!l || !w || busy) return
+    if (!l || busy) return
+    if (!w) {
+      setError('Pick a date and time.')
+      return
+    }
     if (f.repeat === 'weekly' && f.days.length === 0) {
       setError('Weekly repeat needs at least one day ticked.')
       return
