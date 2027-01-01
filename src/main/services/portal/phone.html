@@ -617,6 +617,12 @@
       var b=document.createElement('button'); b.className='cplay'; b.textContent='▶ hear it';
       b.onclick=function(){ cardPlayToggle(b,cardUrl(ref.path)); };
       el.appendChild(b);
+    } else if(kind==='html'){
+      /* CRN-38 html ruling (Alan, 2027-01-01): no iframe — a link that
+         opens the page in a NEW tab through the same auth'd card-media door. */
+      var h=document.createElement('a'); h.className='cdl'; h.href=cardUrl(ref.path); h.target='_blank'; h.rel='noopener';
+      h.textContent='Open '+(ref.title||ref.path)+' in new tab ↗';
+      el.appendChild(h);
     } else {
       var a=document.createElement('a'); a.className='cdl'; a.href=cardUrl(ref.path); a.setAttribute('download','');
       a.textContent='Download '+(ref.title||ref.path);

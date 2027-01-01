@@ -49,10 +49,13 @@ import { PORTAL_ASSETS } from './portal/portalAssets'
 
 /** CRN-38: portal card-media MIME map — images added on top of the
  *  CardMediaServer (CRN-31) video/audio set; unknown ext = octet-stream
- *  (the portal's file-card renders it as a download link). */
+ *  (the portal's file-card renders it as a download link).
+ *  CRN-38 html ruling (Alan, 2027-01-01): html/htm serve as text/html INLINE
+ *  so the phone card is a link that OPENS the page in a new tab — no iframe. */
 const PORTAL_MEDIA_MIME: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
   '.webp': 'image/webp', '.svg': 'image/svg+xml',
+  '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',
   '.webm': 'video/webm', '.avi': 'video/x-msvideo',
   '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4'
