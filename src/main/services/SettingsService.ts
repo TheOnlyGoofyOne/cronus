@@ -1,6 +1,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join, dirname } from 'path'
 import { DEFAULT_SETTINGS, DEFAULT_PORTAL_SETTINGS, DEFAULT_VOICE_SETTINGS, voiceLanguageOf, type Settings } from '@shared/types'
+// CRN-47: prompt-split seeds + migration helpers.
+import { CRONUS_SYSTEM_PROMPT, PERSONA_MARKER, PERSONA_SEEDS, PERSONA_ORDER } from '@shared/personas'
 import { decryptOrNull, encryptText, isEncrypted } from './secureText'
 import { dataHome } from './dataPaths'
 
@@ -194,9 +196,36 @@ export class SettingsService {
       // Older settings files may still carry 'chat'/'agent'/'research'/'ultra';
       // strip so it never rides a persist again and old profiles load clean.
       'assistantMode',
-      'personality'
+      'personality',
+      // CRN-47: the one-prompt override is retired — split into systemPrompt
+      // + personas at load (migration above); strip so it never rides a persist.
+      'systemPromptOverride'
     ])
       delete (merged as unknown as Record<string, unknown>)[k]
+    // CRN-47 migration: split the legacy one-prompt override at the persona
+    // marker — top half becomes the system card, bottom half becomes CUSTOM.
+    // Hand-edited overrides without the marker become the system card whole;
+    // CUSTOM keeps its seed either way. Nothing is lost.
+    if (raw.systemPrompt === undefined) {
+      const ov = (raw as unknown as Record<string, unknown>).systemPromptOverride
+      if (typeof ov === 'string' && ov.trim()) {
+        const i = ov.indexOf(PERSONA_MARKER)
+        merged.systemPrompt = i >= 0 ? ov.slice(0, i).trim() : ov.trim()
+        if (i >= 0) {
+          const custom = ov.slice(i + PERSONA_MARKER.length).trim()
+          if (custom) merged.personas = { ...PERSONA_SEEDS, custom }
+        }
+      }
+    }
+    // CRN-47: persona layer defaults — every seed always present (a saved
+    // edit over a seed wins; a deleted key never disappears from the UI).
+    merged.personas = { ...PERSONA_SEEDS, ...(merged.personas ?? {}) }
+    if (
+      !merged.activePersona ||
+      !(PERSONA_ORDER as readonly string[]).includes(merged.activePersona)
+    ) {
+      merged.activePersona = 'custom'
+    }
     // migrate: seed the new unified conversation language from the previously
     // selected voice (a Hindi Piper voice → 'hi') so existing users keep it
     if (raw.voice?.language === undefined) {

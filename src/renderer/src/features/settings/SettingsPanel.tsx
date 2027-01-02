@@ -20,6 +20,8 @@ import {
   type VoiceLanguageId
 } from '@shared/types'
 import { TOOL_GROUPS, TOOL_GROUP_MEMBERS } from '@shared/tools'
+// CRN-47: persona seeds + order for the Persona card.
+import { PERSONA_ORDER, PERSONA_SEEDS } from '@shared/personas'
 import { THEMES } from '@/core/theme/themes'
 import { AVATAR_IDS, AVATARS } from '@/features/avatar/avatars'
 import { useSettingsStore } from '@/core/stores/useSettingsStore'
@@ -158,16 +160,27 @@ export function SettingsPanel(): React.JSX.Element {
   }, [])
   const openPromptEditor = (): void => {
     void (async () => {
-      const current = settings.systemPromptOverride?.trim()
+      const current = settings.systemPrompt?.trim()
       try {
         const def = await window.cronus.prompt.getDefault()
-        setPromptDraft(current ? settings.systemPromptOverride! : def)
+        setPromptDraft(current ? settings.systemPrompt! : def)
       } catch {
-        setPromptDraft(settings.systemPromptOverride ?? '')
+        setPromptDraft(settings.systemPrompt ?? '')
       }
       setPromptEditorOpen(true)
     })()
   }
+  // CRN-47: Persona card state — which persona is selected for editing, and
+  // its draft text. Enabling is separate: activePersona is the single enabled
+  // slot; enabling one disables the last (single key, single truth).
+  const [personaSel, setPersonaSel] = useState<string>(settings.activePersona ?? 'custom')
+  const [personaDraft, setPersonaDraft] = useState<string>(
+    settings.personas?.[settings.activePersona ?? 'custom'] ?? PERSONA_SEEDS.custom ?? ''
+  )
+  useEffect(() => {
+    setPersonaDraft(settings.personas?.[personaSel] ?? PERSONA_SEEDS[personaSel] ?? '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [personaSel])
   // HUD Cards section (CRN-3): weather city geocoding state
   const [cityQuery, setCityQuery] = useState('')
   const [geocodeBusy, setGeocodeBusy] = useState(false)
@@ -1590,7 +1603,7 @@ export function SettingsPanel(): React.JSX.Element {
                   'Voice',
                   <input
                     className={inputCls}
-                    placeholder="af_heart · vera · C:\\voices\\oscar03.safetensors"
+                    placeholder="af_heart · vera · C:\\voices\\oscar.safetensors"
                     value={ttsForm.voice}
                     onChange={(e) => setTtsForm({ ...ttsForm, voice: e.target.value })}
                   />
@@ -2476,8 +2489,8 @@ export function SettingsPanel(): React.JSX.Element {
         render: () => (
           <div className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 max-w-[280px] truncate font-mono text-xs text-dim">
-              {settings.systemPromptOverride?.trim()
-                ? `${settings.systemPromptOverride.trim().slice(0, 48)}…`
+              {settings.systemPrompt?.trim()
+                ? `${settings.systemPrompt.trim().slice(0, 48)}…`
                 : 'Built-in default — harness rules'}
             </span>
             <button
@@ -2486,6 +2499,77 @@ export function SettingsPanel(): React.JSX.Element {
             >
               Edit
             </button>
+          </div>
+        )
+      },
+      // ── CRN-47: Persona card — the WHO half of the split. Five named
+      // characters, one enabled at a time; enabling one disables the last.
+      // The persona shapes how she acts, never what she does.
+      {
+        id: 'persona',
+        label: 'Persona',
+        group: 'personal',
+        hint: 'Who speaks: five characters, one enabled at a time. The persona shapes how she acts — never what she does. Edits save to your settings and apply on her next turn.',
+        keywords: 'persona character sasha darth jarvis kitt oscar enable identity who speaks',
+        render: () => (
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {PERSONA_ORDER.map((p) => {
+                const on = settings.activePersona === p
+                const sel = personaSel === p
+                return (
+                  <span key={p} className="flex items-center gap-1">
+                    <button
+                      onClick={() => setPersonaSel(p)}
+                      title={`Edit the ${p} persona text`}
+                      className={`rounded-lg border px-3 py-1.5 font-ui text-xs font-bold uppercase tracking-widest transition-colors ${
+                        sel
+                          ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
+                          : 'border-white/10 text-dim hover:text-body'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                    <button
+                      onClick={() => void update({ activePersona: p })}
+                      title={
+                        on
+                          ? 'This persona is enabled — click to disable'
+                          : 'Enable this persona (disables the last enabled)'
+                      }
+                      className={`rounded-lg border px-2 py-1.5 font-ui text-[10px] font-bold uppercase tracking-widest transition-colors ${
+                        on
+                          ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
+                          : 'border-white/10 text-dim hover:text-body'
+                      }`}
+                    >
+                      {on ? 'Enabled' : 'Enable'}
+                    </button>
+                  </span>
+                )
+              })}
+            </div>
+            <textarea
+              value={personaDraft}
+              onChange={(e) => setPersonaDraft(e.target.value)}
+              spellCheck={false}
+              className="smooth-scroll h-40 w-full resize-y rounded-xl border border-white/10 bg-black/30 p-3 font-mono text-[12px] leading-relaxed text-body focus:border-[var(--accent)] focus:outline-none"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-ui text-[10px] uppercase tracking-widest text-dim">
+                Editing: {personaSel} — save applies on her next turn
+              </span>
+              <button
+                onClick={() =>
+                  void update({
+                    personas: { ...PERSONA_SEEDS, ...(settings.personas ?? {}), [personaSel]: personaDraft }
+                  })
+                }
+                className="rounded-lg border border-[var(--accent-dim)] bg-white/5 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/10"
+              >
+                Save persona
+              </button>
+            </div>
           </div>
         )
       },
@@ -3157,9 +3241,9 @@ export function SettingsPanel(): React.JSX.Element {
                         // regenerate the shipped harness base into the override —
                         // one prompt, never empty (Alan 2026-12-30)
                         const def = await window.cronus.prompt.getDefault()
-                        await update({ systemPromptOverride: def })
+                        await update({ systemPrompt: def })
                       } catch {
-                        await update({ systemPromptOverride: '' })
+                        await update({ systemPrompt: '' })
                       }
                       setPromptEditorOpen(false)
                     })()
@@ -3177,7 +3261,7 @@ export function SettingsPanel(): React.JSX.Element {
                 </button>
                 <button
                   onClick={() => {
-                    void update({ systemPromptOverride: promptDraft })
+                    void update({ systemPrompt: promptDraft })
                     setPromptEditorOpen(false)
                   }}
                   className="rounded-lg border border-[var(--accent-dim)] bg-white/5 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/10"

@@ -20,7 +20,7 @@ import { SystemStatsService } from './services/SystemStatsService'
 import { LhmTelemetryService } from './services/LhmTelemetryService'
 import { WeatherService } from './services/WeatherService'
 import { CommandService } from './services/CommandService'
-import { AIService, CRONUS_SYSTEM_PROMPT } from './services/ai/AIService'
+import { AIService } from './services/ai/AIService'
 import { SttService } from './services/voice/SttService'
 import { TtsService } from './services/voice/TtsService'
 import { ToolRegistry } from './services/tools/ToolRegistry'
@@ -121,14 +121,9 @@ const MODE_SIZES = {
 
 const settings = new SettingsService()
 
-// ONE PROMPT (CRN-20, Alan 2026-12-30): the editable system prompt in Settings
-// is the single source of truth — the personality preset compiler is retired.
-// First boot: seed the override with the shipped harness base so what Settings
-// shows and edits is exactly what she thinks from. Key-ABSENT check only — a
-// deliberately cleared prompt is never stomped on later boots.
-if (settings.get().systemPromptOverride === undefined) {
-  settings.set({ systemPromptOverride: CRONUS_SYSTEM_PROMPT })
-}
+// CRN-47: the prompt-split defaults (systemPrompt, personas, activePersona)
+// are seeded by SettingsService.mergeRaw — including the one-time split of
+// the legacy one-prompt override. No boot seeding here anymore.
 
 const stats = new SystemStatsService()
 // CRN-31: the floating telemetry panel's 1 s feed (LHM sidecar on :8085)

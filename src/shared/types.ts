@@ -1,6 +1,9 @@
 /** Domain types shared between main, preload and renderer. */
 
 import type { ToolGroupId } from './tools'
+// CRN-47: prompt-split seeds live beside the types so DEFAULT_SETTINGS and
+// the migration share ONE source of truth (personas.ts imports nothing).
+import { CRONUS_SYSTEM_PROMPT, PERSONA_SEEDS } from './personas'
 
 export type ThemeId = 'cyber-blue' | 'cosmic-blue' | 'crimson' | 'nebula-purple' | 'emerald' | 'arctic-white'
 
@@ -695,10 +698,14 @@ export interface Settings {
   /** left alone for a while, the avatar wanders over and plays with the HUD */
   avatarPlay: boolean
   userName: string
-  /** User-editable override of the built-in CRONUS system prompt (Settings →
-   *  Personalization). Absent/empty = the shipped default. Read per request,
-   *  so a save applies on her next turn — no restart. */
-  systemPromptOverride?: string
+  /** CRN-47: the SYSTEM half of the split prompt — behavior only, neutral
+   *  Cronus (Settings → Personalization). Absent/empty = the shipped seed.
+   *  Read per request, so a save applies on her next turn — no restart. */
+  systemPrompt?: string
+  /** CRN-47: the PERSONA layer — name → character text; all five editable. */
+  personas?: Record<string, string>
+  /** CRN-47: the one enabled persona; enabling another disables the last. */
+  activePersona?: string
   location: { lat: number | null; lon: number | null; label: string }
   voice: VoiceSettings
   mediaPlayer: MediaPlayerMode
@@ -761,8 +768,8 @@ export interface Settings {
    *  users add their own connections + models, local or cloud, OpenAI dialect) */
   modelLibrary?: ModelLibrary
   /** CRN-20: the editable boot greeting line (Settings → Personalization).
-   *  The old personality preset engine is retired — personality lives in the
-   *  ONE editable system prompt (systemPromptOverride). Empty = small default. */
+   *  The old personality preset engine is retired — the greeting lives here;
+   *  identity and behavior live in the CRN-47 split (systemPrompt + personas). */
   bootGreeting?: string
 }
 
@@ -974,7 +981,11 @@ export const DEFAULT_SETTINGS: Settings = {
   contextWatchdog: true,
   showUsageReceipts: true,
   portal: DEFAULT_PORTAL_SETTINGS,
-  bootGreeting: ''
+  bootGreeting: '',
+  // CRN-47: the prompt split — system behavior half + persona layer.
+  systemPrompt: CRONUS_SYSTEM_PROMPT,
+  personas: PERSONA_SEEDS,
+  activePersona: 'custom'
 }
 
 export interface TranscriptionResult {
