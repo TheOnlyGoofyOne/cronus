@@ -404,8 +404,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null, services: Ser
     services.mcp.setEnabled(id, enabled)
   )
 
-  // ── monitor (CRN-30) — the card pulls the latest probe results ──
-  ipcMain.handle(IPC.MONITOR_STATUS, () => services.healthProbe.status())
+  // ── monitor (CRN-30) — the card pulls LIVE probe results ──
+  // (2027-01-01: was status() = the cached last run. The boot prime races the
+  // MCP peers' handshake, so a restart showed stale red tiles for up to a
+  // watchdog tick even though every peer was connected. The card polls every
+  // 60s; every probe is local. run() is raw observation — alert policy lives
+  // in watchdogTick and never touches this door.)
+  ipcMain.handle(IPC.MONITOR_STATUS, () => services.healthProbe.run())
 
   // ── scheduler ──
   ipcMain.handle(IPC.SCHEDULES_LIST, () => services.scheduler.list())

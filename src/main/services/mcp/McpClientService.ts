@@ -534,6 +534,13 @@ export class McpClientService {
     })
     proc.on('exit', (code, signal) => {
       clearTimeout(zombieNet)
+      // IDENTITY GUARD (kill/spawn race, found 2027-01-01): a killed previous
+      // child's exit event can land AFTER a fresh spawn replaced the map
+      // entry — deleting blindly wipes the NEW child's registry slot and
+      // mislabels the state, leaving a living orphan the client forgets while
+      // the tile reads red and every call says "stdio process not running".
+      // Same family as the 9s-zombie bug: only act if the entry is THIS proc.
+      if (this.procs.get(peer.id) !== proc) return
       this.procs.delete(peer.id)
       const s = this.states.get(peer.id)
       if (s) {
@@ -544,6 +551,7 @@ export class McpClientService {
     })
     proc.on('error', (err) => {
       clearTimeout(zombieNet)
+      if (this.procs.get(peer.id) !== proc) return
       const s = this.states.get(peer.id)
       if (s) {
         s.status = 'offline'
