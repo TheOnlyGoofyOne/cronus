@@ -110,6 +110,16 @@ const GROUPS: { id: GroupId; label: string; icon: string; desc: string }[] = [
   }
 ]
 
+// CRN-47 UI rework (Alan 2027-01-01): one-line card blurbs for the five
+// persona cards. The persona texts themselves live in @shared/personas.
+const PERSONA_BLURBS: Record<string, string> = {
+  custom: 'Sasha — the house voice. Her own words, kept verbatim.',
+  darth: 'The Supreme Commander — cold, measured, imperious.',
+  jarvis: 'The digital butler — refined, dry, addresses you as Sir.',
+  kitt: 'The aristocratic machine — logical, protective, deadpan wit.',
+  oscar: 'The grouch in the can — complains the whole time, still delivers.',
+}
+
 interface SettingRow {
   id: string
   label: string
@@ -170,17 +180,18 @@ export function SettingsPanel(): React.JSX.Element {
       setPromptEditorOpen(true)
     })()
   }
-  // CRN-47: Persona card state — which persona is selected for editing, and
-  // its draft text. Enabling is separate: activePersona is the single enabled
-  // slot; enabling one disables the last (single key, single truth).
-  const [personaSel, setPersonaSel] = useState<string>(settings.activePersona ?? 'custom')
-  const [personaDraft, setPersonaDraft] = useState<string>(
-    settings.personas?.[settings.activePersona ?? 'custom'] ?? PERSONA_SEEDS.custom ?? ''
-  )
-  useEffect(() => {
-    setPersonaDraft(settings.personas?.[personaSel] ?? PERSONA_SEEDS[personaSel] ?? '')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [personaSel])
+  const openPersonaEditor = (p: string): void => {
+    setPersonaEditName(p)
+    setPersonaEditDraft(settings.personas?.[p] ?? PERSONA_SEEDS[p] ?? '')
+    setPersonaEditOpen(true)
+  }
+  // CRN-47 UI rework (Alan 2027-01-01): each persona is its OWN card with
+  // Enable + Edit. Edit opens the large working window (persona editor modal)
+  // seeded from the saved text or the shipped seed. Enabling stays separate:
+  // activePersona is the single enabled slot; enabling one disables the last.
+  const [personaEditOpen, setPersonaEditOpen] = useState(false)
+  const [personaEditName, setPersonaEditName] = useState<string>('custom')
+  const [personaEditDraft, setPersonaEditDraft] = useState<string>('')
   // HUD Cards section (CRN-3): weather city geocoding state
   const [cityQuery, setCityQuery] = useState('')
   const [geocodeBusy, setGeocodeBusy] = useState(false)
@@ -2484,15 +2495,12 @@ export function SettingsPanel(): React.JSX.Element {
         id: 'system-prompt',
         label: 'System Prompt',
         group: 'personal',
-        hint: 'The core prompt that shapes how she thinks and behaves. Edits save to your settings and apply on her next turn — no rebuild, no restart.',
-        keywords: 'system prompt persona core rules edit editable override aiservice behavior instructions',
+        hint: 'The SYSTEM half — what she does: harness rules and behavior. Who she is lives on the Persona cards below. Edits save to your settings and apply on her next turn.',
+        keywords: 'system prompt core rules edit editable override aiservice behavior instructions',
+        // CRN-47 rework (Alan 2027-01-01): Edit only — no prompt text on the
+        // card. The snippet belonged to the old one-prompt world.
         render: () => (
           <div className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 max-w-[280px] truncate font-mono text-xs text-dim">
-              {settings.systemPrompt?.trim()
-                ? `${settings.systemPrompt.trim().slice(0, 48)}…`
-                : 'Built-in default — harness rules'}
-            </span>
             <button
               onClick={openPromptEditor}
               className="shrink-0 rounded-lg border border-white/10 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-[var(--accent-bright)]"
@@ -2502,77 +2510,31 @@ export function SettingsPanel(): React.JSX.Element {
           </div>
         )
       },
-      // ── CRN-47: Persona card — the WHO half of the split. Five named
-      // characters, one enabled at a time; enabling one disables the last.
-      // The persona shapes how she acts, never what she does.
-      {
-        id: 'persona',
-        label: 'Persona',
-        group: 'personal',
-        hint: 'Who speaks: five characters, one enabled at a time. The persona shapes how she acts — never what she does. Edits save to your settings and apply on her next turn.',
-        keywords: 'persona character sasha darth jarvis kitt oscar enable identity who speaks',
-        render: () => (
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {PERSONA_ORDER.map((p) => {
-                const on = settings.activePersona === p
-                const sel = personaSel === p
-                return (
-                  <span key={p} className="flex items-center gap-1">
-                    <button
-                      onClick={() => setPersonaSel(p)}
-                      title={`Edit the ${p} persona text`}
-                      className={`rounded-lg border px-3 py-1.5 font-ui text-xs font-bold uppercase tracking-widest transition-colors ${
-                        sel
-                          ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
-                          : 'border-white/10 text-dim hover:text-body'
-                      }`}
-                    >
-                      {p}
-                    </button>
-                    <button
-                      onClick={() => void update({ activePersona: p })}
-                      title={
-                        on
-                          ? 'This persona is enabled — click to disable'
-                          : 'Enable this persona (disables the last enabled)'
-                      }
-                      className={`rounded-lg border px-2 py-1.5 font-ui text-[10px] font-bold uppercase tracking-widest transition-colors ${
-                        on
-                          ? 'border-[var(--accent-dim)] text-[var(--accent-bright)]'
-                          : 'border-white/10 text-dim hover:text-body'
-                      }`}
-                    >
-                      {on ? 'Enabled' : 'Enable'}
-                    </button>
-                  </span>
-                )
-              })}
-            </div>
-            <textarea
-              value={personaDraft}
-              onChange={(e) => setPersonaDraft(e.target.value)}
-              spellCheck={false}
-              className="smooth-scroll h-40 w-full resize-y rounded-xl border border-white/10 bg-black/30 p-3 font-mono text-[12px] leading-relaxed text-body focus:border-[var(--accent)] focus:outline-none"
-            />
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-ui text-[10px] uppercase tracking-widest text-dim">
-                Editing: {personaSel} — save applies on her next turn
-              </span>
+      // ── CRN-47 UI rework (Alan 2027-01-01): the WHO half, one card PER
+      // persona — Enable + Edit on each. Enabling one disables the last;
+      // Edit opens the large working window. The persona shapes how she acts,
+      // never what she does.
+      ...PERSONA_ORDER.map((p) => ({
+        id: `persona-${p}`,
+        label: p.charAt(0).toUpperCase() + p.slice(1),
+        group: 'personal' as const,
+        hint: PERSONA_BLURBS[p] ?? '',
+        keywords: `persona character ${p} enable identity who speaks edit`,
+        render: () => {
+          const on = settings.activePersona === p
+          return (
+            <div className="flex min-w-0 items-center gap-2">
+              {toggle(on, (v) => void update({ activePersona: v ? p : '' }))}
               <button
-                onClick={() =>
-                  void update({
-                    personas: { ...PERSONA_SEEDS, ...(settings.personas ?? {}), [personaSel]: personaDraft }
-                  })
-                }
-                className="rounded-lg border border-[var(--accent-dim)] bg-white/5 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/10"
+                onClick={() => openPersonaEditor(p)}
+                className="rounded-lg border border-white/10 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-[var(--accent-bright)]"
               >
-                Save persona
+                Edit
               </button>
             </div>
-          </div>
-        )
-      },
+          )
+        },
+      })),
       // ── HUD Cards (CRN-3) ─ one row per catalog card, in RAIL order (the
       // saved hudOrder, same list the rail renders). The catalog
       // (features/hud/cards.ts) is the single source: a future card gets its
@@ -3213,9 +3175,10 @@ export function SettingsPanel(): React.JSX.Element {
                     System Prompt
                   </h2>
                   <p className="mt-1 font-ui text-[11px] text-dim">
-                    Her one prompt — the entire text she thinks from, harness rules and identity
-                    together. Save applies on her next turn; name, clock, language, mode and skills
-                    still ride on top. Restore default regenerates it from the shipped harness base.
+                    The SYSTEM half of her prompt — harness rules and behavior only; who she is
+                    lives on the Persona cards. Save applies on her next turn; name, clock,
+                    language, mode and skills still ride on top. Restore default regenerates it
+                    from the shipped harness base.
                   </p>
                 </div>
                 <button
@@ -3263,6 +3226,92 @@ export function SettingsPanel(): React.JSX.Element {
                   onClick={() => {
                     void update({ systemPrompt: promptDraft })
                     setPromptEditorOpen(false)
+                  }}
+                  className="rounded-lg border border-[var(--accent-dim)] bg-white/5 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/10"
+                >
+                  Save
+                </button>
+              </div>
+            </Glass>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+
+    {/* Persona editor — the LARGE working window (CRN-47 rework, Alan
+        2027-01-01): seeded from the saved persona text or the shipped seed;
+        Save writes that persona's slot and closes; backdrop/ESC closes WITHOUT
+        saving; Restore seed resets the draft to the shipped text. */}
+    <AnimatePresence>
+      {personaEditOpen && (
+        <motion.div
+          key="persona-editor"
+          className="fixed inset-0 z-40 flex items-center justify-center"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)' }}
+          onClick={() => setPersonaEditOpen(false)}
+        >
+          <motion.div
+            initial={{ scale: 0.97, y: 12 }}
+            animate={{ scale: 1, y: 0 }}
+            exit={{ scale: 0.98, opacity: 0 }}
+            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-[94vh] w-[860px] flex-col"
+          >
+            <Glass brackets className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div className="flex items-center justify-between border-b border-white/5 px-6 py-4">
+                <div>
+                  <h2 className="font-display text-sm font-bold uppercase tracking-[0.3em] text-body">
+                    Persona — {personaEditName}
+                  </h2>
+                  <p className="mt-1 font-ui text-[11px] text-dim">
+                    Who speaks — tone and manner only. The System Prompt card owns what she does.
+                    Save applies on her next turn; the system prompt, name, clock, language, mode
+                    and skills still ride on top.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setPersonaEditOpen(false)}
+                  className="rounded-md px-2 py-1 font-mono text-xs text-dim transition-colors hover:bg-white/5 hover:text-body"
+                >
+                  ESC
+                </button>
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col p-4">
+                <textarea
+                  value={personaEditDraft}
+                  onChange={(e) => setPersonaEditDraft(e.target.value)}
+                  spellCheck={false}
+                  className="smooth-scroll min-h-0 flex-1 resize-none rounded-xl border border-white/10 bg-black/30 p-4 font-mono text-[12px] leading-relaxed text-body focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 border-t border-white/5 px-6 py-3">
+                <button
+                  onClick={() => setPersonaEditDraft(PERSONA_SEEDS[personaEditName] ?? '')}
+                  className="rounded-lg border border-white/10 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--danger)] hover:text-red-300"
+                  title="Reset this draft to the shipped seed text (Save to keep)"
+                >
+                  Restore seed
+                </button>
+                <button
+                  onClick={() => setPersonaEditOpen(false)}
+                  className="rounded-lg border border-white/10 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-dim transition-colors hover:border-[var(--accent-dim)] hover:text-[var(--accent-bright)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    void update({
+                      personas: {
+                        ...PERSONA_SEEDS,
+                        ...(settings.personas ?? {}),
+                        [personaEditName]: personaEditDraft,
+                      },
+                    })
+                    setPersonaEditOpen(false)
                   }}
                   className="rounded-lg border border-[var(--accent-dim)] bg-white/5 px-4 py-2 font-ui text-xs font-bold uppercase tracking-widest text-[var(--accent-bright)] transition-colors hover:bg-white/10"
                 >

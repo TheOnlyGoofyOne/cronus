@@ -220,9 +220,14 @@ export class SettingsService {
     // CRN-47: persona layer defaults — every seed always present (a saved
     // edit over a seed wins; a deleted key never disappears from the UI).
     merged.personas = { ...PERSONA_SEEDS, ...(merged.personas ?? {}) }
+    // CRN-47 UI rework (Alan 2027-01-01): '' is a valid "no persona" state —
+    // the house toggle on each persona card can disable the active one, and
+    // it must survive the next settings load. Only missing/garbage values fall
+    // back to the default slot.
     if (
-      !merged.activePersona ||
-      !(PERSONA_ORDER as readonly string[]).includes(merged.activePersona)
+      merged.activePersona !== '' &&
+      (!merged.activePersona ||
+        !(PERSONA_ORDER as readonly string[]).includes(merged.activePersona))
     ) {
       merged.activePersona = 'custom'
     }
